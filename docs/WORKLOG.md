@@ -4,6 +4,18 @@ Earlier history: `git log` (commit bodies explain each change) and `docs/archive
 
 Earlier months: `docs/worklog/YYYY-MM.md`.
 
+## 2026-11-09 - Personal round 2 live on corpora A and B; session handoff
+Changed: no code. Live `generate-personal` with the round-2 code (aliases, persona constraints, exclusive wording, stemmed dedupe, clarify cap) on both corpora; outputs and reviews are git-ignored (`personal-pilot3-20261109`, `personal-v2-20261109`).
+
+| Verification | Result |
+|---|---|
+| Corpus A pilot 3 | `condition_not_in_quote` rejects 10 → 2 (both a gender quote with a shared masculine/feminine stem: aliases cannot separate them) |
+| Corpus A full v2 | 22 rules, 62 questions, 0 exclusive rules (so no "does not apply" questions), clarify 47% of integration questions; personas can still be age-incoherent (no min-age-per-status constraint); one false accept: a `numberOfChildren >= 1` rule from a paragraph that only mentions a child |
+| Corpus B full v2 | 44 rules (10 exclusive), 117 questions (applies 56 / does not apply 6 / clarify 40), rejects 23 → 9 (4 numbers in words, 4 conditions implied by section context, 1 synonym), persona incoherence 20 → 0; 30 questions read, 0 wrong answers |
+| Gemini quota | about 2-2.5M tokens for these runs; 3.9M left of 30M at the end of the day |
+
+Next: see STATUS next actions 0 and 6.
+
 ## 2026-11-09 - Targeted second judge vote (D20)
 Changed (branch `feat/judge-second-vote`, from main): after the first vote and its D19 verification, uncertain rows (a contradicted, demoted or overturned false claim, a `requires_verification` item, outcome hallucination or unrelated) get a second independent judge call (vote index in the prompt, so a different cache key) and the same verification and `classify`. `evaluation.second_vote` / `--second-vote` = `harsher` (default) | `lenient` | `off`; the severity order is `models.OUTCOME_SEVERITY` (consistent with `report.RISKY` and `BEHAVIOR_FAILURE_OUTCOMES`). `votes_disagree`, `vote_outcomes`, `second_vote_calls`, `second_vote_error` on `JudgeScores`; counts in the summary, HTML card and row details, CSV columns and the run manifest. See D20. `review-export` exports no evaluation rows, so nothing to add there.
 
