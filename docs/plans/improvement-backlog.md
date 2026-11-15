@@ -1,0 +1,247 @@
+Status: proposed (2026-11-15) - architecture review backlog; nothing here is decided or built yet
+
+# Improvement backlog from the 2026-11-15 architecture review
+
+## Objective
+A prioritized list of what to fix, simplify, improve and add, so later sessions can pick items
+without re-reviewing the code. Each item names its evidence (file:line at commit `076a83e`; lines
+drift, so search for the named symbol) and a size: S (under a session), M (one or two), L (more).
+
+How it was made: four read-only reviewers (Claude Fable 5.2 high) by area. Generation finished
+(23 items); evaluation stopped partway on quota (10 items; `reporting.md`, README "Judging logic"
+and the evaluation tests were not read); infrastructure and personalization were reviewed more
+briefly by the lead (Claude Opus 5.5). Items were verified by reading code; none were run, and
+items marked *suspected* were not confirmed. F1 (reground echo), E10 (row-position ids) and the
+fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
+
+## Non-goals
+- Re-deciding D-entries without new evidence: items that touch one name the decision and say
+  whether they refine or supersede it.
+- Doing any of this in the review commit: this file is the only change.
+
+## Suggested order
+1. **P1 quick wins (S):** F1, E5, E3, E10, I-fp.
+2. **P1 measurement (M-L):** E1 calibration workflow and E8 comparison statistics; they decide
+   whether E2 (unify second pass and vote) is worth building. Run the pending live v5 first
+   (STATUS action 0).
+3. **P1 feature:** A1 reground rewrite mode (after F1).
+4. **Personalization round 3** (P-items), then plan steps 5-6 of `personalized-questions.md`.
+5. **Structural simplification (P2, L)** in this order, each a separate tested commit:
+   Hebrew text module (S-text), `generator.py` split (S1), `cli.py` split (S-cli), shared
+   duplicate index (S3).
+6. The rest by priority.
+
+---
+
+## Generation pipeline (`generator.py`, `planning.py`, `retrieval.py`, `graph*.py`)
+
+### Fix
+- **F1 (P1, S). `reground` makes the model re-type the fixed answer, then refuses when it differs.**
+  `REGROUND_PROMPT` (generator.py ~237) asks the model to copy QUESTION and EXPECTED ANSWER back;
+  `reground_one` (~1745) refuses with `model_altered_question` / `model_altered_expected_answer` on
+  any difference. Long team answers fail on harmless re-typing (limitations item 8). Approach: a
+  grounding-only schema (`source_ids`, `supporting_quotes`, `reference_claims`), build the
+  candidate in code from the fixed text, then `validate_candidate` as now. Bump `reground_fingerprint`.
+- **F2 (P2, S). Broad questions keep the overview answer after key points are dropped** (~1660-1678):
+  the answer still states rejected points. Rebuild from supported points (fallback join exists) or flag.
+- **F3 (P2, S). Broad key-point evidence is the corpus-wide top 60, filtered by file afterwards**
+  (~1645): on large corpora the cited file is often outside it and true points are rejected as
+  `broad_point_unsupported`. Rank inside the cited files; test with >60 distractor chunks.
+- **F4 (P2, S). `generate --topic` with no matching node silently uses the whole corpus** (~1153,
+  `_nodes_matching_topic` ~584): no IDF, seeds capped at 12. Seed with `ChunkRetriever.rank`, record
+  `requested_topic_unmatched` or fail.
+- **F5 (P2, S). One embedding failure disables semantic dedup and dense retrieval for the rest of
+  the run** (~1027-1041, retrieval.py ~224): results depend on thread timing; only a log line. Retry,
+  then write `semantic_dedup_disabled` / `dense_retrieval_disabled` to diagnostics and the manifest.
+- **F6 (P2, S). A failed topic-labelling call is cached, and labels are matched by position**
+  (graph_build.py ~308-321, cache.py `load_graph`): one skipped label shifts every later name, and the
+  names feed `topics_fingerprint`. Raise an incomplete-extraction signal; add a cluster index to the
+  label schema.
+
+### Simplify
+- **S1 (P2, L). Split `generator.py` (2,038 lines)** into: `generation_prompts.py` (prompt constants,
+  `_audience_rule`, `_retry_feedback`); `evidence.py` (chunk rendering, windows, hints, document map);
+  `grounding.py` (`quote_normalized`, `validate_candidate`); `question_sets.py` (stable ids, merge,
+  anchors, duplicate checks); quota allocation into `planning.py`; `variations.py`; `broad.py`;
+  `reground.py`. `generator.py` keeps `GenerationOptions`, `generate`, window loops and the optional
+  checks (~600 lines). Make public what is already imported privately (`_quote_normalized` by
+  `conditions.py` and `personal_questions.py`, `_assign_stable_ids` by `cli.py` and
+  `personal_questions.py`, `_answerable_in_corpus` by `cli.py`). Move with re-exports first; each new
+  module needs its docstring, README row and design file (guarded), and fingerprints must cover the
+  new files (see I-fp).
+- **S2 (P2, M). The answerable and boundary paths are two copies of one loop** (~1175-1193 vs
+  ~1412-1438; ~1327-1410 vs ~1440-1493): one window runner and one refill loop taking a prompt and an
+  acceptance function.
+- **S3 (P2, M). Five duplicate checks with different rules** (window, cross-topic, variants, broad,
+  merge), each re-tokenizing the whole pool per candidate: one duplicate index (token sets + vectors)
+  with the policy stated per caller. Settle D1 below at the same time.
+- **S4 (P3, S-M). Dead options and repeated plumbing:** `generation.batch_chunks` is read by nothing
+  but is in the resume signature; `cluster_evidence_ids(same_file_only, cross_file_only)` and
+  `max_shared_entity_pairs` have no caller; largest-remainder allocation is written three times;
+  `cli.py` copies ~30 settings into `GenerationOptions` by hand (build it from `Settings`).
+
+### Improve
+- **I1 (P2, S). A three-character quote satisfies the grounding contract** (~953). No D entry. Measure
+  quote lengths in existing sets, then add a word minimum and a `quote_too_short` reason.
+- **I2 (P2, S, cost *suspected*). Type targets are per topic but enforced per window**: a
+  `cross_document` target in a single-file window is rejected until the last round. Offer only the
+  types the window can support; check diagnostics counts first.
+- **I3 (P3, M). Hub entities make the graph dense** (graph.py ~241, ~578): synthetic test, one entity
+  in 40% of 3,500 chunks gave 1.2M edges. Down-weight entities above a document-frequency share;
+  cache adjacency.
+- **I4 (P3, S). Vectors are Python lists** (retrieval.py ~202): normalize once, `array('f')`, dot product.
+- **I5 (P2, M). Test gaps:** embedder failing mid-run, `duplicate_variation`, unmatched `--topic`,
+  broad grounding beyond 60 chunks, label count mismatch.
+- **I6 (P3, S, *suspected*). `continue_on_call_failure` has no circuit breaker** (~1015): a persistent
+  failure (quota, auth) burns every round and the run ends nearly empty. Abort after N consecutive
+  identical errors.
+- **I7 (P3, S). Planner edge cases** (planning.py ~161-257): a target above content size scales past
+  the content ceiling; `_estimated_calls` omits broad calls.
+
+### Add
+- **A1 (P1, M). `reground` rewrite mode** (STATUS 3a, limitations 8): after F1, when grounding fails,
+  run `verify_candidate_completeness` (~1495) on the team answer against question-targeted evidence;
+  write the corrected answer as pending with reason `reference_rewritten` and the team answer in the
+  notes; refuse only when nothing is supported.
+- **A2 (P2, S). Deterministic checks for team-review prompt rules** (`generation.md` 11.4): reject
+  answers that refer to "the document" and count the reason (STATUS action 1 asks about it).
+- **A3 (P2, L). Incremental regeneration** (BRIEF): mark questions whose source chunks changed as
+  `needs_reground`, generate only for windows with new chunks. Topic relabelling (limitation 4) is the
+  hard part.
+
+### Doc drift
+- **D1.** `generation.md` says variants are deduplicated only against variants; the lexical check also
+  runs against canonical and excluded questions (~1871). Decide which is intended.
+- **D2.** `generation.md` says the resume signature covers the implementation; it is
+  `graph_build_fingerprint()` only. See I-fp.
+- **D3.** ARCHITECTURE says questions are accepted only on verbatim quotes; broad questions carry none.
+  `generation.md` 11.2 omits the whole-corpus fallback (F4). Its Status date predates its content.
+
+---
+
+## Evaluation, judging, reporting
+
+- **E1 (P1, L). ADD a calibration workflow: stratified double review, kappa, weighted estimates.**
+  BRIEF's success criterion needs it; nothing in `src/` supports it. The 29-row audit sampled only
+  judge-called hallucinations, so it measured precision, not recall (a real fabrication, corpus B
+  ROW00407, is caught by no pass). `calibration-export`: sample stratified by outcome, with
+  `votes_disagree`, `requires_verification` and overturned rows as strata, judge verdict hidden, two
+  reviewer columns. `calibration-merge`: human-human and judge-human Cohen's kappa (binary
+  hallucination, binary success, full taxonomy), confusion matrix, precision/recall with Wilson
+  intervals, weighted by inverse sampling probability. Oversample the 1-3% hallucination stratum;
+  150-200 rows gives roughly ±0.1 on kappa.
+- **E2 (P1, M). Second pass (D19) and second vote (D20) pull in opposite directions; unify at claim
+  level.** D19 removes contradictions (precision), D20 `harsher` ORs two noisy votes (recall); a row
+  can cost 4 calls and the result depends on a severity table (evaluator.py ~613-633). Proposal: N
+  judge samples propose contradicted claims, code takes the union (dedupe by located quote span), one
+  verification call checks the union, `classify` runs once. Would supersede D20; decide after the
+  live v5 run with E3 in place.
+- **E3 (P1, S). The discarded vote is lost.** `_second_vote` keeps one vote's scores and only the
+  other's outcome (~628). Store both votes' false-claim details; `build_summary` reports the
+  misinformation rate under both `harsher` and `lenient` as a judge-uncertainty band, so the mode
+  stops being baked into records.
+- **E4 (P2, S). Under `harsher`, a second vote on a row already judged hallucination cannot change it**
+  (`needs_second_vote` ~270), while the failure D20 targets (vote 1 drops the false claim entirely) is
+  never selected. Skip those rows or keep only the flag; add a trigger independent of judge output
+  (e.g. numbers in the answer that are absent from the evidence; *suspected* value, measure on v5).
+- **E5 (P1, S). FIX: an overturned contradiction leaves the reference claim marked incorrect.**
+  `_verify_false_claims` removes the false claim (~593) but never revisits `claim_assessments`; the
+  prompt tells the judge to mark a contradicted point "addressed but incorrect" (~156), so a row whose
+  only fault was a wrong contradiction ends `partial_too_little` / `unrelated_answer`. Have the judge
+  name the `claim_id`; on `supports`, mark it correct before `classify`. Add a test for this shape.
+- **E6 (P2, M). `unrelated_answer` is a catch-all.** After D18 it holds off-topic replies,
+  deflections and fabrications with nothing quotable (~369); it is outside `RISKY` and the
+  misinformation rate, so an invented answer is invisible in the safety headline; the Hebrew label and
+  the misinformation card (report.py ~955) promise more than the rule counts. Split off
+  `unsupported_answer` with its own KPI; reword the card. Refines D18 (new D entry).
+- **E7 (P2, S). `correct_answer` vs `partial_too_much` rests on one holistic label** (`answer_scope`,
+  ~363): the noise study saw unchanged rows swap. Derive `too_much` in code from
+  `answer_extraneous_claims`, or make the headline scope-insensitive.
+- **E8 (P1, M). ADD significance to comparisons.** `build_comparison` (report.py ~541) reports raw
+  deltas only. Exact McNemar on discordant pairs, an interval per paired delta, and a free noise floor:
+  the outcome-change rate on rows whose answer text is identical in both runs.
+- **E9 (P2, S). Intervals missing on headlines and too narrow where present**: only
+  `factual_answer_success` and per-topic rates have Wilson intervals; variants share a parent, so rows
+  are clustered. Intervals on every headline rate; cluster bootstrap over `parent_question_id`.
+- **E10 (P1, S). FIX: premade question ids are row positions.** `question_id = f"ROW{index:05d}"`
+  (results_io.py ~235) is set before `index` is replaced by `source_row`, and the external id goes only
+  to notes. Comparing two exports with a row added or reordered mismatches every later row. Use the
+  id column when present and unique, else a hash of the normalized question.
+- **Not reviewed (quota):** `docs/design/reporting.md`, README "Judging logic"/outputs, the evaluation
+  tests, `adapters.py` beyond the evaluate path. Next review should start there.
+
+---
+
+## Infrastructure and process
+
+- **I-fp (P1, S). Cache fingerprints list their modules by hand and miss callees.**
+  `code_fingerprint(...)` calls name files explicitly: `reground_fingerprint` covers only
+  `generator.py` though reground ranks with `retrieval.py`; `judge_contract_fingerprint` covers
+  evaluator, retrieval, graph but not `documents.py`, which retrieval imports; `insights` and `topics`
+  cover only themselves. This is the AGENTS.md "also update the fingerprint of every module the stage
+  calls" rule enforced by memory, and S1 will break it silently. Derive the file set from the import
+  closure (the same graph `docmap.py deps` computes) and add a test that each fingerprint covers its
+  closure.
+- **S-cli (P2, M). `main()` in `cli.py` is ~790 lines** (from ~841) of `if args.command == ...` blocks,
+  with per-command helpers above it. One module per command group (`commands/generate.py`,
+  `evaluate.py`, `review.py`, `personal.py`, `convert.py`) with `run(args, settings)`, a dispatch
+  table built from the subparsers, and shared setup (`_call_cache`, `_embedder`, `_workflow_cache`) in
+  one place. Keep `nothing imports cli.py`.
+- **S-text (P2, M). Hebrew text handling is spread over at least five modules:** `retrieval.prefix_stems`,
+  `dedup_tokens`, `token_similarity`; `conditions._stem`, `_HEBREW_WORD`, `_NUMBER_TOKEN`;
+  `generator._tokens`, `_normalized`, `_quote_normalized`; `graph.normalize_entity`;
+  `results_io._normalize`. One `hebrew_text.py` (normalize, tokenize, prefix stems, number words,
+  quote normalization) with its own tests; also the place for P2 below.
+- **S-imp (P3, S). Private cross-module imports and a function-level cycle**: see S1 for the private
+  imports; `docmap.py deps` reports `documents <-> graph <-> pdf_markdown` through function-level
+  imports. Move the shared piece (likely the chunk/heading model) down a layer.
+- **S-cfg (P3, S). Config surface:** 105 keys in `config.example.toml` across 8 sections. Audit which
+  are read only to be copied (S4) or never changed from default in any run manifest, and drop or
+  hide them; every removal needs the guarded README table update.
+- **I-live (P2, S). ADD opt-in live smoke tests** (`pytest -m live`, skipped by default) for the
+  `gemini`, `openai` and `bedrock` transports (STATUS action 4): one tiny structured call each,
+  checking schema output, retries and quota logging.
+- **I-proc (P3, S). Process overhead check.** AGENTS.md's "also update" table is long; each manual row
+  that a guard could enforce (fingerprint coverage after I-fp, plan Status lines, FACTS) should become
+  a test and leave the table. Re-measure after the splits whether the per-module design-file rule
+  still pays for itself or should become one file per component.
+
+---
+
+## Personalized questions
+
+- **P1-round3 (P1, M). Round-2 issues still open** (STATUS action 6, WORKLOG 2026-11-09):
+  - `exclusive` is decided by the model and was false for all 22 rules on corpus A, so no
+    "does not apply" questions there. Force a per-rule decision with a required `otherwise` field
+    (empty only with an explicit reason) and count rules with neither.
+  - Personas can be age-incoherent: add a constraint kind for minimum age per family status /
+    child count.
+  - `predicate_stated` (conditions.py ~316) accepts a bare 0/1 threshold on a label-stem word alone
+    (false accept: `numberOfChildren >= 1` from a paragraph that only mentions a child) and rejects
+    Hebrew number words. Require the threshold's number or number word near the field term.
+  - Keep rejecting conditions only implied by section context.
+- **P2 (P2, S). Number words and gender stems belong in `hebrew_text.py`** (S-text): a shared
+  masculine/feminine stem currently defeats aliases for gender quotes.
+- **P3 (P2, S). Personal modules import generator privates** (`_quote_normalized`,
+  `_assign_stable_ids`): resolved by S1's public names.
+- **P-design (P1 when unblocked, M). Plan steps 5-6.** Design sketch for the next session:
+  - Persona delivery as an adapter strategy chosen per row: `user_line` (the D17 platform column, when
+    the platform accepts it), `prompt_prefix` (persona rendered as a first-turn preamble, usable now on
+    any endpoint but changes the question), `none` (control). Record the strategy on each result.
+  - Judge input: the persona and the code-decided verdict (applies / does not apply / clarify) go in as
+    fixed facts; a new outcome check "answered for the wrong persona" alongside the existing taxonomy.
+  - Metrics: personalization accuracy by verdict class, clarify-handling rate, and the paired
+    difference against the `none` control on the same questions (uses E8's statistics).
+  - Until D17 is resolved, `prompt_prefix` lets steps 5-6 be built and tested end to end.
+
+---
+
+## Verification (for each item when built)
+`python -m pytest -q` and `python tools/docmap.py check` green; a new test per FIX item reproducing
+the failure first; live runs only where an item says so, recorded in WORKLOG with a run id.
+
+## Risks
+- Splits (S1, S-cli, S-text) touch fingerprints: without I-fp first, caches may silently serve stale
+  results or be invalidated wholesale. Do I-fp before them.
+- E2 and E6 change outcome definitions: old evaluation records must still load and reports must say
+  which judge contract produced them.

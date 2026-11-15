@@ -4,6 +4,17 @@ Earlier history: `git log` (commit bodies explain each change) and `docs/archive
 
 Earlier months: `docs/worklog/YYYY-MM.md`.
 
+## 2026-11-15 - Architecture review and improvement backlog
+Changed: no code. New plan `docs/plans/improvement-backlog.md`: about 50 prioritized items (fix, simplify, improve, add, doc drift) across generation, evaluation, infrastructure and personalization, with evidence lines and sizes, and a suggested order.
+
+| Verification | Result |
+|---|---|
+| Read-only reviewers (Claude Fable 5.2 high, one per area) | generation complete (23 items); evaluation partial (10 items; reporting docs and tests not read); infra and personalization stopped on quota and were reviewed more briefly by the lead |
+| Spot-checks by the lead | F1 (reground echo refusal), E10 (row-position ids), fingerprint coverage, `cli.main` length, scattered Hebrew text helpers: confirmed in code |
+| Tests / live runs | none run for the findings; no live model calls |
+
+Next: P1 quick wins in the plan's "Suggested order"; finish the evaluation review (reporting docs, tests).
+
 ## 2026-11-09 - Personal round 2 live on corpora A and B; session handoff
 Changed: no code. Live `generate-personal` with the round-2 code (aliases, persona constraints, exclusive wording, stemmed dedupe, clarify cap) on both corpora; outputs and reviews are git-ignored (`personal-pilot3-20261109`, `personal-v2-20261109`).
 

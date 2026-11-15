@@ -1,5 +1,5 @@
 # Status
-Updated 2026-11-09. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
+Updated 2026-11-15. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
 
 ## Works (verified)
 | Capability | How verified |
@@ -32,6 +32,8 @@ Updated 2026-11-09. Snapshot only - overwrite each session; history is in `docs/
 - Exclusion lists are files, not a review database.
 
 ## Next actions
+See also `docs/plans/improvement-backlog.md` (2026-11-15 architecture review: prioritized fix/simplify/improve/add items; P1 quick wins F1, E5, E3, E10, I-fp).
+
 0. Run one live v5 `evaluate-file` on both golden sets with the D20 second vote (default `harsher`): disagreement rate, cost (expected ~42 of 842 rows, ~0.55M tokens), and whether corpus B ROW00048 / ROW00257 (real errors the first pass sometimes misses) are kept. Corpus B ROW00407 (a real fabrication) is still not caught by any pass.
 1. Generate the corpus C set from its 700-user-facing plan (owner runs `generate --plan`); then `review-export` and check whether reviewers still remove document references.
 2. Re-verify the design docs against the code at the next milestone (`python tools/docmap.py docs`); `lifecycle_strict` is on, so a missing or stale Status line now fails `check`.
