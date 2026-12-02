@@ -36,7 +36,8 @@ settings, outputs): [README.md](README.md). Scaffolding: the project-foundations
 - Tests in tiers (`references/testing.md` in the project-foundations skill): while working, the tests the
   change reaches: `python -m pytest $(python tools/docmap.py tests-for --base main --paths)`; before
   committing, the default run (slow tests skipped; none yet); before merging, everything (`-m ''`).
-  A test that is slow by nature gets `@pytest.mark.slow` in the same commit.
+  A test that is slow by nature gets `@pytest.mark.slow` in the same commit. Live smoke tests (paid
+  calls, one per transport; env vars in `tests/test_live_transports.py`) run only with `pytest -m live`.
 - PDF conversion uses `pdfplumber` (a core dependency); OCR shells out to the optional `tesseract` binary.
 
 ## Git workflow (mandatory in every session)

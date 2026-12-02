@@ -41,6 +41,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D29 | A circuit breaker stops generation after repeated identical call failures (2026-12-02; status: accepted) |
 | D37 | Generator and CLI split by responsibility; shared text, rounding and duplicate rules each in one module (2026-12-02; status: accepted) |
 | D48 | Hub entities and keyphrases create no graph edges (2026-12-02; status: accepted) |
+| D49 | Live smoke tests are opt-in by marker, deselected by default and skipped under `-m ''` (2026-12-02; status: accepted) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -278,3 +279,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** keep the edge but give it a small weight - still materializes every pair, which is the cost; cap the pairs per entity at a sample - arbitrary and order-dependent; drop the term from the node's entities - changes topic labels and prompts that read the entities; a share relative only (no floor) - a 10-chunk corpus would lose a term shared by three.
 - **Consequences:** The graph differs on corpora with hubs (fewer edges), so cached graphs rebuild once (the edge parameters and the code closure are in the key) and evidence neighbors change. A pair that shared a hub plus one other term loses one weight point (2 to 1) and no longer merges into one cluster, so topics can shift on such corpora. Check the share of hub terms (log line `graph_hub_terms`) on the next live corpus before trusting 0.25. Not run on a real corpus.
 - **Evidence / source:** `tests/test_graph.py::test_a_hub_entity_in_forty_percent_of_chunks_does_not_create_a_million_edges`, `test_hub_terms_are_kept_in_small_corpora_and_when_the_share_allows_them`, `test_adjacency_and_node_index_are_built_once_per_graph`; `tests/test_cache.py` (key changes with the setting).
+
+## D49. Live smoke tests are opt-in by marker, deselected by default and skipped under `-m ''` (2026-12-02; status: accepted)
+- **Context:** Nothing checked that a transport still talks to its real endpoint (STATUS action 4, backlog I-live); offline tests with fakes cannot. The test tiers say "before merging, everything (`-m ''`)", which would run paid tests on any machine that has a key.
+- **Decision:** `tests/test_live_transports.py` has one tiny structured call per transport (`direct`, `apigee`, `openai`, `bedrock`), marked `live`. `pyproject.toml` adds `not live` to the default `-m`; `tests/conftest.py` skips `live` tests unless the marker expression names `live`, so `-m ''` and CI stay offline. Each test skips when its environment variables (listed in the file's docstring) are missing. Only the Apigee test asserts the `gemini_quota` log line, because only the Gemini client logs quota headers; the others assert no retry or failure was logged.
+- **Alternatives:** a plain environment-variable skip - `-m ''` would spend tokens wherever keys exist; a separate folder outside `tests/` - loses the shared fixtures and the docmap listing; assert retries - cannot be forced against a healthy endpoint.
+- **Consequences:** The tests were written but not run (no live calls were allowed in the session that added them), so the first real `pytest -m live` may need small fixes (model names, region, the schema-output expectation on a given endpoint). They prove a transport works, not output quality.
+- **Evidence / source:** `tests/conftest.py`, `tests/test_live_transports.py`; checked offline that `-m live` without keys skips all four and `-m ''` skips them even with keys set.

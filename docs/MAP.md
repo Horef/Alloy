@@ -32,8 +32,8 @@ symbols of the repo).
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 11
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 3
-    - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 18
-    - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 2
+    - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
+    - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
     - `models.py` — Pydantic data contracts shared by every component. · imported by 51
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
@@ -65,6 +65,7 @@ symbols of the repo).
       - `personal.py` — Personalization commands: `profile-check`, `personas` and `generate-personal`. · imported by 1
       - `review.py` — Human-review commands: `review-export` writes the file a reviewer edits, `review-merge` rebuilds the set. · imported by 1
 - **`tests/`** — The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval/`, plus `test_docs_consistency.py`, which keeps the README, `config.example.toml` and the design docs in step with the code.
+  - `conftest.py` — Pytest hooks shared by every test: `live` tests run only when `-m live` selects them.
   - `test_adapters.py` — Tests for adapters.HttpChatbotAdapter: retries, deadlines, error categories and response checks.
   - `test_artifacts.py` — Tests for artifacts: checkpoint resume and contract checks, journal tail repair, manifest redaction.
   - `test_cache.py` — Tests for cache.CorpusAnalysisCache: reuse, invalidation by content and fingerprints, and pruning.
@@ -82,6 +83,7 @@ symbols of the repo).
   - `test_history.py` — Tests for history loaders: output directories, legacy records, insights status and run contracts.
   - `test_insights.py` — Tests for insights: evidence validation, the prompt budget, and embedding insights in the report.
   - `test_io.py` — Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing.
+  - `test_live_transports.py` — Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`).
   - `test_llm.py` — Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media.
   - `test_llm_providers.py` — Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory.
   - `test_pdf_markdown.py` — Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification.
@@ -117,7 +119,7 @@ symbols of the repo).
 
 - `chatbot_eval.models` — imported by 51
 - `chatbot_eval.documents` — imported by 25
-- `chatbot_eval.llm` — imported by 18
+- `chatbot_eval.llm` — imported by 19
 - `chatbot_eval.hebrew_text` — imported by 16
 - `chatbot_eval.contracts` — imported by 15
 - `chatbot_eval.artifacts` — imported by 15

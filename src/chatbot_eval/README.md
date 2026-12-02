@@ -52,8 +52,8 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `evaluate`, `generate`, `personal`, `review` (+7) |
 | `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `io`, `report`, `review` |
-| `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+14) |
-| `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_llm_providers` |
+| `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+15) |
+| `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
 | `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+47) |
 | `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `convert`, `documents`, `test_llm`, `test_pdf_markdown` |

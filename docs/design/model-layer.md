@@ -83,3 +83,9 @@ appends fresh responses (the last one wins on load); `--no-cache` bypasses it en
 **Embeddings** go through the same client (`embed`). Some embedding models fold a multi-text request
 into one vector; `ModelEmbedder` detects the count mismatch and switches to one text per request,
 issued concurrently.
+
+**Live smoke tests** (`tests/test_live_transports.py`, `pytest -m live`, never in the default run or CI)
+make one tiny structured call through each transport (`direct`, `apigee`, `openai`, `bedrock`) and check that
+the output validates against a schema; the Apigee test also requires the `gemini_quota` log line. Each skips
+when its environment variables are missing (listed in the file's docstring). They show that a transport still
+works, not output quality, and they are run by the owner, not by the agents (they cost tokens).
