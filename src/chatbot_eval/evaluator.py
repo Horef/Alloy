@@ -156,7 +156,8 @@ Use auditable, claim-level COUNTS rather than impressionistic grades:
    what a value describes, not only the number: a different figure for a different entitlement,
    period or group is not a contradiction. Absence of a claim from the reference answer, evidence or
    retrieved context is never a contradiction. A required point you mark addressed but incorrect
-   because the answer states something contradictory is also a false claim and must be listed.
+   because the answer states something contradictory is also a false claim and must be listed, with
+   claim_id set to that reference claim's id (empty when no reference claim is involved).
    Answer_false_claims must equal the length of false_claim_details.
 5. answer_unsupported_claims: number of distinct factual claims the reference answer/evidence neither
    supports nor contradicts AND that you assess are likely fabricated or not verifiable. A true,
@@ -602,9 +603,24 @@ class Evaluator:
         scores.answer_unsupported_claims += sum(item.verdict in {"unrelated", "quote_not_found"} for item in verifications)
         scores.false_claim_details = kept
         scores.answer_false_claims = len(kept)
+        self._restore_overturned(scores, claims, verifications)
         if scores.incorrect_type == "hallucination" and not kept:
             scores.incorrect_type = "unrelated" if scores.answer_points_correct == 0 else "not_applicable"
         return scores
+
+    @staticmethod
+    def _restore_overturned(scores: JudgeScores, claims: list, verifications: list) -> None:
+        """E5: the judge marked a reference claim "addressed but incorrect" because of a contradiction the
+        second pass found to be true (`supports`). Mark that claim correct again, unless another
+        surviving false claim names it too, and recount."""
+        still_false = {claim.claim_id for claim in scores.false_claim_details if claim.claim_id}
+        overturned = {
+            claim.claim_id for claim, item in zip(claims, verifications) if claim.claim_id and item.verdict == "supports"
+        } - still_false
+        for assessment in scores.claim_assessments:
+            if assessment.claim_id in overturned and assessment.addressed:
+                assessment.correct = True
+        scores.answer_points_correct = sum(item.correct for item in scores.claim_assessments)
 
     def _judge_pass(
         self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]], model: str,

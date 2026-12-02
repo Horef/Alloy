@@ -144,7 +144,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   (`needs_second_vote` ~270), while the failure D20 targets (vote 1 drops the false claim entirely) is
   never selected. Skip those rows or keep only the flag; add a trigger independent of judge output
   (e.g. numbers in the answer that are absent from the evidence; *suspected* value, measure on v5).
-- **E5 (P1, S). FIX: an overturned contradiction leaves the reference claim marked incorrect.**
+- **E5 (P1, S) - done on `fix/evaluation-backlog` (D32). FIX: an overturned contradiction leaves the reference claim marked incorrect.**
   `_verify_false_claims` removes the false claim (~593) but never revisits `claim_assessments`; the
   prompt tells the judge to mark a contradicted point "addressed but incorrect" (~156), so a row whose
   only fault was a wrong contradiction ends `partial_too_little` / `unrelated_answer`. Have the judge

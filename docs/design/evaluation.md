@@ -62,6 +62,11 @@ Per claim the verifier returns `contradicts` (stays false), `supports` (no longe
 unsupported: the claim is true) or `unrelated` (demoted to unsupported) with a Hebrew reason; a
 response that does not return exactly one verdict per index is a `judge_error`. Decisions are stored
 in `scores.false_claim_verifications` and the call count in `scores.verification_calls`.
+The judge names, per false claim, the reference claim it marked "addressed but incorrect" because of it
+(`FalseClaim.claim_id`, required in the judge schema through `JudgedFalseClaim`, empty in old records).
+On `supports`, `Evaluator._restore_overturned` marks that assessment correct again, unless another
+surviving false claim names the same `claim_id`, and recounts `answer_points_correct` (D32); without it
+a row whose only fault was a wrong contradiction ended `partial_too_little` or `unrelated_answer`.
 `evaluation.judge_verify_false_claims = false` skips the pass. The pass runs before `classify`, so
 the outcome rules are unchanged: they only see the surviving false claims. A limit: the verifier is
 the same model family reading the same evidence, so it removes slips of comparison, not gaps in the

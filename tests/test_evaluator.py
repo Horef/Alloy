@@ -739,3 +739,60 @@ def test_verify_model_calls_are_cached_apart_from_the_judge_model(tmp_path):
     assert models == ["judge", "strong"]
     run("")  # a different verify model never reuses the strong model's second vote
     assert models == ["judge", "strong", "judge"]
+
+
+def _overturn_run(verdict, claim_ids=("C002",), *, quotes=None):
+    """An answer task whose first judge marks reference claim C002 addressed-but-incorrect and lists one
+    false claim per entry of ``claim_ids`` (all quoting the evidence); the second pass answers ``verdict``
+    for each. Returns the record."""
+    from chatbot_eval.documents import Chunk
+    from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
+
+    text = "בסעיף זה נקבע כי מענק השחרור הוא 773 שקלים לחייל מסיים שירות."
+    item = SilverQuestion(id="Q1", topic="x", question="q", expected_answer="a", reference_claims=["א", "ב"])
+    item.sources = [SourceRef(source_id="d.md#chunk-1", file="d.md", location="ל1", excerpt=text)]
+    verdicts = verdict if isinstance(verdict, list) else [verdict] * len(claim_ids)
+
+    class Judge:
+        def generate(self, prompt, schema, model):
+            if schema is ClaimVerificationResponse:
+                return ClaimVerificationResponse(verdicts=[
+                    ClaimVerdict(claim_index=index, verdict=value, reason="סיבה") for index, value in enumerate(verdicts, 1)
+                ])
+            judged = scores(required=2, addressed=2, correct=1, false_claims=len(claim_ids), incorrect_type="hallucination")
+            judged.claim_assessments = [
+                ClaimAssessment(claim_id="C001", addressed=True, correct=True),
+                ClaimAssessment(claim_id="C002", addressed=True, correct=False),
+            ]
+            judged.false_claim_details = [
+                FalseClaim(claim=f"טענה {i}", contradicting_evidence="מענק השחרור הוא 773 שקלים", claim_id=claim_id)
+                for i, claim_id in enumerate(claim_ids, 1)
+            ]
+            return judged
+
+    return Evaluator(
+        object(), Judge(), "judge", knowledge_base=_Kb([Chunk("d.md#chunk-1", "d.md", "ל1", text)]),
+    ).judge_results([(item, ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+
+
+def test_overturned_contradiction_marks_its_reference_claim_correct_before_classifying():
+    record = _overturn_run("supports")
+    assert record.outcome == Outcome.CORRECT_ANSWER
+    assert record.scores.answer_points_correct == 2 and record.scores.answer_false_claims == 0
+    assert [item.correct for item in record.scores.claim_assessments] == [True, True]
+
+
+def test_demoted_or_confirmed_contradiction_leaves_the_reference_claim_incorrect():
+    for verdict in ("unrelated", "contradicts"):
+        record = _overturn_run(verdict)
+        assert [item.correct for item in record.scores.claim_assessments] == [True, False] and record.scores.answer_points_correct == 1
+    # Another surviving contradiction of the same reference claim keeps it incorrect; a claim_id that
+    # names no assessment (or none at all) changes nothing.
+    record = _overturn_run(["supports", "contradicts"], ("C002", "C002"))
+    assert record.scores.answer_points_correct == 1 and record.outcome == Outcome.MISLEADING_HALLUCINATION
+    for claim_ids in (("",), ("C009",)):
+        assert _overturn_run("supports", claim_ids).scores.answer_points_correct == 1
+
+
+def test_false_claims_without_a_claim_id_still_load():
+    assert FalseClaim.model_validate({"claim": "x", "contradicting_evidence": "y"}).claim_id == ""

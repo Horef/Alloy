@@ -1446,7 +1446,11 @@ its quoted contradiction and the passage the quote comes from (at most
 (ignoring case, niqqud, punctuation and spacing; parts joined by "..." must all occur); a quote that
 does not is demoted to unsupported without a call. The verdict per claim: `contradicts` (stays false),
 `supports` (the claim is true: no longer false, not counted as unsupported) or `unrelated` (about a
-different entitlement, period or group: demoted to unsupported). Each decision is stored in
+different entitlement, period or group: demoted to unsupported). The judge also names, for each false
+claim, the reference claim (`claim_id`) it marked "addressed but incorrect" because of it; when the
+second pass says `supports`, that reference claim is marked correct again (unless another surviving
+false claim names it) before the outcome is computed, so a wrongly flagged contradiction no longer
+leaves the row `partial_too_little` (D32). Each decision is stored in
 `false_claim_verifications` (CSV column "בדיקה שנייה של טענות שגויות", JSONL, HTML details) and the
 summary counts the calls, confirmed and overturned claims. `evaluation.judge_verify_false_claims = false` skips it.
 

@@ -323,6 +323,15 @@ class FalseClaim(BaseModel):
     claim: str
     contradicting_evidence: str = ""
     explanation: str = ""
+    # The fixed reference claim (`C001`, ...) whose "addressed but incorrect" mark this contradiction
+    # caused; empty when none (and in records written before E5). An overturned contradiction marks
+    # that reference claim correct again.
+    claim_id: str = ""
+
+
+class JudgedFalseClaim(FalseClaim):
+    """`FalseClaim` as the judge returns it: `claim_id` is required in the schema (see `JudgeResponse`)."""
+    claim_id: str
 
 
 class ClaimVerdict(BaseModel):
@@ -410,7 +419,7 @@ class JudgeResponse(JudgeScores):
     models then drop them, so `requires_verification` and `false_claim_details` were never filled.
     Records keep the defaulted `JudgeScores`, so older files still load.
     """
-    false_claim_details: list[FalseClaim]
+    false_claim_details: list[JudgedFalseClaim]
     requires_verification: list[str]
 
 

@@ -32,6 +32,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D24 | Every rule states what holds otherwise: required `otherwise` and `otherwise_reason`; undecided rules are counted (2026-12-02; status: accepted) |
 | D25 | A `min_age` persona constraint: family status and child count imply a minimum age, declared in the schema (2026-12-02; status: accepted) |
 | D26 | The rule quote check reads Hebrew number words, ties a 0 or 1 threshold to the field, and does not let a shared gender stem name a value (2026-12-02; status: accepted) |
+| D32 | An overturned contradiction marks its reference claim correct again (2026-12-02; status: accepted - refines D19) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -204,3 +205,12 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** require nearness for every threshold - rejects "מי שמלאו לו 18"; keep the label alone for 0 or 1 - the false accept; compare whole words only for enums - loses plurals and prefixes the check already tolerated.
 - **Consequences:** Some candidates the old check kept are now `condition_not_in_quote`; validation runs on every cache read, so cached rules are re-checked with no cache key change. The three-token window and the negation list are judgement and not measured on live text; fractions and ordinals are not read as numbers.
 - **Evidence / source:** `tests/test_hebrew_numbers.py`, `tests/test_conditions.py::test_a_number_condition_needs_its_number_or_number_word`, `::test_a_gender_alias_sharing_a_stem_names_only_its_own_value`.
+
+- **Evidence / source:** `tests/test_evaluator.py` (qualification, modes, disagreement, failure, cache per vote, old records), `tests/test_report.py::test_second_vote_counts_are_summarized_exported_and_shown`, `tests/test_config.py`, `tests/test_cli.py`.
+
+## D32. An overturned contradiction marks its reference claim correct again (2026-12-02; status: accepted - refines D19)
+- **Context:** The judge prompt tells the judge to mark a reference point "addressed but incorrect" when the answer contradicts it, and to list the contradiction as a false claim. The D19 second pass then removed a contradiction that was true to the evidence (`supports`) but never revisited `claim_assessments`, so a row whose only fault was a wrong contradiction ended `partial_too_little` or `unrelated_answer` instead of `correct_answer` (backlog E5).
+- **Decision:** Each false claim carries `claim_id`, the reference claim the judge marked incorrect because of it (required in the judge schema, empty in old records). On a `supports` verdict `Evaluator._restore_overturned` marks that assessment correct and recounts `answer_points_correct` before `classify`, unless another surviving false claim names the same reference claim. `unrelated` and `quote_not_found` demotions leave the assessment as the judge gave it: those claims were not shown to be true.
+- **Alternatives:** have the verifier re-assess the reference claim - an extra judgement on a second model with no new evidence; re-run the first judge without the removed claim - a call per overturned row.
+- **Consequences:** A row can now move up (for example `partial_too_little` to `correct_answer`) compared with earlier runs of the same answers; the judge prompt changed, so judge calls are not served from older call caches and the contract fingerprint changes. Not run live: the judge may omit or mislabel `claim_id`, in which case the old behaviour remains.
+- **Evidence / source:** `tests/test_evaluator.py::test_overturned_contradiction_marks_its_reference_claim_correct_before_classifying` and the two tests after it; `docs/design/evaluation.md` section 13.3.
