@@ -782,6 +782,24 @@ def _quote_normalized(text: str) -> str:
     return _normalized(text)
 
 
+# Attribution phrases the canonical prompt forbids in an answer ("the document says ..."). Only phrases
+# that cite the source are listed, so an answer that mentions a document as a thing the user must
+# supply ("יש להגיש מסמך חתום") is never rejected. Matched as substrings, so prefixed forms (ולפי) count.
+DOCUMENT_REFERENCE_PHRASES = (
+    "לפי המסמך", "לפי המסמכים", "על פי המסמך", "על פי המסמכים", "בהתאם למסמך", "בהתאם למסמכים",
+    "במסמך מצוין", "במסמך נכתב", "במסמך נאמר", "במסמך מפורט", "במסמך זה", "במסמכים מצוין", "במסמכים נכתב",
+    "המסמך קובע", "המסמך מציין", "המסמך מגדיר", "המסמך מפרט", "המסמכים קובעים", "המסמכים מציינים",
+    "מצוין במסמך", "נכתב במסמך", "מופיע במסמך", "מפורט במסמך", "מהמסמך עולה",
+    "לפי המקורות", "על פי המקורות", "לפי הראיות", "על פי הראיות", "בראיות שסופקו", "במקורות שסופקו",
+)
+
+
+def refers_to_document(answer: str) -> bool:
+    """True when ``answer`` cites "the document", "the sources" or "the evidence" instead of stating the fact."""
+    text = _quote_normalized(answer.replace("־", " "))
+    return any(phrase in text for phrase in DOCUMENT_REFERENCE_PHRASES)
+
+
 USER_FACING_VARIATION_RULES = """MODE: write exactly ONE natural_user variant for every source with
 needs_natural=true (copy its id into source_question_id) and none for sources with needs_natural=false.
 """
@@ -1465,6 +1483,8 @@ class SilverSetGenerator:
                     reject("wrong_answerability", candidate.question)
                     continue
                 valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
+                if not reason and refers_to_document(candidate.expected_answer):
+                    reason = "answer_refers_to_document"
                 if not reason:
                     reason = self._duplicate_reason(candidate.question, result.questions, options)
                 over_target = bool(type_remaining) and type_remaining[candidate.question_type.value] <= 0
@@ -1487,6 +1507,9 @@ class SilverSetGenerator:
                     result.completeness[verdict.split(":", 1)[0]] += 1
                     if verdict.startswith("rejected:"):
                         reject(verdict.split(":", 1)[1], candidate.question)
+                        continue
+                    if verdict.startswith("corrected") and refers_to_document(candidate.expected_answer):
+                        reject("answer_refers_to_document", candidate.question)
                         continue
                 if over_target:
                     result.events["question_type_target_relaxed"] += 1

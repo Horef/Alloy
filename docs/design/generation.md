@@ -116,6 +116,14 @@ prompts to the population the chatbot serves (corpus B reviewers flagged questio
 compulsory-service set). Prompt text is part of the call-cache key, so cached generation calls are
 not reused after this change.
 
+The first of those rules is also enforced in code: `refers_to_document` matches the attribution
+phrases in `DOCUMENT_REFERENCE_PHRASES` ("לפי המסמך", "במסמך מצוין", "לפי המקורות", ...) in an
+answerable canonical answer, including one the completeness pass corrected, and rejects the candidate as
+`answer_refers_to_document`, which is counted in the diagnostics and fed back into the retry prompt. The
+list holds only phrases that cite the source, so an answer that asks the user to submit a document is
+untouched; it is not applied to boundary, broad or regrounded answers, whose text a reviewer or the
+model's own grounding already fixed. The list is a floor, not a proof: a paraphrased reference passes.
+
 ## 11.5 `validate_candidate`: the grounding contract
 
 An answerable candidate is accepted only if all of the following hold:

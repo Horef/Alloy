@@ -922,6 +922,42 @@ def test_failures_that_differ_or_are_interrupted_by_a_success_do_not_trip_the_br
     assert generator.last_generation_diagnostics["rejected"]["llm_call_failed"] >= 2
 
 
+def test_answers_that_cite_the_document_are_detected_but_plain_mentions_are_not():
+    from chatbot_eval.generator import refers_to_document
+
+    for text in ("לפי המסמך המענק משולם מדי חודש", "במסמך מצוין שהמענק חודשי", "על־פי המסמכים יש להגיש בקשה",
+                 "המענק, כפי שמופיע במסמך, משולם בחודש"):
+        assert refers_to_document(text), text
+    for text in ("יש להגיש מסמך חתום למשרד", "המענק משולם מדי חודש", ""):
+        assert not refers_to_document(text), text
+
+
+def test_generation_rejects_answers_that_refer_to_the_document_and_counts_them():
+    class FakeLLM:
+        calls = 0
+
+        def generate(self, prompt, schema, model):
+            self.calls += 1
+            if self.calls == 1:
+                return QuestionBatch(questions=[
+                    _candidate().model_copy(update={"expected_answer": "לפי המסמך המדיניות חלה מחר"}),
+                ])
+            return QuestionBatch(questions=[_candidate()])
+
+    chunks = [Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")]
+    generator = SilverSetGenerator(FakeLLM(), "model")
+    questions, _ = generator.generate(
+        chunks,
+        GenerationOptions(
+            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            unanswerable_ratio=0, max_candidate_rounds=2,
+        ),
+        bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
+    )
+    assert [q.expected_answer for q in questions] == ["המדיניות חלה מחר"]
+    assert generator.last_generation_diagnostics["rejected"]["answer_refers_to_document"] == 1
+
+
 def test_quote_shorter_than_the_word_minimum_is_rejected_unless_the_check_is_off():
     chunks = {"a#1": Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")}
     fragment = _candidate(quotes=[EvidenceQuote(source_id="a#1", quote="חלה מחר")])
