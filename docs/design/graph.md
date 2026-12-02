@@ -57,6 +57,16 @@ Candidate pairs come from inverted indexes (entity → chunks, keyphrase → chu
 co-occurrences rather than with all N² pairs. The `same_document` spine guarantees that no chunk is
 isolated and that document-wide questions have a path to walk.
 
+**Hubs (D48).** Co-occurrence is quadratic in the carriers of one term: an entity in 40% of 3,500
+chunks produced about 1.2 million edges. An entity or keyphrase carried by more than
+`max_hub_share` (0.25) of all chunks, and by at least 50 chunks (`HUB_MIN_CHUNKS`, so small corpora
+keep every term), creates no `shared_entity` or `keyphrase_overlap` candidate pairs; other shared
+terms and the spine still link its chunks. A test pins the 3,500-chunk case. The adjacency map and
+the node index are built once per `KnowledgeGraph` and shared by every evidence walk
+(`cluster_evidence_ids` used to rebuild both on each call); callers must not modify them. Since
+a hub no longer links chunks, a chunk whose only shared term is a hub is reached through the spine
+only.
+
 ## 7.5 From graph to topics
 
 Two topic modes exist; `theme` is the default.

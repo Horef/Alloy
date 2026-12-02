@@ -20,6 +20,7 @@ original surface form is preserved for display and provenance.
 
 from __future__ import annotations
 
+import logging
 import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -27,6 +28,8 @@ from typing import Literal
 
 from .documents import Chunk
 from .hebrew_text import GERSHAYIM, HEBREW_PREFIXES, normalize_entity
+
+logger = logging.getLogger(__name__)
 
 # Relationship edge types. ``same_document`` guarantees no node is evidence-starved even when a
 # corpus is entity-sparse; the other two capture semantic relatedness across chunk boundaries.
@@ -164,19 +167,29 @@ class GraphTopic:
 class KnowledgeGraph:
     nodes: list[GraphNode]
     edges: list[GraphEdge]
+    # Built on first use and shared by every evidence walk; a graph is not edited after it is built.
+    _by_id: dict[str, GraphNode] | None = field(default=None, init=False, repr=False, compare=False)
+    _adjacency: dict[str, list[GraphEdge]] | None = field(default=None, init=False, repr=False, compare=False)
 
     # ``GraphBundle`` (below) pairs a graph with its derived topics for caching/return.
 
     def node_by_id(self) -> dict[str, GraphNode]:
-        return {node.chunk_id: node for node in self.nodes}
+        if self._by_id is None:
+            self._by_id = {node.chunk_id: node for node in self.nodes}
+        return self._by_id
 
     def neighbors(self) -> dict[str, list[GraphEdge]]:
-        """Adjacency as an id -> incident-edges map (each undirected edge appears on both ends)."""
-        adjacency: dict[str, list[GraphEdge]] = defaultdict(list)
-        for edge in self.edges:
-            adjacency[edge.source_id].append(edge)
-            adjacency[edge.target_id].append(edge)
-        return adjacency
+        """Adjacency as an id -> incident-edges map (each undirected edge appears on both ends).
+
+        The map is cached and shared: callers must not modify it.
+        """
+        if self._adjacency is None:
+            adjacency: dict[str, list[GraphEdge]] = defaultdict(list)
+            for edge in self.edges:
+                adjacency[edge.source_id].append(edge)
+                adjacency[edge.target_id].append(edge)
+            self._adjacency = adjacency
+        return self._adjacency
 
 
 @dataclass
@@ -191,10 +204,26 @@ class GraphBundle:
     theme_vocabulary: list[dict] = field(default_factory=list)
 
 
+# A term carried by fewer chunks than this is never a hub: its pair count stays small (about 1,200
+# pairs at 50) and a share is meaningless in a tiny corpus.
+HUB_MIN_CHUNKS = 50
+
+
+def _hub_terms(index: dict[str, list[str]] | dict[str, set[str]], total: int, max_share: float | None) -> set[str]:
+    """Terms carried by more than ``max_share`` of ``total`` chunks (and by at least ``HUB_MIN_CHUNKS``)."""
+    if max_share is None:
+        return set()
+    return {
+        term for term, members in index.items()
+        if len(members) >= HUB_MIN_CHUNKS and len(members) > max_share * total
+    }
+
+
 def build_edges(
     nodes: list[GraphNode],
     *,
     keyphrase_overlap_threshold: float = 0.3,
+    max_hub_share: float | None = None,
 ) -> list[GraphEdge]:
     """Build deterministic typed edges from node signals only (no LLM, no embeddings).
 
@@ -206,6 +235,12 @@ def build_edges(
       inverted index, so we never materialize the full N^2 pair space.
     - ``same_document``: consecutive chunks of the same file (by chunk order), so no node is left
       isolated and document-wide questions always have a spine to walk.
+
+    A *hub* entity or keyphrase (carried by more than ``max_hub_share`` of all chunks, and by at
+    least ``HUB_MIN_CHUNKS``) relates almost everything to everything: it would add a pair per two
+    carriers (a term in 40% of 3,500 chunks gives about 1.2 million edges) and tell the evidence
+    walk nothing. It creates no edges; other shared terms and the document spine still link the
+    chunks. ``None`` keeps every term.
     """
     edges: list[GraphEdge] = []
     entity_keys = {node.chunk_id: node.entity_keys for node in nodes}
@@ -216,11 +251,12 @@ def build_edges(
     for node in nodes:
         for key in entity_keys[node.chunk_id]:
             entity_index[key].append(node.chunk_id)
+    hub_entities = _hub_terms(entity_index, len(nodes), max_hub_share)
 
     # Candidate pairs come only from shared entities/keyphrases (sparse), never all N^2.
     shared_entity_counts: dict[tuple[str, str], set[str]] = defaultdict(set)
     for entity, members in entity_index.items():
-        if len(members) < 2:
+        if len(members) < 2 or entity in hub_entities:
             continue
         for i in range(len(members)):
             for j in range(i + 1, len(members)):
@@ -235,8 +271,13 @@ def build_edges(
     for node in nodes:
         for phrase in canonical_keyphrases[node.chunk_id]:
             keyphrase_index[phrase].add(node.chunk_id)
+    hub_phrases = _hub_terms(keyphrase_index, len(nodes), max_hub_share)
+    if hub_entities or hub_phrases:
+        logger.info("graph_hub_terms entities=%d keyphrases=%d", len(hub_entities), len(hub_phrases))
     candidate_pairs: set[tuple[str, str]] = set(shared_entity_counts)
-    for members in keyphrase_index.values():
+    for phrase, members in keyphrase_index.items():
+        if phrase in hub_phrases:
+            continue
         members_list = sorted(members)
         for i in range(len(members_list)):
             for j in range(i + 1, len(members_list)):

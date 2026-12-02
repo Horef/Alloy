@@ -48,6 +48,7 @@ class Settings:
     completeness_evidence_limit: int
     graph_extraction_batch_chunks: int
     keyphrase_overlap_threshold: float
+    max_hub_share: float
     max_graph_topics: int
     min_cluster_nodes: int
     max_cluster_nodes: int
@@ -273,6 +274,8 @@ class Settings:
             errors.append("generation.graph_extraction_batch_chunks must be positive")
         if not 0 < self.keyphrase_overlap_threshold <= 1:
             errors.append("generation.keyphrase_overlap_threshold must be in (0, 1]")
+        if not 0 < self.max_hub_share <= 1:
+            errors.append("generation.max_hub_share must be in (0, 1]")
         if self.max_graph_topics < 1:
             errors.append("generation.max_graph_topics must be positive")
         if self.min_cluster_nodes < 1:
@@ -436,6 +439,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         completeness_evidence_limit=int(_get(data, "generation", "completeness_evidence_limit", 16)),
         graph_extraction_batch_chunks=int(_get(data, "generation", "graph_extraction_batch_chunks", 8)),
         keyphrase_overlap_threshold=float(_get(data, "generation", "keyphrase_overlap_threshold", 0.3)),
+        max_hub_share=float(_get(data, "generation", "max_hub_share", 0.25)),
         max_graph_topics=int(_get(data, "generation", "max_graph_topics", 40)),
         min_cluster_nodes=int(_get(data, "generation", "min_cluster_nodes", 1)),
         max_cluster_nodes=int(_get(data, "generation", "max_cluster_nodes", 12)),

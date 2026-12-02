@@ -188,6 +188,7 @@ def build_graph_bundle(
     def build() -> GraphBundle:
         graph = builder.assemble_graph(
             chunks, signals, keyphrase_overlap_threshold=settings.keyphrase_overlap_threshold,
+            max_hub_share=settings.max_hub_share,
         )
         if theme_mode:
             clusters = derive_theme_clusters(
@@ -208,6 +209,7 @@ def build_graph_bundle(
         chunks, signals,
         model=settings.generation_target, transport=settings.gemini_transport,
         keyphrase_overlap_threshold=settings.keyphrase_overlap_threshold,
+        max_hub_share=settings.max_hub_share,
         max_topics=settings.max_graph_topics, min_cluster_nodes=settings.min_cluster_nodes,
         clustering_params={
             "min_cluster_edge_weight": settings.min_cluster_edge_weight,

@@ -249,3 +249,47 @@ def test_oversized_theme_is_repacked_into_balanced_groups_within_the_theme():
     assert sorted(len(c) for c in pay) == [5, 5]
     assert all(all(n.startswith("pay") for n in c) for c in pay)
     assert ["leave#1"] in clusters
+
+
+def _hub_corpus(total: int, hub_share: float) -> list[GraphNode]:
+    hub_count = int(total * hub_share)
+    return [
+        GraphNode(
+            f"f{i // 50}#{i}", f"f{i // 50}.md", "d", "x",
+            entities=[f"ישות ייחודית {i}", *(["שם הארגון"] if i < hub_count else [])],
+            keyphrases=["ביטוי נפוץ"] if i < hub_count else [],
+        )
+        for i in range(total)
+    ]
+
+
+def test_a_hub_entity_in_forty_percent_of_chunks_does_not_create_a_million_edges():
+    nodes = _hub_corpus(3500, 0.4)
+    edges = build_edges(nodes, max_hub_share=0.25)
+    # Only the same-document spine remains (one edge per consecutive pair of a file).
+    assert {e.type for e in edges} == {"same_document"}
+    assert len(edges) == 3500 - 70
+
+
+def test_hub_terms_are_kept_in_small_corpora_and_when_the_share_allows_them():
+    small = [GraphNode(f"a#{i}", "a.md", "d", "x", entities=["שם משותף"]) for i in range(10)]
+    assert sum(e.type == "shared_entity" for e in build_edges(small, max_hub_share=0.25)) == 45
+    nodes = _hub_corpus(200, 0.4)
+    assert any(e.type == "shared_entity" for e in build_edges(nodes, max_hub_share=0.5))
+    assert any(e.type == "shared_entity" for e in build_edges(nodes))
+
+
+def test_a_hub_does_not_hide_other_shared_entities():
+    nodes = _hub_corpus(200, 0.5)
+    nodes[0].entities.append("נושא מיוחד")
+    nodes[150].entities.append("נושא מיוחד")
+    shared = [e for e in build_edges(nodes, max_hub_share=0.25) if e.type == "shared_entity"]
+    assert [(e.source_id, e.target_id, e.shared) for e in shared] == [(nodes[0].chunk_id, nodes[150].chunk_id, ("נושא מיוחד",))]
+
+
+def test_adjacency_and_node_index_are_built_once_per_graph():
+    nodes = [GraphNode("a#1", "a.md", "d", "x"), GraphNode("a#2", "a.md", "d", "x")]
+    graph = KnowledgeGraph(nodes, build_edges(nodes))
+    assert graph.neighbors() is graph.neighbors()
+    assert graph.node_by_id() is graph.node_by_id()
+    assert [e.type for e in graph.neighbors()["a#1"]] == ["same_document"]

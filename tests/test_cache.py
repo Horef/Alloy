@@ -389,7 +389,7 @@ def test_graph_is_cached_and_rebuilt_when_signals_change(tmp_path):
         return GraphBundle(graph, [GraphTopic(name="t", description="", importance=3, node_ids=[c.id for c in chunks])])
 
     kwargs = dict(
-        model="m", transport="direct", keyphrase_overlap_threshold=0.3,
+        model="m", transport="direct", keyphrase_overlap_threshold=0.3, max_hub_share=0.25,
         max_topics=12, min_cluster_nodes=1, implementation_sha256="impl1", build=build,
     )
 
@@ -408,6 +408,10 @@ def test_graph_is_cached_and_rebuilt_when_signals_change(tmp_path):
     CorpusAnalysisCache(tmp_path, enabled=True).load_graph(chunks, changed, **kwargs)
     assert builds["n"] == 2
 
+    # The hub share shapes the edges, so a new value never reuses the old graph.
+    CorpusAnalysisCache(tmp_path, enabled=True).load_graph(chunks, signals, **{**kwargs, "max_hub_share": 0.5})
+    assert builds["n"] == 3
+
 
 def test_an_incomplete_graph_is_returned_but_not_cached(tmp_path):
     from chatbot_eval.documents import Chunk
@@ -423,7 +427,7 @@ def test_an_incomplete_graph_is_returned_but_not_cached(tmp_path):
         raise IncompleteGraph(GraphBundle(KnowledgeGraph(nodes=[], edges=[]), []), missing_labels=1)
 
     kwargs = dict(
-        model="m", transport="direct", keyphrase_overlap_threshold=0.3,
+        model="m", transport="direct", keyphrase_overlap_threshold=0.3, max_hub_share=0.25,
         max_topics=12, min_cluster_nodes=1, implementation_sha256="impl1", build=build,
     )
     cache = CorpusAnalysisCache(tmp_path, enabled=True)

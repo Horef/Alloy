@@ -381,6 +381,7 @@ class CorpusAnalysisCache:
         model: str,
         transport: str,
         keyphrase_overlap_threshold: float,
+        max_hub_share: float,
         max_topics: int,
         min_cluster_nodes: int,
         implementation_sha256: str,
@@ -407,6 +408,7 @@ class CorpusAnalysisCache:
             },
             "model": model, "model_identity": self.model_identity, "transport": transport,
             "keyphrase_overlap_threshold": keyphrase_overlap_threshold,
+            "max_hub_share": max_hub_share,
             "max_topics": max_topics, "min_cluster_nodes": min_cluster_nodes,
             "clustering_params": clustering_params or {},
         })

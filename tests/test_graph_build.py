@@ -64,7 +64,7 @@ def test_assemble_and_label_produces_prevalence_weighted_topics():
     for f, cs in group_chunks_by_document(chunks).items():
         for s in builder.extract_document_signals(f, cs, batch_chunks=8):
             signals[s.chunk_id] = s
-    graph = builder.assemble_graph(chunks, signals, keyphrase_overlap_threshold=0.3)
+    graph = builder.assemble_graph(chunks, signals, keyphrase_overlap_threshold=0.3, max_hub_share=0.25)
     assert len(graph.nodes) == 3
     clusters = derive_topic_clusters(graph)
     topics = builder.label_topics(graph, clusters)
@@ -85,7 +85,7 @@ def test_label_topics_falls_back_when_labeling_fails_and_flags_the_graph_incompl
     chunks = [Chunk("a#1", "a.md", "d", "x")]
     builder = GraphBuilder(NoLabelLLM(), "m")
     signals = {s.chunk_id: s for s in builder.extract_document_signals("a.md", chunks, batch_chunks=8)}
-    graph = builder.assemble_graph(chunks, signals, keyphrase_overlap_threshold=0.3)
+    graph = builder.assemble_graph(chunks, signals, keyphrase_overlap_threshold=0.3, max_hub_share=0.25)
     with pytest.raises(IncompleteGraph) as raised:
         builder.label_topics(graph, derive_topic_clusters(graph))
     # Deterministic fallback name derived from the cluster signature, usable but never cached.

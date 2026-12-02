@@ -187,6 +187,16 @@ def test_configuration_rejects_nonpositive_completeness_evidence_limit(tmp_path)
         load_settings(path, require_api_key=False)
 
 
+def test_hub_share_defaults_to_a_quarter_and_must_be_a_share(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).max_hub_share == 0.25
+    for bad in ("0", "1.5"):
+        path.write_text(f"[generation]\nmax_hub_share = {bad}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="max_hub_share"):
+            load_settings(path, require_api_key=False)
+
+
 def test_theme_layer_defaults_to_theme_mode_and_is_configurable(tmp_path):
     default_path = tmp_path / "default.toml"
     default_path.write_text("", encoding="utf-8")

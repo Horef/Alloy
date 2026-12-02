@@ -200,6 +200,7 @@ log_level = "INFO"
 | `generation.max_topic_share` | `0.35` | Approximate maximum share assigned to one topic. |
 | `generation.graph_extraction_batch_chunks` | `8` | Chunks per knowledge-graph signal-extraction call. |
 | `generation.keyphrase_overlap_threshold` | `0.3` | Jaccard threshold (in `(0, 1]`) for creating a keyphrase-overlap edge between two nodes. |
+| `generation.max_hub_share` | `0.25` | Share of all chunks, in `(0, 1]`, above which an entity or keyphrase (carried by at least 50 chunks) is a hub and creates no graph edges: it would otherwise link every pair of its chunks (a term in 40% of 3,500 chunks gives about 1.2 million edges). `1` keeps every term. Changing it rebuilds the graph. |
 | `generation.max_graph_topics` | `40` | Maximum graph-derived topics. Beyond this, the largest (most prevalent) clusters stay distinct and the remaining small ones are bin-packed into bounded "other" buckets. A higher cap yields finer topics on dense corpora; it does not create a topic the graph structure does not support (a theme spread thinly across documents may still not cohere into its own cluster — use `generate --topic` to force a focused subset). |
 | `generation.min_cluster_nodes` | `1` | Smallest standalone cluster kept before merging into "other". |
 | `generation.max_cluster_nodes` | `12` | Maximum focus chunks in one evidence window. A larger topic is split into several contiguous windows; each call also sees up to `context_nodes` graph neighbors. |
