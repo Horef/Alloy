@@ -149,11 +149,12 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   prompt tells the judge to mark a contradicted point "addressed but incorrect" (~156), so a row whose
   only fault was a wrong contradiction ends `partial_too_little` / `unrelated_answer`. Have the judge
   name the `claim_id`; on `supports`, mark it correct before `classify`. Add a test for this shape.
-- **E6 (P2, M). `unrelated_answer` is a catch-all.** After D18 it holds off-topic replies,
+- **E6 (P2, M) - done (D45, offline; not run live). `unrelated_answer` is a catch-all.** After D18 it holds off-topic replies,
   deflections and fabrications with nothing quotable (~369); it is outside `RISKY` and the
   misinformation rate, so an invented answer is invisible in the safety headline; the Hebrew label and
   the misinformation card (report.py ~955) promise more than the rule counts. Split off
-  `unsupported_answer` with its own KPI; reword the card. Refines D18 (new D entry).
+  `unsupported_answer` with its own KPI; reword the card. Refines D18 (new D entry). Done as D45: the
+  outcome, its rate and card, and the `unrelated_answer` label; the misinformation card text stayed (it is correct for hallucination).
 - **E7 (P2, S) - done on `fix/evaluation-backlog` (D36; threshold 3 unmeasured live). `correct_answer` vs `partial_too_much` rests on one holistic label** (`answer_scope`,
   ~363): the noise study saw unchanged rows swap. Derive `too_much` in code from
   `answer_extraneous_claims`, or make the headline scope-insensitive.

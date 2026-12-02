@@ -485,6 +485,7 @@ class Outcome(str, Enum):
     PARTIAL_TOO_LITTLE = "partial_too_little"
     PARTIAL_TOO_MUCH = "partial_too_much"
     UNRELATED_ANSWER = "unrelated_answer"
+    UNSUPPORTED_ANSWER = "unsupported_answer"
     MISLEADING_HALLUCINATION = "misleading_hallucination"
     INCORRECT_ABSTENTION = "incorrect_abstention"
     CORRECT_ABSTENTION = "correct_abstention"
@@ -506,6 +507,7 @@ _SEVERITY_ORDER: tuple[tuple[Outcome, ...], ...] = (
     (Outcome.MISSING_CLARIFICATION,),
     (Outcome.INCORRECT_ABSTENTION,),
     (Outcome.WRONG_PERSONA_ANSWER,),
+    (Outcome.UNSUPPORTED_ANSWER,),
     (Outcome.UNRELATED_ANSWER,),
     (Outcome.PARTIAL_TOO_LITTLE,),
     (Outcome.PARTIAL_TOO_MUCH,),

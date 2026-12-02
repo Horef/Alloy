@@ -58,3 +58,13 @@ mitigate them.
    chunk whose generation fell short is recorded as seen in `chunk_fingerprints.json`, so a later
    incremental run will not retry it. Chunk newness is by text hash, so an edit that shifts chunk
    boundaries in a long file marks the later chunks new too (over-generation, never under-detection).
+10. **`unsupported_answer` is a count, not a finding of invention (D45).** A row with nothing correct, no
+   contradicted claim and at least one unsupported claim is `unsupported_answer`, outside the
+   misinformation rate. One incidental unsupported detail in an otherwise empty reply gives the same
+   outcome as a wholly invented answer, and an invented answer the evidence cannot contradict is never
+   misinformation by D18's rule. Treat `unsupported_answer_rate` as a review queue, not a verdict; the
+   share on a live run is not measured. Records from before D45 hold these rows as `unrelated_answer`.
+11. **Personal questions: the delivery and the wrong-persona flag are unverified live (D44).** Which
+   `--persona-delivery` the real platform consumes is open (D17), the `prompt_prefix` wording is a guess
+   that changes the question, `answered_for_wrong_persona` is an LLM judgment given a code-decided verdict,
+   and the paired comparison with the `none` run uses the paired test of D41. Verified offline with fake LLMs.

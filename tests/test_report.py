@@ -3,6 +3,29 @@ from chatbot_eval.models import ChatbotResult, EvaluationRecord, ExpectedBehavio
 from chatbot_eval.report import build_comparison, build_summary, compare_evaluation_contracts, write_report
 
 
+def test_unsupported_answers_have_their_own_rate_outside_the_misinformation_rate(tmp_path):
+    def row(question_id: str, outcome: Outcome):
+        return EvaluationRecord(
+            question=SilverQuestion(id=question_id, topic="x", question=f"q{question_id}", expected_answer="a"),
+            result=ChatbotResult(question_id=question_id, answer="b"), outcome=outcome,
+            scores=_judged(answer_points_correct=0, answer_unsupported_claims=1),
+        )
+
+    records = [
+        row("1", Outcome.UNSUPPORTED_ANSWER), row("2", Outcome.UNRELATED_ANSWER),
+        row("3", Outcome.MISLEADING_HALLUCINATION), row("4", Outcome.CORRECT_ANSWER),
+    ]
+    summary = build_summary(records)
+    assert (summary["unsupported_answer_count"], summary["unsupported_answer_denominator"]) == (1, 4)
+    assert summary["unsupported_answer_rate"] == 0.25
+    assert summary["misinformation_count"] == 1 and summary["risky_misinformation_rate"] == 0.25
+    assert summary["by_topic"]["x"]["unsupported_answer_rate"] == 0.25
+    _, report_path = write_report(records, tmp_path)
+    report = report_path.read_text(encoding="utf-8")
+    assert "תשובה לא מבוססת" in report and "תשובה לא קשורה" in report
+    assert "תשובה שגויה ולא קשורה" not in report
+
+
 def test_hebrew_report_and_pipeline_statistics(tmp_path):
     scores = JudgeScores(
         claim_assessments=[],

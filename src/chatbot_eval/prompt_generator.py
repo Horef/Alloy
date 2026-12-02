@@ -218,7 +218,8 @@ def _evaluation_history_context(records: list[EvaluationRecord], max_chars: int 
                   Outcome.SHOULD_HAVE_ABSTAINED, Outcome.INCORRECT_ABSTENTION,
                   Outcome.PARTIAL_TOO_MUCH, Outcome.CORRECT_ANSWER,
                   Outcome.CORRECT_CLARIFICATION, Outcome.CORRECT_ABSTENTION,
-                  Outcome.PARTIAL_TOO_LITTLE, Outcome.UNRELATED_ANSWER]
+                  Outcome.PARTIAL_TOO_LITTLE, Outcome.UNRELATED_ANSWER,
+                  Outcome.UNSUPPORTED_ANSWER, Outcome.WRONG_PERSONA_ANSWER]
     buckets = defaultdict(lambda: defaultdict(deque))
     excluded_errors = 0
     for record in sorted(records, key=lambda r: (r.question.topic, r.question.id)):

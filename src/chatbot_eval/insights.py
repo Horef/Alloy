@@ -92,6 +92,7 @@ def generate_insights(
         Outcome.MISLEADING_HALLUCINATION: 0, Outcome.SHOULD_HAVE_ABSTAINED: 0,
         Outcome.MISSING_CLARIFICATION: 0, Outcome.PARTIAL_TOO_LITTLE: 1,
         Outcome.PARTIAL_TOO_MUCH: 1, Outcome.UNRELATED_ANSWER: 1,
+        Outcome.UNSUPPORTED_ANSWER: 1, Outcome.WRONG_PERSONA_ANSWER: 1,
         Outcome.INCORRECT_ABSTENTION: 1,
     }
     ordered = sorted(analyzable, key=lambda record: (

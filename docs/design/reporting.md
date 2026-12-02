@@ -15,6 +15,7 @@ metrics mislead:
 | `clarification_success_rate`       | `correct_clarification`                                            | clarify tasks                       |
 | `abstention_success_rate`          | `correct_abstention`                                               | abstain tasks                       |
 | `misinformation_rate`              | `misleading_hallucination`                                         | evaluable records                   |
+| `unsupported_answer_rate`          | `unsupported_answer` (nothing correct, nothing contradicted, unsupported claims; E6) | evaluable records      |
 | `factual_risk_rate`                | at least one false or unsupported claim                            | scored records, all task types      |
 | `behavior_failure_rate`            | missing clarification, incorrect abstention, should have abstained | evaluable records                   |
 | `risky_misinformation_rate`        | legacy composite: hallucination, should have abstained, missing clarification | evaluable records        |

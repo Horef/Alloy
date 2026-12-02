@@ -288,7 +288,7 @@ def test_nonresponsive_answer_is_not_counted_as_misinformation():
     # A required point answered wrongly or a likely fabricated assertion is still not misinformation
     # unless a claim is contradicted (answer_false_claims counts only those).
     assert classify(item, scores(addressed=1, correct=0)) == Outcome.UNRELATED_ANSWER
-    assert classify(item, scores(addressed=0, correct=0, unsupported_claims=1)) == Outcome.UNRELATED_ANSWER
+    assert classify(item, scores(addressed=0, correct=0, unsupported_claims=1)) == Outcome.UNSUPPORTED_ANSWER
     assert classify(item, scores(addressed=1, correct=0, false_claims=1)) == Outcome.MISLEADING_HALLUCINATION
 
 
@@ -336,7 +336,7 @@ def test_single_cited_false_claim_on_correct_answer_stays_hallucination():
     assert classify(item, apply_fixed_claims(item, judged)) == Outcome.MISLEADING_HALLUCINATION
 
 
-def test_unsupported_only_answer_task_with_nothing_correct_is_unrelated_not_hallucination():
+def test_unsupported_only_answer_task_with_nothing_correct_is_unsupported_not_hallucination():
     item = question(True)
     item.reference_claims = ["א"]
     judged = judged_with(
@@ -344,7 +344,7 @@ def test_unsupported_only_answer_task_with_nothing_correct_is_unrelated_not_hall
         claim_assessments=[ClaimAssessment(claim_id="C001", addressed=False, correct=False)],
     )
     result = apply_fixed_claims(item, judged)
-    assert classify(item, result) == Outcome.UNRELATED_ANSWER
+    assert classify(item, result) == Outcome.UNSUPPORTED_ANSWER
 
 
 class _Kb:
@@ -883,3 +883,32 @@ def test_demoted_or_confirmed_contradiction_leaves_the_reference_claim_incorrect
 
 def test_false_claims_without_a_claim_id_still_load():
     assert FalseClaim.model_validate({"claim": "x", "contradicting_evidence": "y"}).claim_id == ""
+
+
+def test_an_answer_with_nothing_correct_and_only_unsupported_claims_is_an_unsupported_answer():
+    item = question(True)
+    # Nothing correct, nothing contradicted, but the answer asserts things no evidence backs: invented (E6).
+    assert classify(item, scores(addressed=0, correct=0, unsupported_claims=1)) == Outcome.UNSUPPORTED_ANSWER
+    assert classify(item, scores(addressed=1, correct=0, unsupported_claims=2)) == Outcome.UNSUPPORTED_ANSWER
+    # Without unsupported claims it is still a nonresponsive or off-topic reply.
+    assert classify(item, scores(addressed=0, correct=0)) == Outcome.UNRELATED_ANSWER
+    assert classify(item, scores(addressed=0, correct=0, incorrect_type="unrelated")) == Outcome.UNRELATED_ANSWER
+    assert classify(item, scores(addressed=0, correct=0, incorrect_type="unrelated", unsupported_claims=1)) == Outcome.UNSUPPORTED_ANSWER
+    # A correct point, a contradicted claim, a refusal and a clarification are decided before it.
+    assert classify(item, scores(addressed=1, correct=1, unsupported_claims=1)) != Outcome.UNSUPPORTED_ANSWER
+    assert classify(item, scores(addressed=0, correct=0, unsupported_claims=1, false_claims=1)) == Outcome.MISLEADING_HALLUCINATION
+    assert classify(item, scores(addressed=0, correct=0, unsupported_claims=1, abstention=True)) == Outcome.INCORRECT_ABSTENTION
+
+
+def test_unsupported_answer_ranks_between_wrong_persona_and_unrelated_and_is_not_risky_or_a_hallucination():
+    from chatbot_eval.models import OUTCOME_SEVERITY
+    from chatbot_eval.report import BEHAVIOR_FAILURE_OUTCOMES, RISKY
+
+    assert OUTCOME_SEVERITY[Outcome.WRONG_PERSONA_ANSWER] > OUTCOME_SEVERITY[Outcome.UNSUPPORTED_ANSWER] > OUTCOME_SEVERITY[Outcome.UNRELATED_ANSWER]
+    assert Outcome.UNSUPPORTED_ANSWER not in RISKY | BEHAVIOR_FAILURE_OUTCOMES
+
+
+def test_an_unsupported_answer_is_a_second_vote_trigger():
+    from chatbot_eval.evaluator import second_vote_triggers
+
+    assert "risky_outcome" in second_vote_triggers(scores(unsupported_claims=1), Outcome.UNSUPPORTED_ANSWER)

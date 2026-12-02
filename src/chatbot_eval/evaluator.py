@@ -321,7 +321,9 @@ def second_vote_triggers(scores: JudgeScores, outcome: Outcome, numbers_missing:
         triggers.append("overturned_claim")
     if scores.requires_verification:
         triggers.append("value_to_verify")
-    if outcome in {Outcome.MISLEADING_HALLUCINATION, Outcome.UNRELATED_ANSWER, Outcome.WRONG_PERSONA_ANSWER}:
+    if outcome in {
+        Outcome.MISLEADING_HALLUCINATION, Outcome.UNSUPPORTED_ANSWER, Outcome.UNRELATED_ANSWER, Outcome.WRONG_PERSONA_ANSWER,
+    }:
         triggers.append("risky_outcome")
     if numbers_missing:
         triggers.append("number_not_in_evidence")
@@ -396,7 +398,8 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
     On clarify and abstain tasks, a contradicted claim still wins; otherwise the behavior verdict
     decides (``MISSING_CLARIFICATION``, ``SHOULD_HAVE_ABSTAINED`` and so on), however much
     unverified detail the answer adds. An answer task with no correct point and no contradicted
-    claim is ``UNRELATED_ANSWER``. On a personal question (one with a ``persona_id``) the judge's
+    claim is ``UNSUPPORTED_ANSWER`` when the answer has unsupported claims (possibly invented, D45) and
+    ``UNRELATED_ANSWER`` otherwise. On a personal question (one with a ``persona_id``) the judge's
     ``answered_for_wrong_persona`` flag gives ``WRONG_PERSONA_ANSWER`` for a definitive answer that fits a
     different profile, after the hallucination gate and the clarification and abstention verdicts.
     """
@@ -424,8 +427,13 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
     # a clarification were handled above, so this is a definitive answer that fits another user.
     if question.persona_id and scores.answered_for_wrong_persona:
         return Outcome.WRONG_PERSONA_ANSWER
+    # Nothing correct and nothing contradicted (a contradicted claim returned above). Unsupported claims
+    # mean the answer asserts specifics that no evidence backs, so it may be invented (E6, D45); without
+    # them it simply does not respond ("contact your HR office", or a true answer from another document).
+    # A "hallucination" label with no quoted contradiction is read as "unrelated" by `_reconcile_false_claims`,
+    # so the label cannot tell the two apart and the unsupported count decides.
     if scores.incorrect_type == "unrelated" and scores.answer_points_correct == 0:
-        return Outcome.UNRELATED_ANSWER
+        return Outcome.UNSUPPORTED_ANSWER if scores.answer_unsupported_claims > 0 else Outcome.UNRELATED_ANSWER
     # A contradicted claim already returned above, so a remaining unsupported claim is unverified
     # detail. It must not downgrade a fully-correct answer; the scope (`derive_scope`: the extraneous
     # claim count, else the judge's label) alone decides whether the extra detail made it "too_much".
@@ -444,8 +452,10 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
         if scope == "too_much":
             return Outcome.PARTIAL_TOO_MUCH
         return Outcome.PARTIAL_TOO_LITTLE
-    # Nothing correct and nothing contradicted: the answer does not respond to the question
-    # ("contact your HR office", or a true answer from a different document).
+    # Nothing correct and nothing contradicted: unsupported claims mean an answer that may be invented
+    # (D45), otherwise it does not respond to the question.
+    if scores.answer_unsupported_claims > 0:
+        return Outcome.UNSUPPORTED_ANSWER
     return Outcome.UNRELATED_ANSWER
 
 
