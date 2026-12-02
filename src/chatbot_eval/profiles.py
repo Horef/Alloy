@@ -16,7 +16,7 @@ Contracts: no LLM and no I/O beyond reading the schema file. Keys are the chatbo
 a dotted key (`service.type`) addresses a nested object. Identifier fields (names, ID numbers) can
 never be conditions. Optional `aliases` (enum value -> words the documents use) and `label_aliases`
 (other words for a field) feed rule extraction; `[[constraints]]` (`count_matches_entries`,
-`date_gap`, `min_age`, `absent_when`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
+`date_gap`, `min_age`, `absent_when`, `same_as`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
 values, so a real profile checked locally does not leak into logs.
 """
 from __future__ import annotations
@@ -110,8 +110,22 @@ class AbsentWhenConstraint(BaseModel):
     absent: list[str]
 
 
+class SameAsConstraint(BaseModel):
+    """Two enum fields that describe one thing (a general family status and a second family-status field).
+
+    `mapping` lists, for each value of `field`, the values of `other` that agree with it; a value of
+    `field` that is not listed puts no limit on `other`. Nothing about the fields is known to code: the
+    schema says which values mean the same.
+    """
+    kind: Literal["same_as"]
+    field: str
+    other: str
+    mapping: dict[str, list[str]]
+
+
 Constraint = Annotated[
-    CountConstraint | GapConstraint | MinAgeConstraint | AbsentWhenConstraint, Field(discriminator="kind"),
+    CountConstraint | GapConstraint | MinAgeConstraint | AbsentWhenConstraint | SameAsConstraint,
+    Field(discriminator="kind"),
 ]
 
 
@@ -229,6 +243,8 @@ def _constraint_errors(schema: ProfileSchema) -> list[str]:
             errors += _min_age_errors(schema, constraint, field_type)
         elif isinstance(constraint, AbsentWhenConstraint):
             errors += _absent_when_errors(schema, constraint, field_type)
+        elif isinstance(constraint, SameAsConstraint):
+            errors += _same_as_errors(schema, constraint, field_type)
         else:
             for role in ("earlier", "later"):
                 if field_type(getattr(constraint, role)) != "date":
@@ -257,6 +273,28 @@ def _absent_when_errors(schema: ProfileSchema, constraint: AbsentWhenConstraint,
         errors.append(f"{name} `absent` must name fields of the schema that are not excluded")
     elif constraint.field in constraint.absent:
         errors.append(f"{name} {constraint.field!r} cannot also be in `absent`")
+    return errors
+
+
+def _same_as_errors(schema: ProfileSchema, constraint: SameAsConstraint, field_type) -> list[str]:
+    name, errors = f"constraint {constraint.kind}:", []
+    for role in ("field", "other"):
+        if field_type(getattr(constraint, role)) != "enum":
+            errors.append(f"{name} {role} {getattr(constraint, role)!r} must be an enum field that is not excluded")
+    if constraint.field == constraint.other:
+        errors.append(f"{name} field and other must differ")
+    if errors:
+        return errors
+    if not constraint.mapping:
+        errors.append(f"{name} `mapping` must name at least one value of {constraint.field!r}")
+    first, second = schema.field(constraint.field), schema.field(constraint.other)
+    for value, allowed in constraint.mapping.items():
+        if value not in first.values:
+            errors.append(f"{name} mapping key is not one of the values of {constraint.field!r}")
+        if not allowed:
+            errors.append(f"{name} every mapping entry needs at least one value of {constraint.other!r}")
+        if any(item not in second.values for item in allowed):
+            errors.append(f"{name} a mapped value is not one of the values of {constraint.other!r}")
     return errors
 
 
@@ -431,6 +469,9 @@ def apply_constraints(
         if isinstance(constraint, AbsentWhenConstraint):
             _apply_absent_when(schema, out, constraint, pinned)
     for constraint in schema.constraints:
+        if isinstance(constraint, SameAsConstraint):
+            _apply_same_as(schema, out, constraint, pinned)
+    for constraint in schema.constraints:
         if isinstance(constraint, CountConstraint):
             count = profile_value(out, constraint.count)
             present = [key for key in constraint.entries if profile_value(out, key) is not None]
@@ -487,6 +528,27 @@ def _apply_absent_when(schema: ProfileSchema, profile: dict, constraint: AbsentW
         return
     for key in present:
         profile.pop(key, None)
+
+
+def _same_as_agrees(constraint: SameAsConstraint, value: Any, other: Any) -> bool:
+    allowed = constraint.mapping.get(value) if isinstance(value, str) else None
+    return allowed is None or other in allowed
+
+
+def _apply_same_as(schema: ProfileSchema, profile: dict, constraint: SameAsConstraint, pinned) -> None:
+    value, other = profile_value(profile, constraint.field), profile_value(profile, constraint.other)
+    if value is None or other is None or _same_as_agrees(constraint, value, other):
+        return
+    if constraint.other not in pinned:
+        profile[constraint.other] = constraint.mapping[value][0]
+    elif constraint.field not in pinned:
+        agreeing = [item for item in schema.field(constraint.field).values if _same_as_agrees(constraint, item, other)]
+        if agreeing:
+            profile[constraint.field] = agreeing[0]
+        else:
+            profile.pop(constraint.field, None)
+    else:
+        profile.pop(constraint.other, None)
 
 
 def _apply_gap(schema: ProfileSchema, profile: dict, constraint: GapConstraint, pinned) -> None:

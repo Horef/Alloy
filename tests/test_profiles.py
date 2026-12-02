@@ -339,4 +339,47 @@ def test_date_gap_between_birth_and_a_service_date_moves_the_unpinned_side():
 
 def test_example_schema_documents_the_service_date_constraints():
     text = EXAMPLE.read_text(encoding="utf-8")
-    assert "absent_when" in text and "date_gap" in text
+    assert "absent_when" in text and "date_gap" in text and "same_as" in text
+
+
+TWO_STATUS_FIELDS = {
+    "fields": [
+        {"key": "status", "label": "מצב משפחתי", "type": "enum", "values": ["single", "married", "divorced"]},
+        {"key": "tash", "label": "מצב משפחתי בתש\"מ", "type": "enum", "values": ["bachelor", "wed", "split", "widowed"]},
+        {"key": "reserve", "label": "משרת מילואים", "type": "bool"},
+    ],
+    "constraints": [{
+        "kind": "same_as", "field": "status", "other": "tash",
+        "mapping": {"single": ["bachelor"], "married": ["wed"], "divorced": ["split", "widowed"]},
+    }],
+}
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"field": "nope"}, "must be an enum field"),
+    ({"other": "reserve"}, "must be an enum field"),
+    ({"other": "status"}, "must differ"),
+    ({"mapping": {}}, "`mapping` must name"),
+    ({"mapping": {"gone": ["wed"]}}, "not one of the values of 'status'"),
+    ({"mapping": {"single": ["gone"]}}, "not one of the values of 'tash'"),
+    ({"mapping": {"single": []}}, "at least one value"),
+])
+def test_same_as_constraints_are_validated(change, message):
+    constraint = {**TWO_STATUS_FIELDS["constraints"][0], **change}
+    schema = ProfileSchema.model_validate({**TWO_STATUS_FIELDS, "constraints": [constraint]})
+    assert any(message in error for error in schema_errors(schema)), schema_errors(schema)
+    assert schema_errors(ProfileSchema.model_validate(TWO_STATUS_FIELDS)) == []
+
+
+def test_same_as_keeps_two_fields_that_describe_one_thing_consistent():
+    # Round 4 live (corpus A): a general family status and a second family-status field contradicted each other.
+    schema = ProfileSchema.model_validate(TWO_STATUS_FIELDS)
+    fix = lambda profile, *pinned: apply_constraints(schema, profile, set(pinned), as_of=AS_OF)
+    clash = {"status": "married", "tash": "bachelor"}
+    assert fix({"status": "married", "tash": "wed"}) == {"status": "married", "tash": "wed"}
+    assert fix(clash, "status") == {"status": "married", "tash": "wed"}  # the other field gives way
+    assert fix(clash, "tash") == {"status": "single", "tash": "bachelor"}  # the first value that allows it
+    assert fix(clash, "status", "tash") == {"status": "married"}  # both pinned: the pair cannot exist
+    assert fix({"status": "divorced", "tash": "wed"}, "tash")["status"] == "married"
+    assert fix({"status": "married"}, "status") == {"status": "married"}  # nothing invented
+    assert fix({"tash": "split", "reserve": True}, "tash") == {"tash": "split", "reserve": True}

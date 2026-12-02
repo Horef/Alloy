@@ -58,7 +58,10 @@ earlier (a child's birth date after the parent's). `min_age` (`birth`, `field`, 
 as-of date (a married persona, or a parent, is not a child; one entry per status or tier; D25).
 `absent_when` (`field`, `values` or `at_least`, `absent`): while the controlling `field` holds one of `values`
 (or is at least `at_least`), every field in `absent` is empty (no recruitment date for an exempt or deferred
-service type; D53). Round 3 personas were recruited at 12 and carried recruitment dates on exempt types because the
+service type; D53). `same_as` (`field`, `other`, `mapping`): two enum fields that describe one thing never
+contradict; `mapping` gives, per value of `field`, the values of `other` that agree, and an unlisted value of
+`field` limits nothing (D58; round 4 live: a general and a second family-status field contradicted in about a
+third of corpus A personas). Round 3 personas were recruited at 12 and carried recruitment dates on exempt types because the
 schema declared neither a `date_gap` from birth to recruitment nor this constraint. The
 mechanism is data-driven, so new relations are
 new schema entries. `apply_constraints(schema, profile, pinned, as_of)` repairs a profile: it changes the
@@ -67,8 +70,10 @@ pinned, and never invents an absent field. For `min_age` an unpinned birth date 
 `min_years + 1` years before `as_of`; otherwise an unpinned field takes a value that needs no age
 (an enum value outside `values`, the other bool, `at_least - 1`), and a pair that is both pinned loses
 the field. For `absent_when` an unpinned controlling field takes a value outside `values` when a pinned
-field in `absent` is present, otherwise the fields in `absent` are dropped. `as_of` is required when the schema has
-a `min_age` entry. Gaps apply before ages, ages before absences, absences before counts.
+field in `absent` is present, otherwise the fields in `absent` are dropped. For `same_as` an unpinned `other` takes the first value that agrees
+with `field`; else an unpinned `field` takes the first of its values that agrees with `other` (or is dropped when none
+does); when both are pinned `other` is dropped. `as_of` is required when the schema has
+a `min_age` entry. Gaps apply before ages, ages before absences, absences before `same_as`, `same_as` before counts.
 
 `condition_keys()` is the vocabulary a later rule-extraction stage may use: condition fields plus
 derived fields. `schema_fingerprint` (SHA-256 of the canonical JSON) will key the caches of the

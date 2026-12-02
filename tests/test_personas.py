@@ -266,3 +266,26 @@ def test_recruitment_dates_come_18_years_after_birth_and_never_with_exempt_or_de
     exempt, skipped = rule_personas(schema, rule(("service", "eq", ["exempt"])), AS_OF, personas, seed=1, limit=8)
     assert skipped is None and all(_service_coherent(item.persona) for item in exempt)
     assert rule_personas(schema, rule(("service", "eq", ["exempt"]), ("recruit", "gte", ["2000-01-01"])), AS_OF, personas, seed=1)[1] == "rule_unsatisfiable"
+
+
+def test_two_family_status_fields_never_contradict_in_personas():
+    mapping = {"single": ["bachelor"], "married": ["wed"], "divorced": ["split"]}
+    schema = ProfileSchema.model_validate({
+        "fields": [
+            {"key": "status", "label": "מצב משפחתי", "type": "enum", "values": list(mapping)},
+            {"key": "tash", "label": "מצב משפחתי בתש\"מ", "type": "enum", "values": ["bachelor", "wed", "split"]},
+            {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["a", "b"]},
+        ],
+        "constraints": [{"kind": "same_as", "field": "status", "other": "tash", "mapping": mapping}],
+    })
+    coherent = lambda p: "status" not in p.profile or "tash" not in p.profile or p.profile["tash"] in mapping[p.profile["status"]]
+    personas, _ = synthesize_personas(schema, AS_OF, seed=2)
+    assert personas and all(coherent(p) for p in personas)
+    plain = schema.model_copy(update={"constraints": []})
+    assert not all(coherent(p) for p in synthesize_personas(plain, AS_OF, seed=2)[0])
+    rule = ProfileRule(
+        id="R-4", source_id="a#1", file="a.md", location="d", consequence="c", quote="q", exclusive=True,
+        when=[RulePredicate(key="tash", op="eq", values=["wed"])],
+    )
+    chosen, skipped = rule_personas(schema, rule, AS_OF, personas, seed=1, limit=8)
+    assert skipped is None and chosen and all(coherent(item.persona) for item in chosen)

@@ -180,3 +180,13 @@ sample_values = [18, 21, 26]
 # field = "serviceType"
 # values = ["פטור", "דחוי"]
 # absent = ["recruitmentDate"]
+#
+# `same_as` ties two enum fields that describe one thing, such as a general family status and the
+# platform's second family-status field, so a persona never carries contradicting values. `mapping`
+# gives, per value of `field`, the values of `other` that agree with it (a value not listed limits
+# nothing). Use the platform's own values on both sides.
+# [[constraints]]
+# kind = "same_as"
+# field = "familyStatus"
+# other = "tashFamilyStatus"
+# mapping = { "רווק" = ["רווק"], "נשוי" = ["נשוי", "ידוע בציבור"], "גרוש" = ["גרוש"] }
