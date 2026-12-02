@@ -1,6 +1,7 @@
 """Operations on a set of silver questions: duplicates, anchors, stable ids, merging.
 
-Pure functions over `SilverQuestion` lists: `is_duplicate`, `mark_anchors`, `assign_stable_ids`,
+Pure functions over `SilverQuestion` lists: `DuplicateIndex` (the duplicate test every generation path
+shares, with the policy per caller), `is_duplicate`, `mark_anchors`, `assign_stable_ids`,
 `merge_question_sets` (append a new run to a reviewed set without renumbering reviewed rows).
 """
 from __future__ import annotations
@@ -8,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from typing import Iterable
 
 from .hebrew_text import dedup_tokens, normalize_text, token_similarity
 from .models import (
@@ -16,18 +18,53 @@ from .models import (
 )
 
 
+DEFAULT_DUPLICATE_THRESHOLD = 0.78
+
+
+class DuplicateIndex:
+    """Question texts a candidate must not repeat, with each text tokenized once.
+
+    The lexical test is Jaccard similarity on prefix-tolerant Hebrew tokens (``השכר`` equals ``שכר``).
+    Which texts go into the index is the caller's policy:
+
+    - answerable and boundary windows: the questions this topic accepted so far plus the excluded
+      (previously reviewed) questions; lexical, then semantic against the same texts;
+    - cross-topic merge: the canonical questions already in the run, no excluded ones; lexical, then
+      semantic;
+    - variants: lexical against excluded, every canonical and every kept or new variant; semantic only
+      against kept and new variants, since a variant paraphrases its parent by design;
+    - broad questions: the excluded questions plus the broad questions accepted so far; lexical only;
+    - ``merge_question_sets``: the existing set plus the new questions accepted so far; lexical only.
+
+    The semantic test needs the embedder, which the generator owns; it reads :attr:`texts`.
+    """
+
+    def __init__(self, texts: Iterable[str] = (), *, threshold: float = DEFAULT_DUPLICATE_THRESHOLD):
+        self.threshold = threshold
+        self.texts: list[str] = []
+        self._tokens: list[set[str]] = []
+        for text in texts:
+            self.add(text)
+
+    def add(self, text: str) -> None:
+        self.texts.append(text)
+        self._tokens.append(dedup_tokens(text))
+
+    def lexical(self, question: str) -> bool:
+        tokens = dedup_tokens(question)
+        return any(token_similarity(tokens, other) >= self.threshold for other in self._tokens)
+
+
 def is_duplicate(
     question: str,
     accepted: list[SilverQuestion],
     excluded_questions: tuple[str, ...] = (),
-    threshold: float = 0.78,
+    threshold: float = DEFAULT_DUPLICATE_THRESHOLD,
 ) -> bool:
-    """Lexical near-duplicate test on prefix-tolerant Hebrew tokens (``השכר`` equals ``שכר``)."""
-    tokens = dedup_tokens(question)
-    return any(
-        token_similarity(tokens, dedup_tokens(existing)) >= threshold
-        for existing in [item.question for item in accepted] + list(excluded_questions)
-    )
+    """One-off lexical near-duplicate test of ``question`` against ``accepted`` and the excluded texts."""
+    return DuplicateIndex(
+        [item.question for item in accepted] + list(excluded_questions), threshold=threshold,
+    ).lexical(question)
 
 
 def mark_anchors(questions: list[SilverQuestion], mode: str) -> int:
@@ -118,7 +155,7 @@ def merge_question_sets(
     colliding with an existing ID. Returns ``(merged, diagnostics)``.
     """
     merged = list(existing)
-    existing_texts = tuple(q.question for q in existing)
+    seen = DuplicateIndex((q.question for q in existing), threshold=duplicate_threshold)
     added: list[SilverQuestion] = []
     dropped_ids: set[str] = set()
     dropped_duplicate = 0
@@ -128,11 +165,12 @@ def merge_question_sets(
             dropped_orphan += 1
             dropped_ids.add(question.id)
             continue
-        if is_duplicate(question.question, merged, existing_texts, threshold=duplicate_threshold):
+        if seen.lexical(question.question):
             dropped_duplicate += 1
             dropped_ids.add(question.id)
             continue
         merged.append(question)
+        seen.add(question.question)
         added.append(question)
     if stable_question_ids:
         assign_stable_ids(added, reserved={q.id for q in existing})

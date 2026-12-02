@@ -1642,7 +1642,7 @@ only a hash of the live chatbot URL.
 | `generation_prompts.py` | Prompt text for generation, variants, broad questions and grounding checks. |
 | `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. |
 | `grounding.py` | `validate_candidate`: verbatim quotes, provenance and type rules every generated question must pass. |
-| `question_sets.py` | Set operations on silver questions: duplicates, anchors, stable ids, merging a new run into a reviewed set. |
+| `question_sets.py` | Set operations on silver questions: the duplicate index, anchors, stable ids, merging a new run into a reviewed set. |
 | `quotas.py` | Per-topic quota allocation (weighted shares with a minimum and a share cap) and per-window type targets. |
 | `variations.py` | `VariationsMixin`: user-style variants, generation and regeneration. |
 | `broad.py` | `BroadMixin`: broad overview questions with a key-point support check. |

@@ -23,7 +23,7 @@ import re
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 from .broad import BroadMixin
 from .contracts import closure_fingerprint
@@ -59,7 +59,7 @@ from .models import (
 )
 from .progress import track
 from .planning import information_units
-from .question_sets import assign_stable_ids, is_duplicate, mark_anchors, parents_without_natural
+from .question_sets import DuplicateIndex, assign_stable_ids, mark_anchors, parents_without_natural
 from .quotas import allocate_graph_quotas, allocate_type_targets, unsupported_types
 from .reground import RegroundMixin
 from .retrieval import ChunkRetriever, Embedder, cosine, embed_with_retry
@@ -152,10 +152,22 @@ class _TopicResult:
     events: Counter = field(default_factory=Counter)
     rendered: list[str] = field(default_factory=list)
     shortfall: int = 0
+    _duplicates: DuplicateIndex | None = None
 
     @property
     def questions(self) -> list[str]:
         return [item.candidate.question for item in self.accepted]
+
+    def accept(self, item: _Accepted) -> None:
+        self.accepted.append(item)
+        if self._duplicates is not None:
+            self._duplicates.add(item.candidate.question)
+
+    def duplicates(self, excluded: tuple[str, ...]) -> DuplicateIndex:
+        """Window policy: the excluded questions plus what this topic accepted so far."""
+        if self._duplicates is None:
+            self._duplicates = DuplicateIndex([*excluded, *self.questions])
+        return self._duplicates
 
 
 # Identical model-call errors in a row (with continue_on_call_failure) after which generation aborts.
@@ -279,13 +291,11 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             return False
         return any(cosine(vectors[0], other) >= threshold for other in vectors[1:])
 
-    def _duplicate_reason(self, question: str, pool: list[str], options: GenerationOptions) -> str | None:
-        """Lexical then semantic duplicate check against ``pool`` plus the excluded questions."""
-        if is_duplicate(question, [], tuple(pool) + tuple(options.excluded_questions)):
+    def _duplicate_reason(self, question: str, index: DuplicateIndex, semantic_threshold: float) -> str | None:
+        """Lexical then semantic duplicate check against everything in ``index``."""
+        if index.lexical(question):
             return "duplicate"
-        if self._semantic_duplicate(
-            question, list(pool) + list(options.excluded_questions), options.semantic_duplicate_threshold,
-        ):
+        if self._semantic_duplicate(question, index.texts, semantic_threshold):
             return "semantic_duplicate"
         return None
 
@@ -297,19 +307,21 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
         rejected.update(result.rejected)
         completeness.update(result.completeness)
         events.update(result.events)
-        pool = [question.question for question in accepted if question.question_form == QuestionForm.CANONICAL]
+        seen = DuplicateIndex(
+            question.question for question in accepted if question.question_form == QuestionForm.CANONICAL
+        )
         added = 0
         for item in result.accepted:
             if limit is not None and added >= limit:
                 rejected["boundary_over_budget"] += 1
                 continue
-            if self._duplicate_reason(item.candidate.question, pool, replace(options, excluded_questions=())):
+            if self._duplicate_reason(item.candidate.question, seen, options.semantic_duplicate_threshold):
                 rejected["cross_topic_duplicate"] += 1
                 continue
             question = self._to_silver(item.candidate, topic.name, item.chunks, len(accepted) + 1)
             question.closed_book_answerable = item.closed_book
             accepted.append(question)
-            pool.append(question.question)
+            seen.add(question.question)
             added += 1
         return added
 
@@ -639,7 +651,10 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                 if not reason and refers_to_document(candidate.expected_answer):
                     reason = "answer_refers_to_document"
                 if not reason:
-                    reason = self._duplicate_reason(candidate.question, result.questions, options)
+                    reason = self._duplicate_reason(
+                        candidate.question, result.duplicates(options.excluded_questions),
+                        options.semantic_duplicate_threshold,
+                    )
                 over_target = bool(type_remaining) and type_remaining[candidate.question_type.value] <= 0
                 if not reason and over_target and not relax_types:
                     reason = "question_type_over_target"
@@ -666,7 +681,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                         continue
                 if over_target:
                     result.events["question_type_target_relaxed"] += 1
-                result.accepted.append(_Accepted(candidate, valid, closed_book))
+                result.accept(_Accepted(candidate, valid, closed_book))
                 if type_remaining:
                     type_remaining[candidate.question_type.value] -= 1
                 produced += 1
@@ -741,7 +756,10 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                     continue
                 valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
                 if not reason:
-                    reason = self._duplicate_reason(candidate.question, result.questions, options)
+                    reason = self._duplicate_reason(
+                        candidate.question, result.duplicates(options.excluded_questions),
+                        options.semantic_duplicate_threshold,
+                    )
                 if reason:
                     reject(reason, candidate.question)
                     continue
@@ -751,7 +769,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                 ):
                     reject("boundary_answerable_in_corpus", candidate.question)
                     continue
-                result.accepted.append(_Accepted(candidate, valid))
+                result.accept(_Accepted(candidate, valid))
                 produced += 1
         return produced
 

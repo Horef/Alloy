@@ -29,7 +29,7 @@ from .models import (
     SilverQuestion,
     SourceRef,
 )
-from .question_sets import is_duplicate
+from .question_sets import DuplicateIndex
 
 
 class BroadMixin:
@@ -94,13 +94,15 @@ class BroadMixin:
             return produced
 
         accepted: list[SilverQuestion] = []
+        seen = DuplicateIndex(existing)
         for _, produced in self._map_parallel(run, requests, concurrency, "Generating broad questions"):
             for question in produced:
-                if is_duplicate(question.question, accepted, existing):
+                if seen.lexical(question.question):
                     rejected["broad_duplicate"] += 1
                     continue
                 question.id = f"B{len(accepted) + 1:04d}"
                 accepted.append(question)
+                seen.add(question.question)
         return accepted
 
     def _ground_broad(

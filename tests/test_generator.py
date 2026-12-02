@@ -10,10 +10,10 @@ import pytest
 
 from chatbot_eval.documents import Chunk
 from chatbot_eval.evidence import render_chunks
-from chatbot_eval.generator import GenerationOptions, SilverSetGenerator
+from chatbot_eval.generator import GenerationOptions, SilverSetGenerator, _TopicResult
 from chatbot_eval.grounding import validate_candidate
 from chatbot_eval.quotas import allocate_quotas, allocate_type_targets
-from chatbot_eval.question_sets import assign_stable_ids, is_duplicate, mark_anchors
+from chatbot_eval.question_sets import DuplicateIndex, assign_stable_ids, is_duplicate, mark_anchors
 from chatbot_eval.graph import GraphBundle, GraphNode, GraphTopic, KnowledgeGraph, build_edges
 from chatbot_eval.graph_build import GraphBuilder
 from chatbot_eval.models import EvidenceQuote, ExpectedBehavior, GeneratedQuestion, GeneratedVariation, NodeSignals, QuestionBatch, RegroundGrounding, QuestionForm, QuestionType, SilverQuestion, SourceRef, TopicCandidate, TopicMap, VariationBatch
@@ -1304,6 +1304,49 @@ def test_a_variant_that_repeats_a_canonical_or_excluded_question_is_a_lexical_du
         excluded_questions=("מהם תנאי הפטור מתורנות בסוף השבוע",), rejected=rejected,
     )
     assert variations == [] and rejected["duplicate_variation"] == 2
+
+
+def test_duplicate_index_tokenizes_once_and_sees_later_additions():
+    index = DuplicateIndex(["כמה ימי חופש מגיעים לעובד?"])
+    assert index.lexical("כמה ימי חופש מגיעים לעובד")
+    assert not index.lexical("מהם תנאי הפטור מתורנות")
+    index.add("מהם תנאי הפטור מתורנות?")
+    assert index.lexical("מהם תנאי הפטור מתורנות")
+    assert index.texts == ["כמה ימי חופש מגיעים לעובד?", "מהם תנאי הפטור מתורנות?"]
+    assert not DuplicateIndex(["שאלה אחת על שכר"], threshold=1.01).lexical("שאלה אחת על שכר")
+
+
+def test_the_semantic_pool_of_a_variant_is_variants_only_but_a_window_includes_excluded_questions():
+    seen: list[list[str]] = []
+
+    class Recorder:
+        def embed(self, texts):
+            seen.append(list(texts))
+            return [[1.0, 0.0] if i == 0 else [0.0, 1.0] for i, _ in enumerate(texts)]
+
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            return VariationBatch(variations=[GeneratedVariation(
+                source_question_id="Q1", question="ניסוח טבעי ושונה לגמרי של השאלה",
+                question_form="natural_user", rationale="r",
+            )])
+
+    generator = SilverSetGenerator(FakeLLM(), "m", embedder=Recorder())
+    parents = [SilverQuestion(id="Q1", topic="t", question="שאלה קנונית על חופשה", expected_answer="תשובה")]
+    existing_variant = SilverQuestion(
+        id="V1", topic="t", question="וריאנט קיים של שאלה אחרת", expected_answer="", parent_question_id="Q9",
+        question_form=QuestionForm.NATURAL_USER,
+    )
+    generator.generate_variations(
+        parents, variation_budget=2, ambiguous_variation_share=0, max_candidate_rounds=1,
+        excluded_questions=("שאלה שנבדקה בעבר",), existing_variants=[existing_variant],
+    )
+    assert seen == [["ניסוח טבעי ושונה לגמרי של השאלה", "וריאנט קיים של שאלה אחרת"]]
+
+    seen.clear()
+    window_index = _TopicResult().duplicates(("שאלה שנבדקה בעבר",))
+    assert generator._duplicate_reason("שאלה חדשה לחלוטין", window_index, 0.9) is None
+    assert seen == [["שאלה חדשה לחלוטין", "שאלה שנבדקה בעבר"]]
 
 
 def test_semantic_duplicates_are_rejected_when_an_embedder_is_configured():

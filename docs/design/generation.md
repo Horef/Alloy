@@ -12,11 +12,23 @@ that extend or repair a reviewed set sit in mixins that the class inherits: `var
 (`reground_one`, `verify_candidate_completeness`). A mixin uses `self._call`, `self._retriever` and
 the duplicate helpers of the base class and never imports `generator.py`, so the options type can
 stay there. The pure parts are plain modules: prompt text in `generation_prompts.py`, evidence
-selection and windows in `evidence.py`, `validate_candidate` in `grounding.py`, duplicate checks,
+selection and windows in `evidence.py`, `validate_candidate` in `grounding.py`, the duplicate index,
 anchors, ids and `merge_question_sets` in `question_sets.py`, and the quota allocation functions
 (`allocate_quotas`, `allocate_graph_quotas`, `allocate_type_targets`) in `quotas.py`. All of them
 are in the import closure of `generator.py`, so they are covered by the generation fingerprint
 (section 9).
+
+**Duplicate checks.** One `DuplicateIndex` (`question_sets.py`) holds the texts a candidate must not
+repeat and tokenizes each text once; the semantic test reads its `texts` and stays in the generator,
+which owns the embedder and its degraded state. Each caller builds the index it needs:
+
+| Caller | Lexical pool (threshold 0.78) | Semantic pool (embedder configured) | Reasons |
+|---|---|---|---|
+| answerable and boundary windows | excluded + accepted in this topic | same texts | `duplicate`, `semantic_duplicate` |
+| cross-topic merge | canonical questions already in the run (no excluded) | same texts | `cross_topic_duplicate` |
+| variants | excluded + every canonical + kept and new variants | kept and new variants only | `duplicate_variation`, `semantic_duplicate_variation` |
+| broad questions | excluded + broad accepted so far | none | `broad_duplicate` |
+| `merge_question_sets` | existing set + new accepted so far (`duplicate_threshold`) | none | `new_dropped_duplicate` |
 
 ## 11.1 Budgets
 

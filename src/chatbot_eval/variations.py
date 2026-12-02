@@ -23,8 +23,8 @@ from .models import (
     VariationBatch,
 )
 from .question_sets import (
+    DuplicateIndex,
     assign_stable_ids,
-    is_duplicate,
     mark_anchors,
     next_sequential_number,
     parents_without_natural,
@@ -112,11 +112,12 @@ class VariationsMixin:
         size = max(1, batch_size)
         batches = [parents[start : start + size] for start in range(0, len(parents), size)]
         accepted: list[SilverQuestion] = []
-        existing = (
-            tuple(excluded_questions) + tuple(q.question for q in canonical_questions)
-            + tuple(variant.question for variant in existing_variants)
-        )
-        kept_texts = [variant.question for variant in existing_variants]
+        # Lexical policy: excluded, every canonical and every variant. Semantic policy: variants only.
+        lexical_seen = DuplicateIndex([
+            *excluded_questions, *(q.question for q in canonical_questions),
+            *(variant.question for variant in existing_variants),
+        ])
+        semantic_seen = DuplicateIndex(variant.question for variant in existing_variants)
         mode_rules = USER_FACING_VARIATION_RULES if user_facing else ""
         for batch_index, batch_parents in enumerate(batches):
             batches_left = len(batches) - batch_index
@@ -156,7 +157,7 @@ class VariationsMixin:
                     if not parent or normalize_text(variation.question) == normalize_text(parent.question):
                         rejected["invalid_variation_parent_or_copy"] += 1
                         continue
-                    if is_duplicate(variation.question, accepted, existing):
+                    if lexical_seen.lexical(variation.question):
                         rejected["duplicate_variation"] += 1
                         continue
                     form = QuestionForm(variation.question_form)
@@ -193,7 +194,7 @@ class VariationsMixin:
                             continue
                     # Variants paraphrase their parent by design, so the semantic pool is only other variants.
                     if self._semantic_duplicate(
-                        variation.question, kept_texts + [q.question for q in accepted], semantic_duplicate_threshold,
+                        variation.question, semantic_seen.texts, semantic_duplicate_threshold,
                     ):
                         rejected["semantic_duplicate_variation"] += 1
                         continue
@@ -201,6 +202,8 @@ class VariationsMixin:
                         rejected["boundary_variant_answerable"] += 1
                         continue
                     accepted.append(self._to_variation(variation, parent, start_number + len(accepted), claims))
+                    lexical_seen.add(variation.question)
+                    semantic_seen.add(variation.question)
                     batch_accepted.append(variation.question)
                     form_counts[form.value] += 1
                     batch_counts[form.value] += 1
