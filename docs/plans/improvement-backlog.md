@@ -86,11 +86,11 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 - **I2 (P2, S, cost *suspected*). Type targets are per topic but enforced per window** *(done 4ea1c11)*: a
   `cross_document` target in a single-file window is rejected until the last round. Offer only the
   types the window can support; check diagnostics counts first.
-- **I3 (P3, M). Hub entities make the graph dense** (graph.py ~241, ~578): synthetic test, one entity
+- **I3 (P3, M). Hub entities make the graph dense** *(done 4153964)* (graph.py ~241, ~578): synthetic test, one entity
   in 40% of 3,500 chunks gave 1.2M edges. Down-weight entities above a document-frequency share;
   cache adjacency.
-- **I4 (P3, S). Vectors are Python lists** (retrieval.py ~202): normalize once, `array('f')`, dot product.
-- **I5 (P2, M). Test gaps:** embedder failing mid-run, `duplicate_variation`, unmatched `--topic`,
+- **I4 (P3, S). Vectors are Python lists** *(done f8b2efe)* (retrieval.py ~202): normalize once, `array('f')`, dot product.
+- **I5 (P2, M). Test gaps:** *(done 26a1e5d)* embedder failing mid-run, `duplicate_variation`, unmatched `--topic`,
   broad grounding beyond 60 chunks, label count mismatch.
 - **I6 (P3, S, *suspected*). `continue_on_call_failure` has no circuit breaker** *(done 4ea1c11)* (~1015): a persistent
   failure (quota, auth) burns every round and the run ends nearly empty. Abort after N consecutive
@@ -105,7 +105,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   notes; refuse only when nothing is supported.
 - **A2 (P2, S). Deterministic checks for team-review prompt rules** *(done 012c816)* (`generation.md` 11.4): reject
   answers that refer to "the document" and count the reason (STATUS action 1 asks about it).
-- **A3 (P2, L). Incremental regeneration** (BRIEF): mark questions whose source chunks changed as
+- **A3 (P2, L). Incremental regeneration** *(done f92e998)* (BRIEF): mark questions whose source chunks changed as
   `needs_reground`, generate only for windows with new chunks. Topic relabelling (limitation 4) is the
   hard part.
 
@@ -223,7 +223,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
     | Generation internals | `min_topic_questions`, `max_topic_share`, `completeness_evidence_limit`, `broad_questions` | `generator.py` |
     | Transport | `openai_auth_header`, `openai_structured_output`, `bedrock_max_tokens`, `gemini_request_timeout_seconds` | `llm_providers.py` |
 
-- **I-live (P2, S). ADD opt-in live smoke tests** (`pytest -m live`, skipped by default) for the
+- **I-live (P2, S). ADD opt-in live smoke tests** *(done 738983a)* (`pytest -m live`, skipped by default) for the
   `gemini`, `openai` and `bedrock` transports (STATUS action 4): one tiny structured call each,
   checking schema output, retries and quota logging.
 - **I-proc (P3, S). Process overhead check.** AGENTS.md's "also update" table is long; each manual row
