@@ -38,6 +38,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D35 | The second vote skips rows a harsher vote cannot change and adds a number trigger from code (2026-12-02; status: accepted - refines D20) |
 | D36 | Too much detail is decided by the extraneous claim count, not the judge's scope label (2026-12-02; status: accepted) |
 | D28 | Supporting quotes need a minimum word count (2026-12-02; status: accepted) |
+| D29 | A circuit breaker stops generation after repeated identical call failures (2026-12-02; status: accepted) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -254,3 +255,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** a character minimum - words are the unit a reader checks and Hebrew words vary little in length; a larger minimum such as 6 - rejects legitimate short clauses (1% of existing quotes); no check - leaves fragments as evidence.
 - **Consequences:** Sets generated earlier are not re-validated; regrounding applies the new minimum when it re-checks an answer. Candidates that cite only a short fragment are rejected and refilled in the next round, so a corpus of table cells or one-line facts may need `min_quote_words = 2` or `0`. The generation resume signature includes the setting. Tests use quotes of at least 4 words.
 - **Evidence / source:** `tests/test_generator.py::test_quote_shorter_than_the_word_minimum_is_rejected_unless_the_check_is_off`, `test_generator_applies_its_configured_quote_minimum_and_counts_the_rejection`; measurement script run 2026-12-02 (counts only, no text).
+
+## D29. A circuit breaker stops generation after repeated identical call failures (2026-12-02; status: accepted)
+- **Context:** With `continue_on_call_failure`, every failed call is counted and the loop goes on. A persistent failure (quota, authentication, wrong model name) therefore ran every window and refill round and ended with an almost empty set after the same number of paid-for retries (backlog I6; observed cost *suspected*, not measured).
+- **Decision:** `generation.max_consecutive_call_failures` (default 5, `0` disables) aborts with `RepeatedCallFailure` after that many identical errors in a row: the same exception type and message with digits masked, counted across all generator calls under the generator lock. A success or a different error resets the streak. The default is mine, not the owner's.
+- **Alternatives:** a share of failed calls per run - slow to trigger when failures are total; no breaker - the status quo; classify errors as retryable or not - provider messages are not a stable contract, and equality of repeats needs no classification.
+- **Consequences:** Runs with a persistent failure stop early and say why; completed calls remain in the checkpoint for `--resume`. Five identical transient errors in a row (for example an outage) also stop the run; raise the value or set `0`. Under concurrency a success on another topic resets the streak, so total-failure detection is slightly later. The setting is not part of the resume signature because it does not change outputs.
+- **Evidence / source:** `tests/test_generator.py::test_repeated_identical_call_failures_abort_the_run_instead_of_burning_every_round`, `test_failures_that_differ_or_are_interrupted_by_a_success_do_not_trip_the_breaker`.

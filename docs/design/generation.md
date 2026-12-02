@@ -94,7 +94,15 @@ for each round while accepted < goal:
 
 The feedback in the prompt turns retries into targeted repairs rather than re-rolls. The final-round
 relaxation exists so a window that cannot support, say, a `cross_document` question still fills its
-quota instead of leaving a shortfall.
+quota instead of leaving a shortfall. Targets are counted per topic but a window shows only some of
+the topic's chunks, so each call is offered only the types its chunks can ground (`cross_document`
+needs two files, `document_wide` two chunks of one file); the rest stay owed to a later window.
+
+With `continue_on_call_failure`, a failed call is counted as `llm_call_failed` and the loop goes on.
+`max_consecutive_call_failures` (default 5, D29) stops a persistent failure from burning every round:
+that many identical errors in a row (same exception type and message with digits masked) raise
+`RepeatedCallFailure`; any success or a different error resets the count. Completed calls stay in the
+checkpoint, so `--resume` continues after the cause is fixed.
 
 **Prompt rules from team review (November 2026).** The corpora A and B review teams edited or rejected
 questions in recurring ways, so the canonical prompt now asks for: answers phrased as the chatbot's

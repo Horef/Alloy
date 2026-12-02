@@ -1062,6 +1062,7 @@ def main(argv: list[str] | None = None) -> int:
             generator = SilverSetGenerator(
                 llm, settings.generation_target, progress_enabled,
                 embedder=_embedder(settings, llm, cache), min_quote_words=settings.min_quote_words,
+                max_consecutive_call_failures=settings.max_consecutive_call_failures,
             )
             boundary_check = None
             if args.documents and settings.verify_unanswerable:
@@ -1130,6 +1131,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             generator = SilverSetGenerator(
                 llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache), min_quote_words=settings.min_quote_words,
+                max_consecutive_call_failures=settings.max_consecutive_call_failures,
             )
             target_ids = {q.id for q in targets}
             regrounded_count = 0
@@ -1205,7 +1207,8 @@ def main(argv: list[str] | None = None) -> int:
                 theme_vocabulary=_plan_vocabulary(broad_plan),
             )
             generator = SilverSetGenerator(llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache),
-                                       min_quote_words=settings.min_quote_words)
+                                       min_quote_words=settings.min_quote_words,
+                                       max_consecutive_call_failures=settings.max_consecutive_call_failures)
             rejected: Counter = Counter()
             broad = generator.generate_broad(
                 chunks, bundle, corpus_questions=settings.broad_corpus_questions,
@@ -1314,6 +1317,7 @@ def main(argv: list[str] | None = None) -> int:
                 "seed": settings.seed,
                 "continue_on_call_failure": settings.continue_on_call_failure,
                 "min_quote_words": settings.min_quote_words,
+                "max_consecutive_call_failures": settings.max_consecutive_call_failures,
                 "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
                 "resume": args.resume,
             },
@@ -1406,6 +1410,7 @@ def main(argv: list[str] | None = None) -> int:
                 generation_llm, settings.generation_target, progress_enabled,
                 embedder=_embedder(settings, llm, cache, concurrency=graph_concurrency),
                 min_quote_words=settings.min_quote_words,
+                max_consecutive_call_failures=settings.max_consecutive_call_failures,
             )
             questions, topics = generator.generate(chunks, options, bundle=bundle)
             generation_diagnostics = dict(generator.last_generation_diagnostics)

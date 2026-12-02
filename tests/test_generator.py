@@ -6,6 +6,8 @@ concurrency. Fake LLMs return scripted batches; corpora are short synthetic chun
 import re
 from collections import Counter
 
+import pytest
+
 from chatbot_eval.documents import Chunk
 from chatbot_eval.generator import (
     GenerationOptions, SilverSetGenerator, _assign_stable_ids, _is_duplicate, _render_chunks,
@@ -840,6 +842,84 @@ def test_quote_validation_tolerates_markdown_and_hebrew_punctuation_but_not_rewo
 
     formatting_only = _candidate(quotes=[EvidenceQuote(source_id="a#1", quote="**:**")])
     assert validate_candidate(formatting_only, chunks)[1] == "quote_not_verbatim"
+
+
+def test_a_window_is_offered_only_the_types_its_chunks_can_support():
+    from chatbot_eval.generator import _TopicResult
+
+    prompts: list[str] = []
+
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            prompts.append(prompt)
+            return QuestionBatch(questions=[])
+
+    chunks = [
+        Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם"),
+        Chunk("b#1", "b.md", "document", "מענק חודשי לעובד בודד בסך 500 שקלים"),
+    ]
+    options = GenerationOptions(
+        max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        unanswerable_ratio=0, max_candidate_rounds=1,
+    )
+    remaining = Counter({"basic_knowledge": 2, "cross_document": 2, "document_wide": 1})
+    generator = SilverSetGenerator(FakeLLM(), "model")
+    generator._generate_answerable_window(
+        GraphTopic("נושא", "", 5, ["a#1", "b#1"]), chunks[:1], ["a#1"], 1, chunks, options,
+        _TopicResult(type_remaining=remaining),
+    )
+    assert 'supports them: {"basic_knowledge": 2}.' in prompts[0]
+    assert remaining["cross_document"] == 2  # still owed to a window that can supply it
+
+    prompts.clear()
+    generator._generate_answerable_window(
+        GraphTopic("נושא", "", 5, ["a#1", "b#1"]), chunks, ["a#1", "b#1"], 1, chunks, options,
+        _TopicResult(type_remaining=remaining),
+    )
+    assert '"basic_knowledge": 2, "cross_document": 2' in prompts[0]
+
+
+def _tolerant_options():
+    return GenerationOptions(
+        max_questions=4, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        unanswerable_ratio=0, max_candidate_rounds=6, continue_on_call_failure=True,
+    )
+
+
+def test_repeated_identical_call_failures_abort_the_run_instead_of_burning_every_round():
+    from chatbot_eval.generator import RepeatedCallFailure
+
+    class QuotaLLM:
+        calls = 0
+
+        def generate(self, prompt, schema, model):
+            self.calls += 1
+            raise RuntimeError("quota exhausted for request 4821")
+
+    llm = QuotaLLM()
+    chunks = [Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")]
+    generator = SilverSetGenerator(llm, "model", max_consecutive_call_failures=3)
+    with pytest.raises(RepeatedCallFailure, match="3 consecutive"):
+        generator.generate(chunks, _tolerant_options(), bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]))
+    assert llm.calls == 3
+
+
+def test_failures_that_differ_or_are_interrupted_by_a_success_do_not_trip_the_breaker():
+    class FlakyLLM:
+        calls = 0
+
+        def generate(self, prompt, schema, model):
+            self.calls += 1
+            if self.calls % 3 == 0:
+                return QuestionBatch(questions=[])
+            raise RuntimeError(f"transient failure {'x' * self.calls}")
+
+    llm = FlakyLLM()
+    chunks = [Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")]
+    generator = SilverSetGenerator(llm, "model", max_consecutive_call_failures=3)
+    questions, _ = generator.generate(chunks, _tolerant_options(), bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]))
+    assert questions == [] and llm.calls > 3
+    assert generator.last_generation_diagnostics["rejected"]["llm_call_failed"] >= 2
 
 
 def test_quote_shorter_than_the_word_minimum_is_rejected_unless_the_check_is_off():

@@ -89,6 +89,9 @@ unanswerable_evidence_limit = 16
 closed_book_check = "off"
 # Record failed model calls as shortfalls and finish the run instead of aborting (then --resume later).
 continue_on_call_failure = false
+# With continue_on_call_failure: abort after this many identical model-call errors in a row (quota,
+# credentials), instead of burning every remaining round (0 disables the breaker).
+max_consecutive_call_failures = 5
 # Fewest words a supporting quote must contain, so a fragment cannot pass as evidence (0 disables the check).
 min_quote_words = 4
 # Canonical questions sent per variation-generation call.

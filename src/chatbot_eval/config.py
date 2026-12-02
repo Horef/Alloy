@@ -106,6 +106,7 @@ class Settings:
     broad_population_limit: int = 8
     broad_min_key_points: int = 3
     min_quote_words: int = 4
+    max_consecutive_call_failures: int = 5
     audience: str = ""
     retry_deadline_seconds: float = 0.0
     conversion_backend: str = "local"
@@ -194,6 +195,8 @@ class Settings:
             errors.append("evaluation.canonical_scoring must be gap, include, or exclude")
         if min(self.broad_corpus_questions, self.broad_population_limit) < 0 or not 1 <= self.broad_min_key_points <= 8:
             errors.append("generation.broad_* counts must be non-negative and broad_min_key_points in [1, 8]")
+        if self.max_consecutive_call_failures < 0:
+            errors.append("generation.max_consecutive_call_failures must be at least 0")
         if not 0 <= self.min_quote_words <= 50:
             errors.append("generation.min_quote_words must be between 0 and 50")
         if len(self.audience) > 500:
@@ -494,6 +497,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         broad_population_limit=int(_get(data, "generation", "broad_population_limit", 8)),
         broad_min_key_points=int(_get(data, "generation", "broad_min_key_points", 3)),
         min_quote_words=int(_get(data, "generation", "min_quote_words", 4)),
+        max_consecutive_call_failures=int(_get(data, "generation", "max_consecutive_call_failures", 5)),
         audience=" ".join(str(_get(data, "generation", "audience", "")).split()),
         retry_deadline_seconds=float(_get(data, "evaluation", "retry_deadline_seconds", 0.0)),
         conversion_backend=str(_get(data, "conversion", "backend", "local")).strip().lower(),

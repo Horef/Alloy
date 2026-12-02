@@ -712,6 +712,16 @@ def _retry_feedback(
     return "\n".join(sections)
 
 
+def _unsupported_types(chunks: list[Chunk]) -> set[str]:
+    """Question types that ``chunks`` cannot ground: they cite too few chunks or files."""
+    unsupported: set[str] = set()
+    if len({chunk.file for chunk in chunks}) < 2:
+        unsupported.add(QuestionType.CROSS_DOCUMENT.value)
+    if not any(count >= 2 for count in Counter(chunk.file for chunk in chunks).values()):
+        unsupported.add(QuestionType.DOCUMENT_WIDE.value)
+    return unsupported
+
+
 def allocate_type_targets(
     total: int,
     targets: tuple[tuple[str, float], ...],
@@ -719,12 +729,7 @@ def allocate_type_targets(
 ) -> Counter:
     if total <= 0 or not targets:
         return Counter()
-    eligible = {name: weight for name, weight in targets if weight > 0}
-    if len({chunk.file for chunk in chunks}) < 2:
-        eligible.pop(QuestionType.CROSS_DOCUMENT.value, None)
-    chunks_by_file = Counter(chunk.file for chunk in chunks)
-    if not any(count >= 2 for count in chunks_by_file.values()):
-        eligible.pop(QuestionType.DOCUMENT_WIDE.value, None)
+    eligible = {name: weight for name, weight in targets if weight > 0 and name not in _unsupported_types(chunks)}
     if not eligible or sum(eligible.values()) <= 0:
         eligible = {QuestionType.BASIC_KNOWLEDGE.value: 1.0}
     weight_total = sum(eligible.values())
@@ -928,6 +933,12 @@ def merge_question_sets(
 # Fewest words a supporting quote must have. Measured on 4,910 quotes of earlier silver sets: the 5th
 # percentile is 10 words and only 0.4% are shorter than 5, so 4 rejects the fragments that "prove" nothing.
 DEFAULT_MIN_QUOTE_WORDS = 4
+# Identical model-call errors in a row (with continue_on_call_failure) after which generation aborts.
+DEFAULT_MAX_CONSECUTIVE_CALL_FAILURES = 5
+
+
+class RepeatedCallFailure(RuntimeError):
+    """The same model-call error repeated until the circuit breaker stopped generation."""
 
 
 def validate_candidate(
@@ -988,11 +999,14 @@ class SilverSetGenerator:
     def __init__(
         self, llm: StructuredLLM, model: str, progress_enabled: bool = False,
         *, embedder: Embedder | None = None, min_quote_words: int = DEFAULT_MIN_QUOTE_WORDS,
+        max_consecutive_call_failures: int = DEFAULT_MAX_CONSECUTIVE_CALL_FAILURES,
     ):
         self.llm, self.model = llm, model
         self.progress_enabled = progress_enabled
         self.embedder = embedder
         self.min_quote_words = min_quote_words
+        self.max_consecutive_call_failures = max_consecutive_call_failures
+        self._failure_streak: tuple[tuple[str, str], int] | None = None
         # Kept as a diagnostic side channel so the existing return API remains
         # compatible while callers can inspect bounded-generation shortfalls.
         self.last_generation_diagnostics: dict = {}
@@ -1042,16 +1056,31 @@ class SilverSetGenerator:
         return [(item, results[index]) for index, item in enumerate(items)]
 
     def _call(self, prompt: str, schema, *, rejected: Counter, tolerate: bool):
-        """One structured call; with ``tolerate`` a failure is counted and returns None."""
+        """One structured call; with ``tolerate`` a failure is counted and returns None.
+
+        A persistent failure (quota, authentication) would otherwise burn every remaining round, so
+        ``max_consecutive_call_failures`` identical errors in a row abort the run.
+        """
         if not tolerate:
             return self.llm.generate(prompt, schema, self.model)
         try:
-            return self.llm.generate(prompt, schema, self.model)
+            result = self.llm.generate(prompt, schema, self.model)
         except Exception as exc:
             logger.error("generation_call_failed schema=%s error_type=%s; continuing", schema.__name__, type(exc).__name__)
             with self._lock:
                 rejected["llm_call_failed"] += 1
+                signature = (type(exc).__name__, re.sub(r"\d+", "#", str(exc))[:200])
+                streak = self._failure_streak[1] + 1 if self._failure_streak and self._failure_streak[0] == signature else 1
+                self._failure_streak = (signature, streak)
+                if 0 < self.max_consecutive_call_failures <= streak:
+                    raise RepeatedCallFailure(
+                        f"{streak} consecutive identical model-call failures ({signature[0]}); aborting instead of "
+                        "burning the remaining rounds. Fix the cause (quota, credentials, model name) and use --resume.",
+                    ) from exc
             return None
+        with self._lock:
+            self._failure_streak = None
+        return result
 
     def _warm(self, texts: list[str]) -> None:
         """Embed ``texts`` ahead of a locked section so semantic checks there hit the cache only."""
@@ -1411,12 +1440,17 @@ class SilverSetGenerator:
             # Type targets are soft on the final refill round so an evidence window that cannot
             # supply the remaining types still fills its quota.
             relax_types = rounds > 1 and round_index == rounds - 1
-            targets = {name: max(0, count) for name, count in sorted(type_remaining.items())}
+            # Targets are per topic, but a window shows only some of its chunks: offer it only the
+            # types those chunks can ground, and keep the rest owed to a window that can.
+            unsupported = _unsupported_types(relevant)
+            targets = {
+                name: max(0, count) for name, count in sorted(type_remaining.items()) if name not in unsupported
+            }
             batch = self._call(
                 QUESTION_PROMPT.format(
                     count=min(missing, options.questions_per_call), topic=topic.name, focus=", ".join(focus),
                     evidence=_render_chunks(relevant), audience_rule=_audience_rule(options.audience),
-                    type_targets=json.dumps(targets, ensure_ascii=False) if type_remaining else "best effort",
+                    type_targets=json.dumps(targets, ensure_ascii=False) if targets else "best effort",
                     retry_feedback=_retry_feedback(retry_feedback, result.questions),
                 ),
                 QuestionBatch, rejected=result.rejected, tolerate=tolerate,
