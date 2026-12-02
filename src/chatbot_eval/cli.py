@@ -27,7 +27,10 @@ from .cache import CorpusAnalysisCache
 from .config import load_settings
 from .conditions import extract_rules, write_rules
 from .evaluator import Evaluator, judge_contract_fingerprint
-from .generator import GenerationOptions, SilverSetGenerator, _assign_stable_ids, merge_question_sets, reground_fingerprint
+from .generator import (
+    GenerationOptions, SilverSetGenerator, _assign_stable_ids, generation_fingerprint, merge_question_sets,
+    reground_fingerprint,
+)
 from .graph import GraphBundle, derive_theme_clusters, derive_topic_clusters
 from .graph_build import (
     GraphBuilder, graph_build_fingerprint, group_chunks_by_document, signals_fingerprint,
@@ -1043,7 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ambiguous_variation_share": ambiguous_share,
                 "mode": mode, "keep_existing": args.keep_existing,
                 "verify_boundary_variants": bool(args.documents and settings.verify_unanswerable),
-                "generation_fingerprint": graph_build_fingerprint(),
+                "generation_fingerprint": generation_fingerprint(),
             },
         ) as manifest:
             generator = SilverSetGenerator(
@@ -1373,7 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
                 "embedding_model": settings.embedding_model,
                 "seed": settings.seed,
                 "transport": settings.gemini_transport, "model_identity": model_identity(settings),
-                "implementation": graph_build_fingerprint(),
+                "implementation": generation_fingerprint(),
             }, ensure_ascii=False, sort_keys=True, default=list).encode("utf-8")).hexdigest()
             generation_checkpoint = args.checkpoint or args.output / "generation_checkpoint.jsonl"
             generation_llm = StructuredCallCheckpoint(

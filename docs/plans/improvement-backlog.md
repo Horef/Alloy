@@ -112,7 +112,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 ### Doc drift
 - **D1.** `generation.md` says variants are deduplicated only against variants; the lexical check also
   runs against canonical and excluded questions (~1871). Decide which is intended.
-- **D2.** `generation.md` says the resume signature covers the implementation; it is
+- **D2 (fixed with I-fp).** `generation.md` said the resume signature covers the implementation; it is
   `graph_build_fingerprint()` only. See I-fp.
 - **D3.** ARCHITECTURE says questions are accepted only on verbatim quotes; broad questions carry none.
   `generation.md` 11.2 omits the whole-corpus fallback (F4). Its Status date predates its content.
@@ -174,7 +174,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 
 ## Infrastructure and process
 
-- **I-fp (P1, S). Cache fingerprints list their modules by hand and miss callees.**
+- **I-fp (P1, S) - done on `fix/fingerprint-closure`. Cache fingerprints list their modules by hand and miss callees.**
   `code_fingerprint(...)` calls name files explicitly: `reground_fingerprint` covers only
   `generator.py` though reground ranks with `retrieval.py`; `judge_contract_fingerprint` covers
   evaluator, retrieval, graph but not `documents.py`, which retrieval imports; `insights` and `topics`

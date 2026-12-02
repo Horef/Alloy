@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import unquote
 
-from .contracts import code_fingerprint
+from .contracts import closure_fingerprint
 from .documents import Chunk
 from .graph import (
     GraphBundle,
@@ -66,7 +66,12 @@ _PROMPT_TRUNCATION_MARKER = "[PROMPT_EXCERPT_TRUNCATED]"
 
 def reground_fingerprint() -> str:
     """Nonsecret identity for the regrounding implementation, for manifests."""
-    return code_fingerprint("generator.py")
+    return closure_fingerprint("generator.py")
+
+
+def generation_fingerprint() -> str:
+    """Nonsecret identity of the generation pipeline (the generator and the graph build it consumes), for resume signatures."""
+    return closure_fingerprint("generator.py", "graph_build.py")
 
 QUESTION_PROMPT = """Create at most {count} diverse evaluation questions about TOPIC.
 Use only the supplied evidence. Questions should resemble real user needs, cover different facts or

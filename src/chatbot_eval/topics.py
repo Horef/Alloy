@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from .contracts import code_fingerprint
+from .contracts import closure_fingerprint
 from .llm import StructuredLLM
 from .models import ChatbotResult, SilverQuestion, TopicAssignments
 from .progress import track
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 def topic_inference_fingerprint() -> str:
-    return code_fingerprint("topics.py")
+    return closure_fingerprint("topics.py")
 
 TOPIC_INFERENCE_PROMPT = """Cluster the following chatbot evaluation questions into broad,
 user-meaningful subjects. Return one assignment for every question_id. Topic names MUST be concise

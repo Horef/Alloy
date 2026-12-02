@@ -14,7 +14,7 @@ import json
 import logging
 from collections import Counter, defaultdict
 
-from .contracts import code_fingerprint
+from .contracts import closure_fingerprint
 from .documents import Chunk
 from .graph import (
     GraphNode,
@@ -79,7 +79,7 @@ def graph_build_fingerprint() -> str:
     change to edge building, entity normalization, or topic clustering invalidates cached graphs. The graph cache is cheap to rebuild from already
     cached node signals, so being conservative here never serves a stale graph.
     """
-    return code_fingerprint("graph_build.py", "graph.py")
+    return closure_fingerprint("graph_build.py", "graph.py")
 
 
 SIGNALS_PROMPT = """You are indexing an internal knowledge base to build a topic graph. For EACH

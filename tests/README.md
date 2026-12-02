@@ -20,7 +20,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_cli.py` | End-to-end tests of cli commands with fake models: options, manifests, resume, merge and plans. |  |
 | `test_conditions.py` | Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas. |  |
 | `test_config.py` | Tests for config.load_settings: defaults, transport keys, and rejection of invalid values. |  |
-| `test_contracts.py` | Tests for contracts.code_fingerprint: comments, docstrings and layout do not change it. |  |
+| `test_contracts.py` | Tests for contracts.code_fingerprint (comments, docstrings and layout do not change it) and the import closure. |  |
 | `test_docs_consistency.py` | Guards that keep the documentation in step with the code. |  |
 | `test_documents.py` | Tests for documents.load_chunks: section locations and heading/paragraph-aware chunk boundaries. |  |
 | `test_evaluator.py` | Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. | `test_report` |

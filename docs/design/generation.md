@@ -1,5 +1,5 @@
 # 11. Question generation (`generator.py`)
-Status: current (verified 2026-10-23)
+Status: current (verified 2026-11-16)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -264,7 +264,7 @@ counted as unsupported, and a long, structured overview is not marked `too_much`
 - **Concurrency:** topic workers keep independent state and are merged in topic order, so output does
   not depend on scheduling. Cross-topic duplicates are removed at merge time.
 - **Resume:** generation calls are journaled with a signature covering chunks, options, topics, model,
-  route, and implementation; `--resume` replays them in order and continues after the last one.
+  route, and `generator.generation_fingerprint()` (the import closure of `generator.py` and `graph_build.py`, see section 9); `--resume` replays them in order and continues after the last one.
 - **Diagnostics:** `generation_diagnostics.json` records planned versus accepted totals, every
   rejection reason, per-topic quotas and shortfalls, the exact source IDs rendered per topic, graph
   statistics, and outcomes of every optional check. A shortfall is expected behavior when evidence

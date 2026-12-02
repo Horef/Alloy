@@ -1,5 +1,5 @@
 # 9. Caching, identity, and invalidation (`cache.py`, `contracts.py`)
-Status: current (verified 2026-11-09)
+Status: current (verified 2026-11-16)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -7,13 +7,13 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
 
 | Kind                                            | Granularity      | Key includes                                                                                                                                                                                                      |
 | ----------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chunks`                                        | corpus           | Every supported file's relative path and SHA-256, chunk size and overlap, code fingerprint of `documents.py` and `pdf_markdown.py` (PDFs are read through the converter), cache schema.                           |
+| `chunks`                                        | corpus           | Every supported file's relative path and SHA-256, chunk size and overlap, code fingerprint of the import closure of `documents.py` and `pdf_markdown.py` (PDFs are read through the converter), cache schema.                           |
 | `node_signals`                                  | **per document** | That document's chunk IDs and text, signals fingerprint (prompt + schema + truncation bound), model, model route, batch size, theme signature (tagging pass), hash of the document's base signals (tagging pass). |
 | `theme_vocabulary`                              | corpus           | All chunk IDs and text, vocabulary fingerprint, model, route, ceiling. Empty vocabularies (the failure fallback) are not cached.                                                                                  |
-| `graph`                                         | corpus           | Chunks, every chunk's signals, edge and clustering parameters, topic mode, model, route, code fingerprint of `graph.py` + `graph_build.py`.                                                                       |
-| `question_topics`, `insights`, `prompt_package` | per workflow     | Their inputs, model, route, and the implementing module's code fingerprint.                                                                                                                                       |
+| `graph`                                         | corpus           | Chunks, every chunk's signals, edge and clustering parameters, topic mode, model, route, code fingerprint of the import closure of `graph_build.py` and `graph.py`.                                                                       |
+| `question_topics`, `insights`, `prompt_package` | per workflow     | Their inputs, model, route, and the code fingerprint of the implementing module's import closure.                                                                                                                                       |
 | `profile_rules`                                 | **per chunk**    | The chunk's ID and text, profile-schema fingerprint, rule-prompt hash (which includes the schema's condition fields), model, model route, transport. Raw candidates are cached; validation reruns on every read. The prompt hash covers the `exclusive` and quote instructions, so changing them invalidates cached rules; the quote check, the `otherwise` implies exclusive rule and the duplicate merge run on read and need no key. Schema aliases and constraints are part of the schema fingerprint (and the prompt lists the aliases), so editing them invalidates cached rules and persona-dependent question calls; `personas.PERSONA_VERSION` (2 since constraints) is part of the persona identity. Failed calls are not cached. |
-| `llm_calls`                                     | per call         | Model, schema, prompt, required fields; file name carries route, seed, call contract. The judge prompt carries the evidence and knowledge-base passages, so changing `--documents` or the evidence settings never reuses a judge call. The second-pass contradiction check (D19) is its own `llm_calls` entry: its prompt carries the question, claims, quotes and the quoted passage, so a changed claim, evidence or verify prompt never reuses it. The evaluation contract adds `verify_false_claims`, `verify_evidence_chars` and `claim_passages`, and `judge_implementation` now also hashes `graph.py` (the quote matcher uses its tokenizer). The targeted second vote (D20) is a further judge call whose prompt ends with a vote-index note, so its `llm_calls` key never equals the first vote's and a re-run replays both; the contract also carries `second_vote`. |
+| `llm_calls`                                     | per call         | Model, schema, prompt, required fields; file name carries route, seed, call contract. The judge prompt carries the evidence and knowledge-base passages, so changing `--documents` or the evidence settings never reuses a judge call. The second-pass contradiction check (D19) is its own `llm_calls` entry: its prompt carries the question, claims, quotes and the quoted passage, so a changed claim, evidence or verify prompt never reuses it. The evaluation contract adds `verify_false_claims`, `verify_evidence_chars` and `claim_passages`, and `judge_implementation` hashes the import closure of `evaluator.py` (it includes `graph.py`, whose tokenizer the quote matcher uses, and `retrieval.py` with `documents.py`). The targeted second vote (D20) is a further judge call whose prompt ends with a vote-index note, so its `llm_calls` key never equals the first vote's and a re-run replays both; the contract also carries `second_vote`. |
 | `embeddings`                                    | per text         | Text hash; file name carries model, dimensions, route.                                                                                                                                                            |
 
 The model route (`contracts.cache_identity`) is transport, endpoint hash, structured-call contract
@@ -28,10 +28,25 @@ version, and seed.
   hashed whole modules and did exactly that; commit `0c23fd0` narrowed it.
 - **Code fingerprints ignore comments and docstrings.** Where deterministic code shapes the output
   (chunking, graph building, judging, insights, prompt packages), keys use
-  `contracts.code_fingerprint`: a hash of each module's syntax tree without docstrings or positions.
-  Behavior and prompt text change the key; comments, docstrings, and formatting do not. The syntax
-  tree format belongs to the Python minor version, so these entries are not shared across Python
-  versions.
+  `contracts.closure_fingerprint(<entry modules>)`: a hash of the syntax tree, without docstrings or
+  positions, of every module in the static import closure of the entry modules. Behavior and prompt
+  text change the key; comments, docstrings, and formatting do not. The syntax tree format belongs
+  to the Python minor version, so these entries are not shared across Python versions.
+- **The file set comes from the imports, not from a hand-written list.** `contracts.import_closure`
+  parses each module with `ast` (function-level imports included), follows package-internal imports
+  transitively and returns the files in sorted order, so a callee added later is covered
+  automatically. It does not enter `contracts.NON_RESULT_MODULES`, which cannot change what a stage
+  computes: `llm.py` and `llm_providers.py` (the call mechanics are versioned by
+  `STRUCTURED_CALL_CONTRACT`), `config.py` (setting values are in every key), `progress.py`,
+  `logging_utils.py`, `artifacts.py` (display and file writing), `adapters.py` (the judged answer is
+  in the judge's prompt), `contracts.py` itself and `cli.py` (nothing imports it). Adding a module
+  to that set is a decision: it stops edits there from invalidating caches. `tests/test_contracts.py`
+  checks that every stage fingerprint covers exactly the closure of its entry modules and that no
+  module hashes files by name outside `contracts.py`.
+- **Adopting the closure invalidated existing caches once** (reground, judge, insights, topics,
+  graph, chunks, prompt packages and generation resume signatures all changed value): accepted,
+  because the old lists were incomplete. A wider closure also means an edit to any module a stage
+  imports (for example `models.py`) re-keys that stage; that is intended.
 - **Per-document signals make rebuilds incremental.** Adding or editing one document re-extracts
   only that document. The graph itself is cheap to rebuild from cached signals (deterministic edges
   plus one labeling call).

@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 
 from .adapters import ChatbotAdapter
-from .contracts import code_fingerprint
+from .contracts import closure_fingerprint
 from .graph import normalize_entity
 from .llm import StructuredLLM
 from .models import (
@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 
 def judge_contract_fingerprint() -> str:
-    return code_fingerprint("evaluator.py", "retrieval.py", "graph.py")
+    return closure_fingerprint("evaluator.py")
 
 
 def _same_start(full: str, excerpt: str, length: int = 120) -> bool:

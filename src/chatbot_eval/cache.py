@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .artifacts import atomic_write_text, file_sha256
-from .contracts import code_fingerprint
+from .contracts import closure_fingerprint
 from .documents import Chunk, corpus_files, load_chunks
 from .graph import GraphBundle, IncompleteExtraction
 from .models import (
@@ -142,7 +142,7 @@ class CorpusAnalysisCache:
         inventory = _document_inventory(root)
         key = _json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
-            "chunker_implementation_sha256": code_fingerprint("documents.py", "pdf_markdown.py"),
+            "chunker_implementation_sha256": closure_fingerprint("documents.py", "pdf_markdown.py"),
             "documents": inventory,
             "chunk_chars": chunk_chars,
             "overlap_chars": overlap_chars,

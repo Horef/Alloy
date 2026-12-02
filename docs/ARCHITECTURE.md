@@ -35,8 +35,8 @@ Enforced by tests:
 - **Errors are not quality.** Chatbot and judge failures become `chatbot_error` / `judge_error`
   and are excluded from every quality denominator (`tests/test_report.py`).
 - **Cache keys change whenever outputs would change**, and only then: keys fingerprint prompts,
-  schemas and deterministic code with `contracts.code_fingerprint`, which ignores comments and
-  docstrings (`tests/test_cache.py`, `test_contracts.py`). The cache directory must lie outside the
+  schemas and deterministic code with `contracts.closure_fingerprint`, which hashes the import
+  closure of the stage's entry modules and ignores comments and docstrings (`tests/test_cache.py`, `test_contracts.py`). The cache directory must lie outside the
   corpus (`tests/test_cli.py`).
 - **Reproducible output.** Seeded calls, content-hash IDs and a fixed merge order; concurrency does
   not change the result (`tests/test_generator.py`).
