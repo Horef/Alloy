@@ -80,8 +80,9 @@ By convention (reviewed, not tested):
 18. [Security and data handling](design/security.md)
 19. [Known limitations](design/limitations.md)
 22. [Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`)](design/personalization.md)
+23. [Judge calibration (`calibration.py`, `stats.py`)](design/calibration.md)
 
-Section 22 was added after the split. Section 21, [References](design/references.md), lists the works cited as [R1], [R2], and so on.
+Sections 22 and 23 were added after the split. Section 21, [References](design/references.md), lists the works cited as [R1], [R2], and so on.
 Sections keep their original numbers, so "section 9" still means caching. The original section 20,
 the fixes made while this reference was written, is a dated record in
 [archive/architecture-review-fixes.md](archive/architecture-review-fixes.md).

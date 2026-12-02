@@ -13,7 +13,8 @@ The command modules of the `chatbot-eval` CLI, one per command group: `generate.
 | Entry | What it is | Imported by |
 |---|---|---|
 | `__init__.py` | Command modules of the `chatbot-eval` CLI, one per command group, and the dispatch table. | `cli`, `test_cli` |
-| `common.py` | Setup shared by every command module: the command record, model stack, caches and the graph bundle. | `cli`, `commands`, `convert`, `evaluate` (+6) |
+| `calibration.py` | Judge-calibration commands: `calibration-export` draws the sample reviewers fill, `calibration-merge` scores the judge. | `commands` |
+| `common.py` | Setup shared by every command module: the command record, model stack, caches and the graph bundle. | `cli`, `commands`, `calibration`, `convert` (+7) |
 | `convert.py` | The `convert-pdf` command: PDFs to Markdown, locally and offline or Gemini-assisted. | `commands` |
 | `evaluate.py` | Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. | `commands`, `test_cli` |
 | `generate.py` | Commands that build or extend a silver question set from the documents. | `commands`, `test_cli`, `test_planning` |

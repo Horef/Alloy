@@ -118,7 +118,7 @@ HEBREW_COLUMN_LABELS = {
 _HEBREW_TO_CANONICAL = {label: key for key, label in HEBREW_COLUMN_LABELS.items()}
 
 
-def _flatten_sources(question: SilverQuestion) -> str:
+def flatten_sources(question: SilverQuestion) -> str:
     """Render provenance as plain, non-editable reference text."""
     lines = []
     for index, source in enumerate(question.sources, 1):
@@ -130,7 +130,7 @@ def _flatten_sources(question: SilverQuestion) -> str:
     return "\n\n".join(lines)
 
 
-def _flatten_quotes(question: SilverQuestion) -> str:
+def flatten_quotes(question: SilverQuestion) -> str:
     lines = []
     for quote in question.supporting_quotes:
         text = " ".join((quote.quote or "").split())
@@ -166,8 +166,8 @@ def _review_row(question: SilverQuestion, parent_text: str = "") -> dict:
         ) if question.question_form == QuestionForm.BROAD else "",
         "acceptable_clarification": question.acceptable_clarification,
         "closed_book_answerable": "true" if question.closed_book_answerable else "false",
-        "sources_readable": _flatten_sources(question),
-        "supporting_quotes_readable": _flatten_quotes(question),
+        "sources_readable": flatten_sources(question),
+        "supporting_quotes_readable": flatten_quotes(question),
         "persona_readable": _flatten_persona(question),
         "review_status": question.review_status,
         "reviewer_notes": question.reviewer_notes,
@@ -279,7 +279,7 @@ def _render_markdown(
         if question.closed_book_answerable:
             lines.append("**ניתנת למענה גם ללא המסמכים (ידע כללי).**")
             lines.append("")
-        sources = _flatten_sources(question)
+        sources = flatten_sources(question)
         if sources:
             lines.append("**מקורות:**")
             lines.append("")

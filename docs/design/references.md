@@ -57,6 +57,7 @@ Statistics
 
 - [R29] Wilson, 1927. *Probable Inference, the Law of Succession, and Statistical Inference.* JASA 22(158). https://doi.org/10.1080/01621459.1927.10502953
 - [R30] Brown, Cai & DasGupta, 2001. *Interval Estimation for a Binomial Proportion.* Statistical Science 16(2). https://doi.org/10.1214/ss/1009213286
+- [R36] Cohen, 1960. *A Coefficient of Agreement for Nominal Scales.* Educational and Psychological Measurement 20(1). https://doi.org/10.1177/001316446002000104
 
 Document conversion
 

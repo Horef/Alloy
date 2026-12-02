@@ -20,6 +20,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_adapters.py` | Tests for adapters.HttpChatbotAdapter: retries, deadlines, error categories and response checks. |  |
 | `test_artifacts.py` | Tests for artifacts: checkpoint resume and contract checks, journal tail repair, manifest redaction. |  |
 | `test_cache.py` | Tests for cache.CorpusAnalysisCache: reuse, invalidation by content and fingerprints, and pruning. |  |
+| `test_calibration.py` | Tests for calibration: strata and allocation, the reviewer files, kappa, confusion matrix and weighted estimates. |  |
 | `test_cli.py` | End-to-end tests of cli commands with fake models: options, manifests, resume, merge and plans. |  |
 | `test_conditions.py` | Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas. |  |
 | `test_config.py` | Tests for config.load_settings: defaults, transport keys, and rejection of invalid values. |  |
@@ -48,6 +49,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_results_io.py` | Tests for results_io: column aliases and overrides, error rows, metadata, per-row fingerprints. |  |
 | `test_retrieval.py` | Tests for retrieval: Hebrew prefix matching, BM25 weighting, dense fusion and embedding fallbacks. |  |
 | `test_review.py` | Tests for review: export columns, Hebrew headers, and the merge rules for edits and deletions. |  |
+| `test_stats.py` | Tests for stats: Wilson intervals, Cohen's kappa and weighted rates against hand-computed values. |  |
 | `test_topics.py` | Tests for topics.infer_topics: Hebrew labels per batch and harmonization across batches. |  |
 | `test_validation.py` | Tests for validation: derived reference claims and question-set invariants. |  |
 <!-- docmap:end -->

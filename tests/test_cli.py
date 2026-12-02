@@ -95,7 +95,7 @@ def test_every_subcommand_has_exactly_one_registered_command():
     assert {name for name, command in COMMANDS.items() if not command.needs_settings} == {"profile-check", "personas"}
     # convert-pdf decides from its --backend and the config, so it is checked by its own tests
     offline = {name for name in COMMANDS if name != "convert-pdf" and not COMMANDS[name].requires_api_key(None)}
-    assert offline == {"report", "review-export", "review-merge"}
+    assert offline == {"report", "review-export", "review-merge", "calibration-export", "calibration-merge"}
 
 
 def test_graph_topics_are_projected_to_topic_candidates_for_prompt_generation():

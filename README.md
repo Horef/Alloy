@@ -16,6 +16,7 @@ helps managers bootstrap chatbot instructions. It supports these workflows:
 6. `generate-prompt`: derive a reviewable Hebrew system prompt and safety checklist from documents.
 7. `report`: regenerate a report from completed results, optionally compared with a previous run.
 8. `profile-check` / `personas` / `generate-personal`: validate the profile schema, write synthetic personas, and generate personalized questions from document rules (in progress: evaluation of them is not built yet).
+9. `calibration-export` / `calibration-merge`: sample a finished evaluation for two human reviewers and measure how far the judge agrees with them.
 
 Gemini provides structured question generation, answer judging, optional topic inference, and
 optional cross-result insights. The module does not require the existing chatbot fleet; integration
@@ -351,8 +352,8 @@ bedrock_max_tokens = 8192
 The `openai` and `bedrock` clients are tested offline with a local HTTP server and a fake Bedrock
 client; they have not been run against a live endpoint here. Each endpoint (URL or region) gets its own
 call and corpus caches, and no transport's secret is written to manifests.
-The offline `report`, `review-export`, and `review-merge` commands do not initialize any model
-client and need no API key.
+The offline `report`, `review-export`, `review-merge`, `calibration-export`, and `calibration-merge`
+commands do not initialize any model client and need no API key.
 
 ### Global CLI parameters
 
@@ -871,6 +872,68 @@ to `pending` for a fresh approval.
 A `merge_diagnostics` block (removed / edited / factual-edit counts, unknown IDs) is printed and
 recorded in `run_manifest.json`. The merged `silver_questions.csv`/`.jsonl` flows directly into
 `evaluate` or `evaluate --approved-only`.
+
+## Workflow 2b: calibrate the judge against two human reviewers
+
+Every rate in a report is only as good as the judge behind it. `calibration-export` draws a sample
+of a finished evaluation for two reviewers who classify each answer without seeing the judge's
+verdict; `calibration-merge` then measures the agreement. Both run offline and call no model.
+
+The sample is stratified by the judge's outcome plus the rows it was unsure about (`votes_disagree`,
+`requires_verification`, a claim overturned by the second pass). The rare strata (hallucination,
+`votes_disagree`, `requires_verification`, `overturned`) are oversampled by `--oversample-factor` so
+the safety claim gets enough rows, and every stratum keeps a floor (`--min-per-stratum`). Chatbot
+and judge errors and anchor rows (unless `evaluation.canonical_scoring = "include"`) are not part of
+the population. The sampling probabilities go to a sidecar, so `calibration-merge` can weight the
+rows back to the population.
+
+### calibration-export
+
+```bash
+chatbot-eval --config config.toml calibration-export \
+  --results ./outputs/evaluation --output ./outputs/calibration
+```
+
+| Option | Required/default | Meaning |
+|---|---|---|
+| `--results PATH` | required | Evaluation output directory or `evaluation_details.jsonl` to sample. |
+| `--output DIR` | `outputs/calibration` | Destination for the reviewer CSV, the sampling sidecar and the guide. |
+| `--sample-size N` | `150` | Rows to sample. 150-200 gives roughly ±0.1 on kappa. A run with fewer judged rows is sampled whole. |
+| `--min-per-stratum N` | `5` | Rows each stratum contributes at least (all of it when smaller). |
+| `--oversample-factor X` | `5.0` | How many times its share the rare strata get; at least 1. |
+| `--seed N` | `0` | Sampling seed: the same run and options always draw the same rows. |
+| `--hebrew-columns` | off | Hebrew column headers for the reviewers (`id` stays English). `calibration-merge` reads either language. |
+
+Give each reviewer a copy of `calibration_sample.csv`: it holds the question, expected answer,
+chatbot answer and evidence, plus the columns `reviewer_1_outcome`, `reviewer_2_outcome` and
+`adjudicated_outcome` (for rows where the reviewers disagree). The outcome cell takes a code or its
+Hebrew label; `calibration_guide.md` lists them. Keep `calibration_sampling.json` from the reviewers.
+
+### calibration-merge
+
+```bash
+chatbot-eval --config config.toml calibration-merge \
+  --results ./outputs/evaluation \
+  --review ./outputs/calibration/calibration_sample.csv \
+  --output ./outputs/calibration-report
+```
+
+| Option | Required/default | Meaning |
+|---|---|---|
+| `--results PATH` | required | The same evaluation that was sampled. |
+| `--review PATH...` | required | Filled `calibration_sample.csv`; several files (one per reviewer) are combined cell by cell, and a cell filled differently in two files is an error. |
+| `--sampling PATH` | `calibration_sampling.json` next to the first `--review` | The sidecar from `calibration-export`. |
+| `--output DIR` | `outputs/calibration-report` | Destination for `calibration_report.md` and `.json`. |
+
+The reference label of a row is the adjudicated outcome, else the outcome both reviewers gave, else
+(flagged `single_reviewer`) the only reviewer's. Rows where two reviewers disagree and nobody
+adjudicated are left out as `unresolved`; empty rows are `unlabeled`. The report gives, for the full
+taxonomy and for the binary targets `hallucination` and `success` (the pipeline-success outcomes):
+human-human and judge-human Cohen's kappa, the confusion matrix, precision and recall of the judge
+with Wilson intervals, and the population rate the judge reports next to the one the humans imply.
+Every statistic appears unweighted (on the sample) and weighted by inverse sampling probability (the
+population view); weighted intervals use the effective sample size and are approximate. A warning
+lists strata with no labeled row and sampled rows whose stratum no longer matches the run.
 
 ## Workflow 3: re-ground human-edited questions
 
@@ -1562,6 +1625,10 @@ with an evaluation run manifest. A previous-run directory only supplies `evaluat
 when its status file matches both the evaluation-record hash and the insights-artifact hash; failed
 or disabled status therefore cannot accidentally reuse a stale artifact.
 
+The `calibration-export` command writes `calibration_sample.csv` (for the reviewers), `calibration_sampling.json` (the
+sampling probabilities, for `calibration-merge`), `calibration_guide.md` and `run_manifest.json`; `calibration-merge` writes
+`calibration_report.md`, `calibration_report.json` and `run_manifest.json` (see Workflow 2b).
+
 The HTML includes KPI cards, outcome distribution, retrieval-versus-answer diagnostics, information
 metrics, topic performance as `percentage (count/denominator)` with 95% Wilson intervals and small-
 sample warnings, parent/variant robustness metrics, the phrasing gap between anchor questions and their natural phrasings
@@ -1631,7 +1698,7 @@ only a hash of the live chatbot URL.
 | Module | Responsibility |
 |---|---|
 | `cli.py` | CLI parsing, settings and logging setup, dispatch to `commands/`. |
-| `commands/` | One module per command group (`generate`, `evaluate`, `review`, `personal`, `convert`) plus the setup they share (`common`): workflow orchestration. |
+| `commands/` | One module per command group (`generate`, `evaluate`, `review`, `calibration`, `personal`, `convert`) plus the setup they share (`common`): workflow orchestration. |
 | `config.py` | TOML and `.env` loading and validation (`Settings`). |
 | `cache.py` | Content-addressed corpus caches (chunks, node signals, themes, graph, topics, insights, prompt packages), invalidation, and pruning. |
 | `documents.py` | File discovery (hidden files and folders are skipped), extraction, chunking, provenance. |
@@ -1652,6 +1719,8 @@ only a hash of the live chatbot URL.
 | `broad.py` | `BroadMixin`: broad overview questions with a key-point support check. |
 | `reground.py` | `RegroundMixin`: completeness verification and fresh grounding of a reviewed answer. |
 | `review.py` | Review export and lossless review merge. |
+| `calibration.py` | Judge calibration: the stratified sample for two human reviewers, then kappa, confusion matrix, precision/recall and weighted estimates against the judge. |
+| `stats.py` | Pure-stdlib statistics shared by reporting and calibration: Wilson intervals, Cohen's kappa, effective sample size. |
 | `profiles.py` | Profile schema for personalized questions: fields, validation, derived fields, the platform's user-info line. |
 | `personas.py` | Deterministic synthetic personas with pairwise coverage of the schema's condition values, and rule-driven personas (satisfying, violating, missing, boundary). |
 | `conditions.py` | Profile-conditioned applicability rules: model prompt, validation, prefilter, evaluation against a profile, cached extraction. |

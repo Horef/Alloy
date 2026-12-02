@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import html
 import json
-import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from .labels import (
     QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
 from .question_ids import is_legacy_row_id, match_by_question
+from .stats import wilson_interval as _wilson_interval
 from .models import EvaluationInsights, EvaluationRecord, ExpectedBehavior, OUTCOME_SEVERITY, Outcome, QuestionForm
 
 ANSWER_SUCCESS = {Outcome.CORRECT_ANSWER}
@@ -59,16 +59,6 @@ def _misinformation_band(evaluable: list[EvaluationRecord]) -> dict:
 
 def _rate(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
-
-
-def _wilson_interval(successes: int, total: int, z: float = 1.96) -> list[float] | None:
-    if total <= 0:
-        return None
-    proportion = successes / total
-    denominator = 1 + z * z / total
-    center = (proportion + z * z / (2 * total)) / denominator
-    margin = z * math.sqrt((proportion * (1 - proportion) + z * z / (4 * total)) / total) / denominator
-    return [max(0.0, center - margin), min(1.0, center + margin)]
 
 
 def _paired_variant_metrics(records: list[EvaluationRecord]) -> dict:

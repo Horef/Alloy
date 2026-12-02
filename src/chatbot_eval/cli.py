@@ -1,7 +1,8 @@
 """Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches.
 
 `build_parser()` defines the commands (`generate`, `plan`, `generate-prompt`, `evaluate`,
-`evaluate-file`, `review-export`, `review-merge`, `revary`, `reground`, `add-broad`,
+`evaluate-file`, `review-export`, `review-merge`, `calibration-export`, `calibration-merge`, `revary`,
+`reground`, `add-broad`,
 `convert-pdf`, `report`, `profile-check`, `personas`, `generate-personal`) and their options.
 `main(argv)` validates flag combinations, loads the settings and logging, and calls the command's
 `run(args, settings)` from `commands.COMMANDS`; the command modules in `commands/` build the model
@@ -179,6 +180,27 @@ def build_parser() -> argparse.ArgumentParser:
     review_merge.add_argument("--canonical", type=Path, required=True, help="Original silver JSONL/CSV that holds all technical columns")
     review_merge.add_argument("--review", type=Path, required=True, help="Edited questions_for_review.csv")
     review_merge.add_argument("--output", type=Path, default=Path("outputs/questions-reviewed"), help="Destination for the merged silver CSV/JSONL")
+
+    calibration_export = commands.add_parser(
+        "calibration-export",
+        help="Draw a stratified sample of an evaluation run for two human reviewers, with the judge's verdicts hidden",
+    )
+    calibration_export.add_argument("--results", type=Path, required=True, help="Evaluation output directory or evaluation_details.jsonl to sample")
+    calibration_export.add_argument("--output", type=Path, default=Path("outputs/calibration"), help="Destination for the reviewer CSV, the sampling sidecar and the guide")
+    calibration_export.add_argument("--sample-size", type=int, default=150, help="Rows to sample (150-200 gives roughly +-0.1 on kappa); a run with fewer judged rows is sampled whole")
+    calibration_export.add_argument("--min-per-stratum", type=int, default=5, help="Rows every stratum contributes at least (or all of it, when smaller)")
+    calibration_export.add_argument("--oversample-factor", type=float, default=5.0, help="How many times its share the rare strata (hallucination, votes_disagree, requires_verification, overturned) get; at least 1")
+    calibration_export.add_argument("--seed", type=int, default=0, help="Sampling seed; the same run and options always draw the same rows")
+    calibration_export.add_argument("--hebrew-columns", action="store_true", help="Write Hebrew column headers for reviewers (the 'id' column stays English); calibration-merge reads either language")
+
+    calibration_merge = commands.add_parser(
+        "calibration-merge",
+        help="Score the judge against the filled calibration files: kappa, confusion matrix, precision/recall, weighted estimates",
+    )
+    calibration_merge.add_argument("--results", type=Path, required=True, help="The same evaluation output directory or evaluation_details.jsonl that was sampled")
+    calibration_merge.add_argument("--review", type=Path, nargs="+", required=True, help="Filled calibration_sample.csv; several files (one per reviewer) are combined cell by cell")
+    calibration_merge.add_argument("--sampling", type=Path, help="calibration_sampling.json from calibration-export (default: next to the first --review file)")
+    calibration_merge.add_argument("--output", type=Path, default=Path("outputs/calibration-report"), help="Destination for calibration_report.md and .json")
 
     revary = commands.add_parser(
         "revary",
