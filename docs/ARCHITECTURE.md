@@ -28,7 +28,7 @@ Enforced by `python tools/docmap.py check` (`[[tool.docmap.forbid]]` in `pyproje
 Enforced by tests:
 
 - **Model output is a proposal; code decides.** Canonical and boundary questions are accepted only
-  if their quotes occur verbatim in the cited chunks (`generator.validate_candidate`); broad
+  if their quotes occur verbatim in the cited chunks (`grounding.validate_candidate`); broad
   questions carry no quotes, and each key point is instead checked against the text of the cited
   documents' chunks (`generator.generate_broad`); judge totals are recomputed from
   per-claim assessments (`evaluator.apply_fixed_claims`) and outcomes come from `classify`; prompt
@@ -69,7 +69,7 @@ By convention (reviewed, not tested):
 8. [Retrieval and Hebrew text rules (`retrieval.py`, `hebrew_text.py`)](design/retrieval.md)
 9. [Caching, identity, and invalidation (`cache.py`, `contracts.py`)](design/caching.md)
 10. [Automatic sizing (`planning.py`)](design/planning.md)
-11. [Question generation (`generator.py`)](design/generation.md)
+11. [Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `variations.py`, `broad.py`, `reground.py`)](design/generation.md)
 12. [Human review and set maintenance (`review.py`)](design/review.md)
 13. [Evaluation (`adapters.py`, `results_io.py`, `question_ids.py`, `evaluator.py`)](design/evaluation.md)
 14. [Metrics and reporting (`report.py`)](design/reporting.md)

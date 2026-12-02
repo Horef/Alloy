@@ -9,10 +9,11 @@ from collections import Counter
 import pytest
 
 from chatbot_eval.documents import Chunk
-from chatbot_eval.generator import (
-    GenerationOptions, SilverSetGenerator, _assign_stable_ids, _is_duplicate, _render_chunks,
-    allocate_quotas, allocate_type_targets, mark_anchors, validate_candidate,
-)
+from chatbot_eval.evidence import render_chunks
+from chatbot_eval.generator import GenerationOptions, SilverSetGenerator
+from chatbot_eval.grounding import validate_candidate
+from chatbot_eval.quotas import allocate_quotas, allocate_type_targets
+from chatbot_eval.question_sets import assign_stable_ids, is_duplicate, mark_anchors
 from chatbot_eval.graph import GraphBundle, GraphNode, GraphTopic, KnowledgeGraph, build_edges
 from chatbot_eval.graph_build import GraphBuilder
 from chatbot_eval.models import EvidenceQuote, ExpectedBehavior, GeneratedQuestion, GeneratedVariation, NodeSignals, QuestionBatch, RegroundGrounding, QuestionForm, QuestionType, SilverQuestion, SourceRef, TopicCandidate, TopicMap, VariationBatch
@@ -71,7 +72,7 @@ def test_quota_preserves_share_cap_when_minimum_is_infeasible():
 
 
 def test_render_chunks_truncates_oversized_first_chunk_with_provenance():
-    rendered = _render_chunks(
+    rendered = render_chunks(
         [Chunk("large#1", "large.md", "document", "x" * 500)],
         max_chars=100,
     )
@@ -140,8 +141,8 @@ def test_stable_ids_are_deterministic_and_update_variant_parent():
         ]
 
     first, second = questions(), questions()
-    _assign_stable_ids(first)
-    _assign_stable_ids(second)
+    assign_stable_ids(first)
+    assign_stable_ids(second)
 
     assert [item.id for item in first] == [item.id for item in second]
     assert first[0].id.startswith("Q-")
@@ -150,7 +151,7 @@ def test_stable_ids_are_deterministic_and_update_variant_parent():
         SilverQuestion(id="T", topic="t", question="מה מגיע לי?", expected_answer="א"),
         SilverQuestion(id="T", topic="t", question="מה יש לגבי דיור?", expected_answer="ב"),
     ]
-    _assign_stable_ids(same_temp)
+    assign_stable_ids(same_temp)
     assert len({item.id for item in same_temp}) == 2
     assert first[1].id.startswith("V-")
     assert first[1].parent_question_id == first[0].id
@@ -213,8 +214,8 @@ def test_cross_document_question_requires_two_documents():
 
 def test_duplicate_detection_includes_prior_review_sets():
     accepted = [SilverQuestion(id="Q1", topic="", question="כמה ימי חופש מגיעים לעובד?", expected_answer="")]
-    assert _is_duplicate("כמה ימי חופש מגיעים לעובד", accepted)
-    assert _is_duplicate("מהם תנאי הפטור מתורנות?", [], ("מהם תנאי הפטור מתורנות",))
+    assert is_duplicate("כמה ימי חופש מגיעים לעובד", accepted)
+    assert is_duplicate("מהם תנאי הפטור מתורנות?", [], ("מהם תנאי הפטור מתורנות",))
 
 
 def test_ambiguous_variation_expects_a_follow_up_and_preserves_provenance():
@@ -260,7 +261,7 @@ def test_answer_or_clarify_variant_is_answer_task_with_acceptable_clarification(
 
 
 def test_requested_topic_seeds_from_relevant_nodes():
-    from chatbot_eval.generator import _nodes_matching_topic
+    from chatbot_eval.evidence import nodes_matching_topic
 
     nodes = [
         GraphNode("pay#1", "salary.md", "d", "טבלת שכר", entities=["תוספת שכר"], keyphrases=["רמות שכר"],
@@ -271,14 +272,14 @@ def test_requested_topic_seeds_from_relevant_nodes():
                   summary="תשלומי משפחה ושכר דירה"),
     ]
     graph = KnowledgeGraph(nodes, build_edges(nodes))
-    seeds = _nodes_matching_topic(graph, "שכר", limit=12)
+    seeds = nodes_matching_topic(graph, "שכר", limit=12)
     # Salary-relevant nodes rank ahead of the leave node; the leave node should not lead.
     assert "pay#1" in seeds
     assert seeds[0] != "leave#1"
 
 
 def test_merge_question_sets_appends_and_dedups():
-    from chatbot_eval.generator import merge_question_sets
+    from chatbot_eval.question_sets import merge_question_sets
 
     existing = [
         SilverQuestion(id="Q-a", topic="t", question="כמה ימי חופשה מגיעים לעובד?", expected_answer="20",
@@ -559,18 +560,18 @@ def _hint_corpus():
 def test_source_hint_finds_documents_by_link_title_or_id_and_passages():
     from urllib.parse import quote
 
-    from chatbot_eval.generator import _hinted_chunks
+    from chatbot_eval.evidence import hinted_chunks
     from chatbot_eval.retrieval import ChunkRetriever
 
     chunks = _hint_corpus()
     retriever = ChunkRetriever(chunks)
-    by_link = _hinted_chunks(f"https://docs.example.com/{quote('מענק-פרישה')}", chunks, retriever, "מתי משולם?")
+    by_link = hinted_chunks(f"https://docs.example.com/{quote('מענק-פרישה')}", chunks, retriever, "מתי משולם?")
     assert [c.id for c in by_link] == ["מענק-פרישה.md#chunk-1"]
-    by_title = _hinted_chunks("בעמוד חופשות לעובדים", chunks, retriever, "כמה ימי אבל?")
+    by_title = hinted_chunks("בעמוד חופשות לעובדים", chunks, retriever, "כמה ימי אבל?")
     assert {c.file for c in by_title} == {"a.md"}
-    by_passage = _hinted_chunks("כתוב שם: \"חופשת אבל של שבעה ימים לכל קרוב\"", chunks, retriever, "q")
+    by_passage = hinted_chunks("כתוב שם: \"חופשת אבל של שבעה ימים לכל קרוב\"", chunks, retriever, "q")
     assert by_passage[0].id == "a.md#chunk-2"
-    assert _hinted_chunks("משהו לא קשור בכלל", chunks, retriever, "q") == []
+    assert hinted_chunks("משהו לא קשור בכלל", chunks, retriever, "q") == []
 
 
 def test_reground_puts_hinted_evidence_first_and_shows_the_hint():
@@ -923,7 +924,7 @@ def test_failures_that_differ_or_are_interrupted_by_a_success_do_not_trip_the_br
 
 
 def test_answers_that_cite_the_document_are_detected_but_plain_mentions_are_not():
-    from chatbot_eval.generator import refers_to_document
+    from chatbot_eval.grounding import refers_to_document
 
     for text in ("לפי המסמך המענק משולם מדי חודש", "במסמך מצוין שהמענק חודשי", "על־פי המסמכים יש להגיש בקשה",
                  "המענק, כפי שמופיע במסמך, משולם בחודש"):
@@ -989,7 +990,7 @@ def test_generator_applies_its_configured_quote_minimum_and_counts_the_rejection
 
 
 def test_graph_quotas_follow_cluster_size_not_coarse_importance():
-    from chatbot_eval.generator import allocate_graph_quotas
+    from chatbot_eval.quotas import allocate_graph_quotas
 
     topics = [
         GraphTopic(name="big", description="", importance=3, node_ids=[f"b{i}" for i in range(14)]),
@@ -1059,13 +1060,13 @@ def test_retry_prompt_lists_already_accepted_questions_and_extra_candidates_are_
     )
     assert len(questions) == 2 and len(prompts) == 1
 
-    from chatbot_eval.generator import _retry_feedback
-    feedback = _retry_feedback(["quote_not_verbatim: x"], ["מה המדיניות?"])
+    from chatbot_eval.generation_prompts import render_retry_feedback
+    feedback = render_retry_feedback(["quote_not_verbatim: x"], ["מה המדיניות?"])
     assert "ALREADY ACCEPTED" in feedback and "מה המדיניות?" in feedback and "quote_not_verbatim" in feedback
 
 
 def test_merge_keeps_existing_ids_and_drops_orphaned_variants():
-    from chatbot_eval.generator import merge_question_sets
+    from chatbot_eval.question_sets import merge_question_sets
 
     existing = [
         SilverQuestion(id="Q0001", topic="t", question="כמה ימי חופשה מגיעים לעובד?", expected_answer="20"),
@@ -1372,18 +1373,18 @@ def test_concurrent_generation_matches_sequential_and_deduplicates_across_topics
 
 
 def test_evidence_windows_cover_every_node_within_size_and_call_limits():
-    from chatbot_eval.generator import _evidence_windows, _window_goals
+    from chatbot_eval.evidence import evidence_windows, window_goals
 
     for nodes in (1, 5, 12, 13, 25, 38, 60):
         node_ids = [f"n{i}" for i in range(nodes)]
         for wanted in (0, 1, 2, 7, 30, 90):
-            windows = _evidence_windows(node_ids, 12, wanted, per_call=8)
+            windows = evidence_windows(node_ids, 12, wanted, per_call=8)
             assert [n for window in windows for n in window] == node_ids
             assert all(0 < len(window) <= 12 for window in windows)
-            goals = _window_goals(windows, wanted)
+            goals = window_goals(windows, wanted)
             assert sum(goals) == wanted
 
-    weighted = _window_goals([["a"], ["b"]], 10, {"a": 9.0, "b": 1.0})
+    weighted = window_goals([["a"], ["b"]], 10, {"a": 9.0, "b": 1.0})
     assert weighted == [9, 1]
 
 

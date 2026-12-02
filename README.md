@@ -1637,7 +1637,15 @@ only a hash of the live chatbot URL.
 | `graph.py` | Deterministic edges, entity normalization, topic clustering, evidence walks. |
 | `retrieval.py` | Hebrew-aware BM25, optional embedding fusion, embedding cache. |
 | `planning.py` | Information units and automatic question-set sizing (`generation_plan.json`). |
-| `generator.py` | Quotas, evidence windows, generation, validation, deduplication, variants, broad questions, reground. |
+| `generator.py` | `SilverSetGenerator`: the per-topic, per-window generation loop, boundary questions and the run options; assembled from the three mixins below. |
+| `generation_prompts.py` | Prompt text for generation, variants, broad questions and grounding checks. |
+| `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. |
+| `grounding.py` | `validate_candidate`: verbatim quotes, provenance and type rules every generated question must pass. |
+| `question_sets.py` | Set operations on silver questions: duplicates, anchors, stable ids, merging a new run into a reviewed set. |
+| `quotas.py` | Per-topic quota allocation (weighted shares with a minimum and a share cap) and per-window type targets. |
+| `variations.py` | `VariationsMixin`: user-style variants, generation and regeneration. |
+| `broad.py` | `BroadMixin`: broad overview questions with a key-point support check. |
+| `reground.py` | `RegroundMixin`: completeness verification and fresh grounding of a reviewed answer. |
 | `review.py` | Review export and lossless review merge. |
 | `profiles.py` | Profile schema for personalized questions: fields, validation, derived fields, the platform's user-info line. |
 | `personas.py` | Deterministic synthetic personas with pairwise coverage of the schema's condition values, and rule-driven personas (satisfying, violating, missing, boundary). |

@@ -27,10 +27,7 @@ from .cache import CorpusAnalysisCache
 from .config import load_settings
 from .conditions import extract_rules, write_rules
 from .evaluator import Evaluator, judge_contract_fingerprint
-from .generator import (
-    GenerationOptions, SilverSetGenerator, _assign_stable_ids, generation_fingerprint, merge_question_sets,
-    reground_fingerprint,
-)
+from .generator import GenerationOptions, SilverSetGenerator, generation_fingerprint, reground_fingerprint
 from .graph import GraphBundle, derive_theme_clusters, derive_topic_clusters
 from .graph_build import (
     GraphBuilder, graph_build_fingerprint, group_chunks_by_document, signals_fingerprint,
@@ -52,6 +49,7 @@ from .personas import pair_coverage, synthesize_personas, write_personas
 from .profiles import derive, load_profile_schema, missing_keys, profile_errors, schema_fingerprint, unknown_keys, unlisted_value_keys
 from .planning import GenerationPlan, build_plan, plan_quotas, suggest_graph_parameters
 from .prompt_generator import SystemPromptGenerator, prompt_generation_fingerprint, write_prompt_package
+from .question_sets import assign_stable_ids, merge_question_sets
 from .progress import track
 from .prompt_policy import POLICY_VERSION
 from .report import write_report
@@ -1070,7 +1068,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.documents, settings.chunk_chars, settings.chunk_overlap_chars, progress_enabled,
                 )
                 revary_rejected: Counter = Counter()
-                boundary_check = lambda text: generator._answerable_in_corpus(  # noqa: E731
+                boundary_check = lambda text: generator.answerable_in_corpus(  # noqa: E731
                     text, chunks, evidence_limit=settings.unanswerable_evidence_limit,
                     tolerate=settings.continue_on_call_failure, rejected=revary_rejected,
                 )
@@ -1217,7 +1215,7 @@ def main(argv: list[str] | None = None) -> int:
                 tolerate=settings.continue_on_call_failure, rejected=rejected,
             )
             if settings.stable_question_ids:
-                _assign_stable_ids(broad, reserved={q.id for q in kept})
+                assign_stable_ids(broad, reserved={q.id for q in kept})
             csv_path, jsonl_path = write_questions(kept + broad, args.output)
             diagnostics = {
                 "added": len(broad), "by_level": dict(Counter(q.broad_level for q in broad)),

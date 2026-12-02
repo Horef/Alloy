@@ -1,7 +1,22 @@
-# 11. Question generation (`generator.py`)
+# 11. Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `variations.py`, `broad.py`, `reground.py`)
 Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
+
+## 11.0 Where the code lives
+
+`generator.py` keeps `GenerationOptions`, the fingerprints and `SilverSetGenerator` with the model
+call, retriever, duplicate helpers, `generate` and the answerable and boundary window loops. Methods
+that extend or repair a reviewed set sit in mixins that the class inherits: `variations.py`
+(`generate_variations`, `regenerate_variations`), `broad.py` (`generate_broad`) and `reground.py`
+(`reground_one`, `verify_candidate_completeness`). A mixin uses `self._call`, `self._retriever` and
+the duplicate helpers of the base class and never imports `generator.py`, so the options type can
+stay there. The pure parts are plain modules: prompt text in `generation_prompts.py`, evidence
+selection and windows in `evidence.py`, `validate_candidate` in `grounding.py`, duplicate checks,
+anchors, ids and `merge_question_sets` in `question_sets.py`, and the quota allocation functions
+(`allocate_quotas`, `allocate_graph_quotas`, `allocate_type_targets`) in `quotas.py`. All of them
+are in the import closure of `generator.py`, so they are covered by the generation fingerprint
+(section 9).
 
 ## 11.1 Budgets
 
@@ -234,7 +249,7 @@ the population count is an upper bound. The plan reports broad questions as `bro
 reason.
 
 **Step 1: generate from a document map.** A whole corpus does not fit in one prompt, and chunk-level
-evidence would push the model toward detail questions. Instead, `_document_map` renders each
+evidence would push the model toward detail questions. Instead, `document_map` (`evidence.py`) renders each
 document as one line: `D01`, `D02`, and so on, with its front-matter title, subtitle, category, and
 topics. The model writes short, casual first-person questions, the way a soldier types into a chat
 box. For each question it returns:
@@ -297,7 +312,7 @@ counted as unsupported, and a long, structured overview is not marked `too_much`
 - **Concurrency:** topic workers keep independent state and are merged in topic order, so output does
   not depend on scheduling. Cross-topic duplicates are removed at merge time.
 - **Resume:** generation calls are journaled with a signature covering chunks, options, topics, model,
-  route, and `generator.generation_fingerprint()` (the import closure of `generator.py` and `graph_build.py`, see section 9); `--resume` replays them in order and continues after the last one.
+  route, and `generator.generation_fingerprint()` (the import closure of `generator.py` and `graph_build.py`, see section 9; it includes the modules listed in 11.0); `--resume` replays them in order and continues after the last one.
 - **Diagnostics:** `generation_diagnostics.json` records planned versus accepted totals, every
   rejection reason, per-topic quotas and shortfalls, the exact source IDs rendered per topic, graph
   statistics, and outcomes of every optional check. A shortfall is expected behavior when evidence

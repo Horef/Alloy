@@ -36,7 +36,7 @@ from pydantic import BaseModel, Field
 
 from .conditions import ProfileRule, decisive_fields, evaluate_rule
 from .documents import Chunk
-from .generator import _assign_stable_ids
+from .question_sets import assign_stable_ids
 from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
@@ -332,7 +332,7 @@ def build_personal_questions(
                 continue
             questions.append(_basic_question(schema, key, text, used[persona_id]))
 
-    _assign_stable_ids(questions)
+    assign_stable_ids(questions)
     personas = sorted(used.values(), key=lambda persona: persona.id)
     diagnostics = {
         "rules_in": len(rules),
