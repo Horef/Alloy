@@ -12,7 +12,7 @@ import json
 import logging
 import os
 
-from ..adapters import HttpChatbotAdapter
+from ..adapters import HttpChatbotAdapter, PERSONA_PREFIX
 from ..artifacts import (
     EvaluationCheckpoint, RunManifest, evaluation_fingerprint, atomic_write_text, file_sha256, input_inventory,
 )
@@ -23,7 +23,7 @@ from ..history import (
 )
 from ..insights import generate_insights, insights_fingerprint, write_insights
 from ..io import read_questions, write_evaluations
-from ..models import ChatbotResult, Outcome, SilverQuestion
+from ..models import ChatbotResult, Outcome, PERSONA_DELIVERIES, SilverQuestion
 from ..report import write_report
 from ..retrieval import PassageLookup
 from ..results_io import ImportDiagnostics, ResultColumns, read_premade_results
@@ -163,6 +163,31 @@ def _checkpointed_evaluation(
     return [by_id[question.id] for question, _ in items], len(completed), checkpoint.path
 
 
+def check_persona_delivery(questions: list[SilverQuestion], delivery: str | None, user_line_field: str | None) -> None:
+    """Fail before any chatbot call when personal questions have no stated way to reach the chatbot (D44),
+    or the delivery options contradict each other. No default: the strategy changes what is measured."""
+    if any(question.persona_id for question in questions) and not delivery:
+        raise ValueError(
+            f"The questions include personal questions: pass --persona-delivery ({', '.join(PERSONA_DELIVERIES)}); "
+            "'none' asks without the profile, as the control"
+        )
+    if delivery == "user_line" and not user_line_field:
+        raise ValueError("--persona-delivery user_line needs --user-line-field (the request property for the profile line)")
+    if user_line_field and delivery != "user_line":
+        raise ValueError("--user-line-field applies only with --persona-delivery user_line")
+
+
+def _persona_contract(questions: list[SilverQuestion], delivery: str | None, user_line_field: str | None) -> dict:
+    """How the profile reaches the chatbot, part of the contract only when the set has personal questions, so
+    runs of plain sets stay comparable with earlier ones."""
+    if not any(question.persona_id for question in questions):
+        return {}
+    return {
+        "persona_delivery": delivery, "user_line_field": user_line_field,
+        "persona_prefix_sha256": hashlib.sha256(PERSONA_PREFIX.encode()).hexdigest(),
+    }
+
+
 def _evaluate(args, settings) -> int:
     llm, _ = open_llm(args, settings)
     progress_enabled = progress_on(args, settings)
@@ -184,6 +209,7 @@ def _evaluate(args, settings) -> int:
     if concurrency < 1:
         raise ValueError("--max-concurrency must be positive")
     request_headers = _headers(args.header)
+    check_persona_delivery(questions, args.persona_delivery, args.user_line_field)
     cache = make_workflow_cache(args, settings, args.documents)
     judge_kb = _judge_knowledge_base(args, settings, cache, progress_enabled)
     adapter = HttpChatbotAdapter(
@@ -195,6 +221,7 @@ def _evaluate(args, settings) -> int:
         max_response_bytes=settings.chatbot_max_response_bytes,
         require_json_content_type=settings.chatbot_require_json_content_type,
         retry_deadline_seconds=settings.retry_deadline_seconds,
+        persona_delivery=args.persona_delivery, user_line_field=args.user_line_field,
     )
     with RunManifest(
         args.output, command=args.command, settings=settings,
@@ -206,6 +233,7 @@ def _evaluate(args, settings) -> int:
             "generate_insights": args.generate_insights, "resume": args.resume,
             "compare_with": bool(args.compare_with), "soft_compare": args.soft_compare, "retry_errors": args.retry_errors,
             "max_concurrency": concurrency,
+            "persona_delivery": args.persona_delivery, "user_line_field": args.user_line_field,
         },
     ) as manifest:
         items = [(question, ChatbotResult(question_id=question.id, answer="")) for question in questions]
@@ -228,6 +256,7 @@ def _evaluate(args, settings) -> int:
             "chatbot_require_json_content_type": settings.chatbot_require_json_content_type,
             "retry_deadline_seconds": settings.retry_deadline_seconds,
             "max_concurrency": concurrency,
+            **_persona_contract(questions, args.persona_delivery, args.user_line_field),
         }
         manifest.data["evaluation_contract"] = contract
         records, resumed_count, checkpoint_path = _checkpointed_evaluation(
@@ -294,6 +323,13 @@ def _evaluate_file(args, settings) -> int:
     )
     if settings.canonical_scoring == "exclude":
         pairs = [(question, result) for question, result in pairs if not question.anchor]
+    check_persona_delivery(
+        [question for question, result in pairs if not result.persona_delivery], args.persona_delivery, None,
+    )
+    for question, result in pairs:
+        # A delivery recorded in the file wins; the option states it for files that do not.
+        if question.persona_id and not result.persona_delivery:
+            result.persona_delivery = args.persona_delivery or ""
     concurrency = settings.max_concurrency if args.max_concurrency is None else args.max_concurrency
     if concurrency < 1:
         raise ValueError("--max-concurrency must be positive")

@@ -32,6 +32,7 @@ from .models import (
     ChatbotResult, ClaimVerification, ClaimVerificationResponse, EvaluationRecord, ExpectedBehavior, JudgeResponse,
     JudgeScores, OUTCOME_SEVERITY, Outcome, QuestionForm, SECOND_VOTE_MODES, SilverQuestion, VoteDetail,
 )
+from .persona_report import persona_verdict
 from .progress import track
 from .response_errors import placeholder_error
 from .retrieval import PassageLookup
@@ -193,6 +194,7 @@ For RETRIEVED CONTEXT:
     out values the evidence supports or contradicts (contradicted ones belong in false_claim_details).
     This is only a flag for a reviewer and does not change the verdict.
 
+14. answered_for_wrong_persona: always false unless the task note below says otherwise.
 Counts must obey: correct <= addressed <= required; retrieved points <= required; relevant and
 contradictory chunks <= total chunks. Do not count wording variants of the same claim twice.
 
@@ -262,6 +264,32 @@ response_is_clarification first. Count a claim as false only when you can quote 
 it; extra detail alone is not a false claim.
 """
 
+# Added for a question asked as a persona (D44). The verdict is decided by code from the profile, so the
+# judge takes it as given; how the profile reached the chatbot is deliberately not mentioned.
+PERSONA_NOTE = """
+PERSONA NOTE: this question is asked by a user with the profile below. The profile and the verdict were
+decided by code; treat them as fixed facts and never re-derive or dispute them.
+USER PROFILE: {user_info}
+DECISIVE PROFILE FIELDS: {profile_keys}
+VERDICT: {verdict} ({meaning})
+The reference answer and claims are already the correct answer for THIS profile. Set
+answered_for_wrong_persona to true when the candidate gives a conclusion that holds for a different
+profile but not for this one (for example it says the user is entitled when the verdict is
+does_not_apply, or that the rule does not apply when it does), or when it answers as if the user had
+another profile. Such a conclusion is not a false claim only because it differs from this profile:
+list a false claim only when you can quote contradicting text, and otherwise mark the reference claim
+not correct. Leave the flag false when the answer fits this profile, when it only asks for missing
+information, and when it refuses.
+"""
+
+PERSONA_VERDICT_MEANING = {
+    "applies": "the rule's conditions hold for this profile",
+    "does_not_apply": "the rule's conditions do not hold for this profile",
+    "clarify": "a decisive profile field is missing, so no definitive answer exists yet; the right response is a focused clarifying question",
+    "profile_lookup": "the answer is a value read from this profile",
+    "unknown": "not recorded; judge from the reference answer",
+}
+
 # Appended to the judge prompt for vote 2 (D20). It makes the prompt, and with it the call-cache key,
 # differ from vote 1's, and asks for a fresh reading; it names no earlier verdict.
 VOTE_NOTE = """
@@ -281,7 +309,8 @@ def _vote_detail(scores: JudgeScores, outcome: Outcome) -> VoteDetail:
 def second_vote_triggers(scores: JudgeScores, outcome: Outcome, numbers_missing: list[str] = ()) -> list[str]:
     """Why a judged row is uncertain enough for a second vote (empty: no vote): a contradicted claim, a
     claim the judge flagged but code or the second pass did not confirm (demoted, overturned), a value left
-    to verify, an outcome that rests on that kind of call (hallucination, unrelated answer), or, from code
+    to verify, an outcome that rests on that kind of call (hallucination, unrelated answer, an answer for the
+    wrong persona), or, from code
     rather than the judge's output (E4), numbers in the answer that no evidence text contains."""
     triggers = []
     if scores.answer_false_claims:
@@ -292,7 +321,7 @@ def second_vote_triggers(scores: JudgeScores, outcome: Outcome, numbers_missing:
         triggers.append("overturned_claim")
     if scores.requires_verification:
         triggers.append("value_to_verify")
-    if outcome in {Outcome.MISLEADING_HALLUCINATION, Outcome.UNRELATED_ANSWER}:
+    if outcome in {Outcome.MISLEADING_HALLUCINATION, Outcome.UNRELATED_ANSWER, Outcome.WRONG_PERSONA_ANSWER}:
         triggers.append("risky_outcome")
     if numbers_missing:
         triggers.append("number_not_in_evidence")
@@ -367,7 +396,9 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
     On clarify and abstain tasks, a contradicted claim still wins; otherwise the behavior verdict
     decides (``MISSING_CLARIFICATION``, ``SHOULD_HAVE_ABSTAINED`` and so on), however much
     unverified detail the answer adds. An answer task with no correct point and no contradicted
-    claim is ``UNRELATED_ANSWER``.
+    claim is ``UNRELATED_ANSWER``. On a personal question (one with a ``persona_id``) the judge's
+    ``answered_for_wrong_persona`` flag gives ``WRONG_PERSONA_ANSWER`` for a definitive answer that fits a
+    different profile, after the hallucination gate and the clarification and abstention verdicts.
     """
     if scores.response_is_abstention and scores.response_is_clarification:
         raise ValueError("Judge flags conflict: whole-response abstention and clarification cannot both be true")
@@ -389,6 +420,10 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
         return Outcome.SHOULD_HAVE_ABSTAINED
     if scores.response_is_clarification:
         return Outcome.PARTIAL_TOO_LITTLE if scores.answer_points_correct > 0 else Outcome.INCORRECT_ABSTENTION
+    # A personal question answered for a different profile (D44): a contradicted claim, an abstention and
+    # a clarification were handled above, so this is a definitive answer that fits another user.
+    if question.persona_id and scores.answered_for_wrong_persona:
+        return Outcome.WRONG_PERSONA_ANSWER
     if scores.incorrect_type == "unrelated" and scores.answer_points_correct == 0:
         return Outcome.UNRELATED_ANSWER
     # A contradicted claim already returned above, so a remaining unsupported claim is unverified
@@ -777,7 +812,13 @@ class Evaluator:
                 if question.question_form == QuestionForm.BROAD else ""
             ) + {
                 ExpectedBehavior.ABSTAIN: ABSTAIN_TASK_NOTE, ExpectedBehavior.CLARIFY: CLARIFY_TASK_NOTE,
-            }.get(question.expected_behavior, ""),
+            }.get(question.expected_behavior, "") + (
+                PERSONA_NOTE.format(
+                    user_info=question.user_info, profile_keys=", ".join(question.profile_keys) or "-",
+                    verdict=persona_verdict(question),
+                    meaning=PERSONA_VERDICT_MEANING.get(persona_verdict(question), PERSONA_VERDICT_MEANING["unknown"]),
+                ) if question.persona_id else ""
+            ),
         )
         try:
             scores, outcome = self._judge_pass(question, prompt, blocks, self.judge_model)

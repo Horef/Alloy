@@ -208,7 +208,7 @@ def _integration_question(
             id="Q0000", expected_answer=clarification_for(schema, rule, persona), answerable=True,
             rationale=f"Rule {rule.id}: a decisive profile field is missing, so the chatbot should ask.",
             question_form=QuestionForm.AMBIGUOUS, expected_behavior=ExpectedBehavior.CLARIFY,
-            reference_claims=[], **common,
+            reference_claims=[], persona_verdict="clarify", **common,
         ), side
     answer = draft.answer_if_applies if verdict else draft.answer_if_not
     claims = _claims(draft.claims_if_applies if verdict else draft.claims_if_not)
@@ -216,7 +216,7 @@ def _integration_question(
         id="Q0000", expected_answer=" ".join(answer.split()), answerable=True,
         rationale=f"Rule {rule.id}: the profile {'meets' if verdict else 'does not meet'} every condition.",
         question_form=QuestionForm.CANONICAL, expected_behavior=ExpectedBehavior.ANSWER,
-        reference_claims=[*claims, general], **common,
+        reference_claims=[*claims, general], persona_verdict="applies" if verdict else "does_not_apply", **common,
     ), side
 
 
@@ -236,7 +236,7 @@ def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona
         rationale="Answered from the user's own profile; no document is involved.",
         question_type=QuestionType.PERSONAL_BASIC, question_form=QuestionForm.CANONICAL,
         expected_behavior=ExpectedBehavior.ANSWER, reference_claims=[claim],
-        persona_id=persona.id, profile_keys=[key], user_info=persona.user_info,
+        persona_id=persona.id, profile_keys=[key], user_info=persona.user_info, persona_verdict="profile_lookup",
     )
 
 

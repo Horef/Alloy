@@ -129,3 +129,11 @@ Limits: variants of one parent question are not independent, so `p` and the inte
 optimistic when the set is mostly variants (a cluster-aware version is not built); an identical answer
 does not prove an identical retrieval context; the test says a change is unlikely to be chance, not that it is
 an improvement worth shipping; with many metrics, some `p` values below 0.05 are expected by chance.
+
+## 14.6 Personalization (`persona_report.py`, D44)
+
+`build_summary` adds `personalization` (None when no record has a persona) and the report a `התאמה אישית`
+section: accuracy by verdict class and by delivery, the clarify-handling rate, the unneeded-clarification
+rate, the wrong-persona rate (outcome `answered_for_wrong_persona`, outside `RISKY` and the
+misinformation rate) and, when `--compare-with` holds personal rows, a paired comparison on id, question
+and persona. Infrastructure errors are left out of every rate. Counts only; the paired test of 14.5.1 (D41) applies to the comparison metrics.

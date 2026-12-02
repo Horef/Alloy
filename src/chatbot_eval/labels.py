@@ -27,6 +27,7 @@ OUTCOME_HEBREW = {
     Outcome.SHOULD_HAVE_ABSTAINED: "ענה למרות שהיה צריך להימנע",
     Outcome.CORRECT_CLARIFICATION: "שאלת הבהרה מתאימה",
     Outcome.MISSING_CLARIFICATION: "נדרש בירור אך לא נשאל",
+    Outcome.WRONG_PERSONA_ANSWER: "ענה עבור פרופיל שגוי",
     Outcome.CHATBOT_ERROR: "שגיאת מערכת בצ׳אטבוט",
     Outcome.JUDGE_ERROR: "שגיאה בתהליך הבדיקה",
 }
@@ -42,6 +43,7 @@ OUTCOME_COLORS = {
     Outcome.SHOULD_HAVE_ABSTAINED: "#b91c1c",
     Outcome.CORRECT_CLARIFICATION: "#0d9488",
     Outcome.MISSING_CLARIFICATION: "#c2410c",
+    Outcome.WRONG_PERSONA_ANSWER: "#be185d",
     Outcome.CHATBOT_ERROR: "#475569",
     Outcome.JUDGE_ERROR: "#7c3aed",
 }
@@ -69,6 +71,23 @@ VOTES_DISAGREE_HEBREW = "הצבעות השופט לא תאמו"
 VOTE_OUTCOMES_HEBREW = "סיווגי ההצבעות"
 ANSWER_SCOPE_DERIVED_HEBREW = "היקף התשובה לפי טענות עודפות"
 VOTE_DETAILS_HEBREW = "טענות שגויות לפי הצבעה"
+# Personal questions (D44): the persona, what its profile decides, and how it reached the chatbot.
+PERSONA_ID_HEBREW = "פרסונה"
+PERSONA_VERDICT_HEBREW = "פסק דין לפרופיל"
+PERSONA_DELIVERY_HEBREW = "אופן מסירת הפרופיל"
+PERSONA_VERDICT_LABELS = {
+    "applies": "הכלל חל",
+    "does_not_apply": "הכלל לא חל",
+    "clarify": "נדרשת הבהרה",
+    "profile_lookup": "שליפה מהפרופיל",
+    "unknown": "לא ידוע",
+}
+PERSONA_DELIVERY_LABELS = {
+    "user_line": "שורת משתמש בפלטפורמה",
+    "prompt_prefix": "פתיח בתחילת השאלה",
+    "none": "ללא פרופיל (ביקורת)",
+    "unrecorded": "לא תועד",
+}
 FALSE_CLAIM_VERDICT_HEBREW = {
     "contradicts": "הסתירה אושרה",
     "supports": "הטענה נתמכת (בוטלה)",

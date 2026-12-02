@@ -49,3 +49,19 @@ def test_duplicate_ids_and_inconsistent_behavior_are_rejected():
     )
     with pytest.raises(ValueError, match="not an answerable ambiguous question"):
         validate_question_set([invalid])
+
+
+def test_persona_verdict_must_name_a_known_class_and_agree_with_the_task():
+    base = dict(id="Q1", topic="", question="מה?", expected_answer="כן", persona_id="P1")
+    validate_question_set([SilverQuestion(**base, persona_verdict="applies")])
+    with pytest.raises(ValueError, match="persona_verdict"):
+        validate_question_set([SilverQuestion(**base, persona_verdict="maybe")])
+    with pytest.raises(ValueError, match="persona_verdict"):
+        validate_question_set([SilverQuestion(**{**base, "persona_id": ""}, persona_verdict="applies")])
+    with pytest.raises(ValueError, match="persona_verdict"):
+        validate_question_set([SilverQuestion(**base, persona_verdict="clarify")])
+    clarify = SilverQuestion(
+        **base, persona_verdict="applies", expected_behavior=ExpectedBehavior.CLARIFY, question_form=QuestionForm.AMBIGUOUS,
+    )
+    with pytest.raises(ValueError, match="persona_verdict"):
+        validate_question_set([clarify])

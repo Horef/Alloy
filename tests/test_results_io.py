@@ -24,6 +24,22 @@ def test_reads_hebrew_xlsx_and_marks_api_fault(tmp_path):
     assert pairs[0][1].metadata["original_id"] == "abc"
 
 
+def test_persona_columns_and_the_delivery_of_a_saved_run_are_imported(tmp_path):
+    path = tmp_path / "personal.jsonl"
+    rows = [
+        {"question": "האם מגיע לי?", "expected_answer": "כן", "answer": "כן, מגיע לך.", "persona_id": "P1",
+         "persona_verdict": "applies", "profile_keys": ["birth"], "user_info": "פרופיל: גיל 30", "persona_delivery": "none"},
+        {"question": "מה הנוהל?", "expected_answer": "טופס", "answer": "טופס."},
+    ]
+    path.write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in rows), encoding="utf-8")
+
+    (personal, personal_result), (plain, plain_result) = read_premade_results(path)
+
+    assert (personal.persona_id, personal.persona_verdict, personal.profile_keys) == ("P1", "applies", ["birth"])
+    assert personal.user_info == "פרופיל: גיל 30" and personal_result.persona_delivery == "none"
+    assert plain.persona_id == "" and plain_result.persona_delivery == ""
+
+
 def test_explicit_column_overrides_for_csv(tmp_path):
     path = tmp_path / "custom.csv"
     path.write_text("ask,gold,bot\nQuestion,Reference,Candidate\n", encoding="utf-8")

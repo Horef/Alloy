@@ -11,6 +11,8 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
   malformed responses are not. Responses must be JSON, under a size limit, with a non-blank string
   answer. A known "summary could not be generated" placeholder is classified as an infrastructure
   error, not an answer. Concurrency defaults to 1 because many chatbots are session-sensitive.
+- **Personal questions** (`persona_id` set) are asked by the same adapter with a `--persona-delivery`
+  strategy (`user_line`, `prompt_prefix` or `none`); see section 22.5 (D44).
 - **Saved** (`evaluate-file`): `.xlsx`, `.csv`, or `.jsonl`, with columns found by alias (English or
   Hebrew) or explicit `--*-column` flags. Two columns matching one field is an error rather than a
   silent choice. Stored errors, empty answers, gateway fault payloads, and throttling messages become
@@ -90,7 +92,7 @@ the first judge's own variance: real hallucinations losing their false claim, ro
 uncertain rows and names why (`scores.second_vote_triggers`): `answer_false_claims > 0` (`false_claim`),
 `demoted_false_claims > 0` (`demoted_claim`), a verification verdict other than `contradicts`
 (`overturned_claim`), a `requires_verification` item (`value_to_verify`), the outcome
-`misleading_hallucination` or `unrelated_answer` (`risky_outcome`), and, from code and not from the judge's
+`misleading_hallucination`, `unrelated_answer` or `answered_for_wrong_persona` (`risky_outcome`), and, from code and not from the judge's
 output (E4, D35, `evaluation.second_vote_numbers`), a number in the answer that no evidence text contains
 (`number_not_in_evidence`: `unsupported_numbers` compares the answer's numbers, thousands separators and
 leading zeros normalized, list markers ignored, with those of the question, reference answer, sources and
@@ -101,7 +103,7 @@ index 2, "assess from scratch") appended to the prompt, so the call-cache key di
 vote's. `evaluation.second_vote` decides: `harsher` keeps the outcome with the higher
 `models.OUTCOME_SEVERITY` rank, `lenient` the lower, `off` skips the call; equal rank keeps the first
 vote. The severity order, most severe first, is `misleading_hallucination`, `should_have_abstained`,
-`missing_clarification`, `incorrect_abstention`, `unrelated_answer`, `partial_too_little`,
+`missing_clarification`, `incorrect_abstention`, `answered_for_wrong_persona`, `unrelated_answer`, `partial_too_little`,
 `partial_too_much`, then the success outcomes (`correct_answer`, `correct_abstention`,
 `correct_clarification`) sharing one rank. It agrees with `report.RISKY` (the first three) and
 `BEHAVIOR_FAILURE_OUTCOMES` (the first four, with hallucination outside it). The kept vote's scores
@@ -178,6 +180,9 @@ order:
 6. Abstain task: `correct_abstention` if it abstained, else `should_have_abstained`.
 7. Answer task and the response is a clarification: `partial_too_little` if any claim was correct,
    else `incorrect_abstention` (asking instead of answering defers the answer).
+7a. Personal question (it has a `persona_id`), answer task, and the judge set `answered_for_wrong_persona`:
+   **`answered_for_wrong_persona`** (D44). Hallucination, clarification and abstention were decided above,
+   so this is a definitive answer that fits another profile.
 8. Off-topic with no correct claim: `unrelated_answer`.
 9. All required claims correct (for broad questions, `min_key_points`) and not too long (broad
    overviews are exempt): `correct_answer`.

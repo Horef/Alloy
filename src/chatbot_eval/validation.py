@@ -3,7 +3,7 @@
 `normalize_question_payload` applies legacy defaults explicitly, `parse_bool` parses booleans
 strictly, and `validate_question_set` enforces unique IDs and the task invariants (an answer task
 is answerable, a clarify or abstain task has no claims, anchors are canonical, broad questions are
-answer tasks). `derive_reference_claims` splits a reference answer into claims, one per sentence
+answer tasks). A personal question's `persona_verdict` must be a known class that agrees with its task. `derive_reference_claims` splits a reference answer into claims, one per sentence
 or line, without splitting inside numbers.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 import re
 from typing import Any
 
-from .models import ExpectedBehavior, QuestionForm, SilverQuestion
+from .models import ExpectedBehavior, PERSONA_VERDICTS, QuestionForm, SilverQuestion
 
 # Sentence terminators used to derive atomic claims when a question supplies none.
 # A period is only treated as a terminator when it is NOT between two digits, so numbers
@@ -112,6 +112,11 @@ def validate_question_set(questions: list[SilverQuestion]) -> list[SilverQuestio
             errors.append(f"{prefix} sets clarification_acceptable but is not an answer task")
         if question.anchor and question.question_form != QuestionForm.CANONICAL:
             errors.append(f"{prefix} is marked as an anchor but is not a canonical question")
+        if question.persona_verdict:
+            if question.persona_verdict not in PERSONA_VERDICTS or not question.persona_id:
+                errors.append(f"{prefix} has persona_verdict {question.persona_verdict!r}: it needs a persona and one of {list(PERSONA_VERDICTS)}")
+            elif (question.persona_verdict == "clarify") != (question.expected_behavior == ExpectedBehavior.CLARIFY):
+                errors.append(f"{prefix} has a persona_verdict that disagrees with its expected behavior")
         if question.question_form == QuestionForm.BROAD and question.expected_behavior != ExpectedBehavior.ANSWER:
             errors.append(f"{prefix} is a broad question but is not an answer task")
         if question.min_key_points < 0 or question.min_key_points > max(1, len(question.reference_claims)):

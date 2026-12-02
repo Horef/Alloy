@@ -40,6 +40,8 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_llm.py` | Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media. |  |
 | `test_llm_providers.py` | Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory. |  |
 | `test_pdf_markdown.py` | Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification. |  |
+| `test_persona_judging.py` | Tests for judging personal questions: the persona facts in the judge prompt and the wrong-persona outcome. |  |
+| `test_persona_report.py` | Tests for persona_report: personalization metrics by verdict class, delivery counts and the paired comparison. |  |
 | `test_personal_questions.py` | Tests of personal question building: verdict sides decided in code, clarify, rejections, round trips. |  |
 | `test_personas.py` | Tests of synthetic personas: pairwise coverage, determinism, derived targets, fake identifiers. |  |
 | `test_planning.py` | Tests for planning: information units, plan quotas and their binding to the graph, `plan` command. |  |

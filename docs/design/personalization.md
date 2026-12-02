@@ -1,4 +1,4 @@
-# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`)
+# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`, `persona_report.py`)
 
 Status: current (verified 2026-12-02)
 
@@ -22,7 +22,7 @@ Read from the platform server's preProd code on 2026-10-27 (D17); recheck when t
   are neither fetched nor labelled, so they never reach the prompt; the example schema marks them
   `excluded`.
 - The dataset-evaluation endpoint (XLSX upload with question and expected-answer columns) calls the
-  chatbot with no user line at all. Delivering a persona needs a platform change (section 22.5).
+  chatbot with no user line at all. Delivering a persona needs a platform change (section 22.6).
 
 ## 22.2 Profile schema (`profiles.py`)
 
@@ -207,7 +207,40 @@ Limits: one draft per rule, so a persona-specific conclusion is the branch text;
 the relations the schema's constraints state (anything else is independent); as-of is not part of the rule cache key (rules do not depend on it) but
 is part of the questions' content.
 
-## 22.5 Why
+## 22.5 Evaluating personal questions (`adapters.py`, `evaluator.py`, `persona_report.py`, D44)
+
+**Delivery.** `HttpChatbotAdapter` gets `persona_delivery` and, for `user_line`, `user_line_field`. For a
+question with a `persona_id`: `user_line` posts `user_info` in the flat request property
+`user_line_field` next to the question; `prompt_prefix` prepends `adapters.PERSONA_PREFIX` ("details of the
+asking user ... the question ...") to the question text; `none` posts the bare question and is the
+control. A personal question with no strategy raises instead of being asked bare, and the strategy is
+stored on the result (`ChatbotResult.persona_delivery`). The evaluation contract carries the strategy,
+the field name and a hash of the preamble, only when the set has personal questions. Which strategy
+the real platform consumes is open (D17 is provisional): the options exist so the three can be measured
+against each other rather than assumed.
+
+**Verdict.** `SilverQuestion.persona_verdict` (`applies`, `does_not_apply`, `clarify`, `profile_lookup`)
+is set by `personal_questions.py` from the same code decision that wrote the expected answer.
+`persona_report.persona_verdict` reads it and, for a set written before it existed, derives it from the
+task and the rationale (`unknown` when that fails, so the row stays visible).
+
+**Judge.** For a persona question the judge prompt gets `PERSONA_NOTE`: the profile, the decisive fields
+and the verdict as fixed facts, the instruction to set `answered_for_wrong_persona` when a conclusion holds
+for another profile but not this one, and nothing about the delivery. `classify` returns
+`answered_for_wrong_persona` after the hallucination, clarification and abstention steps. It is outside
+`report.RISKY` and the misinformation rate: it is a wrong-fit answer, not a claim contradicted by evidence.
+
+**Metrics.** `persona_report.summarize_personal` (summary key `personalization`) gives accuracy by verdict
+class and delivery, the clarify-handling rate, the unneeded-clarification rate (a clarification on a row the
+profile decides), the wrong-persona rate and a paired comparison against `--compare-with` rows of the same
+id, question and persona (typically the `none` run): gained and lost questions. Counts only; a
+significance test is E8's.
+
+Limits: a judge that sets the wrong-persona flag is an LLM call like any other and is covered by the
+second vote only through the `risky_outcome` trigger; the real platform's use of the line is unverified;
+offline tests use fake LLMs and prove the wiring, not live behavior.
+
+## 22.6 Why
 
 - Pinning the vocabulary to the schema is what makes the field list dynamic and keeps model output
   checkable: a rule naming a key or value outside the schema can be rejected in code.

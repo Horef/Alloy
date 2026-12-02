@@ -136,6 +136,12 @@ BOUNDARY_KINDS = ("missing_detail", "false_premise", "out_of_scope")
 GENERATION_MODES = ("standard", "user_facing")
 CANONICAL_SCORING = ("gap", "include", "exclude")
 SECOND_VOTE_MODES = ("harsher", "lenient", "off")
+# How a persona reaches the chatbot (D44): as the platform's user-line field, as a Hebrew preamble before the
+# question, or not at all (the control the other two are compared with).
+PERSONA_DELIVERIES = ("user_line", "prompt_prefix", "none")
+# What the persona's profile decides for a personal question, set by code when the question is built: the rule
+# applies, does not apply, a decisive field is missing (the chatbot should ask), or the answer is a profile value.
+PERSONA_VERDICTS = ("applies", "does_not_apply", "clarify", "profile_lookup")
 # Reasoning effort a model call may request; "" leaves the provider default.
 THINKING_LEVELS = ("minimal", "low", "medium", "high")
 _THINKING_MARK = "#thinking="
@@ -313,6 +319,9 @@ class SilverQuestion(BaseModel):
     persona_id: str = ""
     profile_keys: list[str] = Field(default_factory=list)
     user_info: str = ""
+    # What the profile decides (`PERSONA_VERDICTS`); empty for non-personal questions and in sets written
+    # before D44 (`persona_report.persona_verdict` then derives it from the task and the rationale).
+    persona_verdict: str = ""
     review_status: str = "pending"
     reviewer_notes: str = ""
 
@@ -324,6 +333,9 @@ class ChatbotResult(BaseModel):
     latency_ms: float | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     error: str = ""
+    # How the question's persona was sent to the chatbot (`PERSONA_DELIVERIES`); empty when the question
+    # has no persona. Recorded for the report only: the judge never sees it.
+    persona_delivery: str = ""
 
 
 class ClaimAssessment(BaseModel):
@@ -405,6 +417,9 @@ class JudgeScores(BaseModel):
     incorrect_type: Literal["not_applicable", "unrelated", "hallucination"]
     response_is_abstention: bool
     response_is_clarification: bool = False
+    # Personal questions: the answer's conclusion fits a different profile than the one the question was
+    # asked as (for example "yes, you are entitled" to a user the rule does not cover). False elsewhere.
+    answered_for_wrong_persona: bool = False
     explanation: str
     missing_or_wrong: str
     retrieval_explanation: str
@@ -462,6 +477,7 @@ class JudgeResponse(JudgeScores):
     """
     false_claim_details: list[JudgedFalseClaim]
     requires_verification: list[str]
+    answered_for_wrong_persona: bool
 
 
 class Outcome(str, Enum):
@@ -475,6 +491,7 @@ class Outcome(str, Enum):
     SHOULD_HAVE_ABSTAINED = "should_have_abstained"
     CORRECT_CLARIFICATION = "correct_clarification"
     MISSING_CLARIFICATION = "missing_clarification"
+    WRONG_PERSONA_ANSWER = "answered_for_wrong_persona"
     CHATBOT_ERROR = "chatbot_error"
     JUDGE_ERROR = "judge_error"
 
@@ -488,6 +505,7 @@ _SEVERITY_ORDER: tuple[tuple[Outcome, ...], ...] = (
     (Outcome.SHOULD_HAVE_ABSTAINED,),
     (Outcome.MISSING_CLARIFICATION,),
     (Outcome.INCORRECT_ABSTENTION,),
+    (Outcome.WRONG_PERSONA_ANSWER,),
     (Outcome.UNRELATED_ANSWER,),
     (Outcome.PARTIAL_TOO_LITTLE,),
     (Outcome.PARTIAL_TOO_MUCH,),

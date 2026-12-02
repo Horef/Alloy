@@ -21,7 +21,7 @@ from .commands import COMMANDS
 from .commands.common import progress_on
 from .config import load_settings
 from .logging_utils import configure_logging
-from .models import SECOND_VOTE_MODES
+from .models import PERSONA_DELIVERIES, SECOND_VOTE_MODES
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +128,8 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--max-concurrency", type=int, help="Concurrent chatbot/judge workers; default is config value 1")
     evaluate.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
     evaluate.add_argument("--second-vote", choices=SECOND_VOTE_MODES, help="Judge uncertain rows a second time and keep the harsher or the more lenient outcome, or off; default is config evaluation.second_vote")
+    evaluate.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How a personal question's profile reaches the chatbot: a separate request property (user_line, needs --user-line-field), a preamble in the question (prompt_prefix), or not at all (none, the control); required when the set has personal questions")
+    evaluate.add_argument("--user-line-field", help="Flat request property that carries the profile line for --persona-delivery user_line")
     _add_cache_arguments(evaluate)
 
     evaluate_file = commands.add_parser("evaluate-file", help="Judge premade chatbot questions and answers")
@@ -162,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_file.add_argument("--max-concurrency", type=int, help="Concurrent judge workers; default is config value 1")
     evaluate_file.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
     evaluate_file.add_argument("--second-vote", choices=SECOND_VOTE_MODES, help="Judge uncertain rows a second time and keep the harsher or the more lenient outcome, or off; default is config evaluation.second_vote")
+    evaluate_file.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How the file's personal questions reached the chatbot, for rows with no persona_delivery column value (prompt_prefix, user_line or none); required when such rows exist")
     _add_cache_arguments(evaluate_file)
 
     review_export = commands.add_parser(

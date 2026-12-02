@@ -1085,6 +1085,8 @@ Nested response fields use dotted paths. For `{"data":{"message":{"answer":"..."
 | `--max-concurrency N` | config value (`1`) | Opt-in concurrent chatbot/judge workers; output order remains the question-file order. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
 | `--second-vote harsher\|lenient\|off` | config value (`harsher`) | Override `evaluation.second_vote`: judge uncertain rows a second time and keep the more severe (`harsher`) or less severe (`lenient`) outcome, or skip it (`off`). |
+| `--persona-delivery user_line\|prompt_prefix\|none` | required when the set has personal questions | How a personal question's profile reaches the chatbot (D44): `user_line` sends `user_info` in the request property named by `--user-line-field`; `prompt_prefix` prepends a Hebrew preamble to the question text; `none` asks the bare question (the control). Never defaulted: the strategy changes what is measured. Record the choice with the run and compare it to a `none` run with `--compare-with`. |
+| `--user-line-field NAME` | required with `user_line` | Flat request property that carries the profile line, e.g. the platform's user-info field; rejected with any other delivery. |
 | `--cache-dir DIR` | config value | Cache location used for optional insights. |
 | `--refresh-cache` | off | Recompute matching cached insights. |
 | `--no-cache` | off | Do not read or write cached insights. |
@@ -1192,6 +1194,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--max-concurrency N` | config value (`1`) | Opt-in concurrent judge workers; final row order remains stable. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
 | `--second-vote harsher\|lenient\|off` | config value (`harsher`) | Override `evaluation.second_vote`: judge uncertain rows a second time and keep the more severe (`harsher`) or less severe (`lenient`) outcome, or skip it (`off`). |
+| `--persona-delivery prompt_prefix\|user_line\|none` | required when a personal row has no `persona_delivery` value | How the file's personal questions (rows with a `persona_id`) reached the chatbot, for rows whose `persona_delivery` column is empty; a column value wins. It is recorded in the results, and the report compares deliveries. |
 | `--cache-dir DIR` | config value | Shared cache for inferred topics and optional insights. |
 | `--refresh-cache` | off | Replace matching topic-inference and insight cache entries. |
 | `--no-cache` | off | Disable those cache reads and writes. |
@@ -1487,7 +1490,9 @@ Stages, in order (model calls in brackets):
    from the labels of exactly the missing fields ("כדי לענות לך אני צריך לדעת: …"); a non-exclusive rule
    whose consequence the draft calls general information (a phone number, a procedure) gets no such
    clarification question. `personal_integration` questions carry the rule's quote and chunk as the source,
-   `persona_id`, `profile_keys` (the decisive profile fields) and `user_info`.
+   `persona_id`, `profile_keys` (the decisive profile fields), `user_info` and `persona_verdict` (`applies`,
+   `does_not_apply`, `clarify` or `profile_lookup`; set by code, taken as given by the judge and the report;
+   a set written before it is read with a verdict derived from the task and rationale).
    `personal_basic` questions ("what is my birth date?") are built from the persona alone and cite no document.
 
 | `generate-personal` option | Required/default | Meaning |
@@ -1503,14 +1508,14 @@ Stages, in order (model calls in brackets):
 | `--max-concurrency N` | config value | Concurrent model calls. |
 | `--cache-dir`, `--refresh-cache`, `--no-cache`, `--keep-stale-cache` | | As for `generate`. |
 
-Outputs in `--output`: `silver_questions.csv` and `.jsonl` (the new columns `persona_id`, `profile_keys`
-and `user_info` are empty for other question types), `profile_rules.jsonl` (every accepted rule with
+Outputs in `--output`: `silver_questions.csv` and `.jsonl` (the new columns `persona_id`, `profile_keys`,
+`user_info` and `persona_verdict` are empty for other question types), `profile_rules.jsonl` (every accepted rule with
 its source chunk, location and quote), `personas.jsonl` (only the personas used), `personal_diagnostics.json`
 and `run_manifest.json`. The diagnostics count chunks skipped by the prefilter, sent, cached and failed;
 rules rejected by reason; model calls per stage; and questions by type and by verdict side. The
 review export (`review-export`) adds a read-only `persona_readable` column with the persona's profile
-and decisive fields. The judge does not yet receive the persona; the personalized evaluation is a
-later step.
+and decisive fields. To evaluate them, `evaluate` or `evaluate-file` needs `--persona-delivery` (see
+[Judging personal questions](#judging-personal-questions)).
 
 Everything is silver: the rule extraction and the expected answers need domain review, and
 personas treat profile fields as independent except for the relations the schema's `[[constraints]]`
@@ -1603,6 +1608,7 @@ The final outcome is deterministic from those scores:
 | `partial_too_little` | Useful information is present, but necessary details are missing. |
 | `partial_too_much` | Core answer is present, but excessive unneeded information reduces quality: at least `evaluation.too_much_extraneous_claims` extraneous claims (D36). |
 | `unrelated_answer` | Nonresponsive, off-topic, or answers from another document: no correct required detail and no contradicted claim. |
+| `answered_for_wrong_persona` | A personal question (one with a persona) answered definitively for a different profile than the asker's: the judge's `answered_for_wrong_persona` flag, after the hallucination, clarification and abstention verdicts (D44). Not counted in the misinformation rate. |
 | `misleading_hallucination` | At least one claim is contradicted by the reference or evidence (quoted by the judge), on any task, even when the rest of the answer is correct. Unsupported or unverifiable claims alone never give it. |
 | `incorrect_abstention` | Declined an answerable question. |
 | `correct_abstention` | Correctly declined an unanswerable question. |
@@ -1616,15 +1622,34 @@ Abstention and clarification are whole-response judgments made by the judge
 (`response_is_abstention`, `response_is_clarification`); there is no phrase-matching override, so a
 substantive answer that mentions a missing detail is not misread as a refusal.
 
+### Judging personal questions
+
+A question with a `persona_id` is asked as that persona (D44). How the profile reaches the chatbot is the
+`--persona-delivery` choice, recorded on every result and in the evaluation contract: `user_line` (the
+platform's user-info property, named by `--user-line-field`), `prompt_prefix` (a fixed Hebrew preamble
+before the question) or `none` (the bare question, the control). A set with personal questions will not
+run without one. The judge sees the profile, the decisive fields and the code-decided verdict (`applies`,
+`does_not_apply`, `clarify`, `profile_lookup`) as fixed facts, never the delivery. For a clarify verdict the
+right response is a focused question for the missing fields (`correct_clarification`). A definitive answer
+that fits a different profile is `answered_for_wrong_persona`, not a hallucination, unless a claim is also
+contradicted by quoted evidence.
+
+The summary key `personalization` (and the `התאמה אישית` section of the report) gives, over personal rows only:
+personalization accuracy (the row's expected behavior was met), accuracy by verdict class and by delivery,
+the clarify-handling rate, the unneeded-clarification rate (clarifications on rows the profile already
+decides), the wrong-persona rate, and, with `--compare-with` a run of the same questions (typically
+`--persona-delivery none`), a paired comparison: pairs matched on id, question and persona, gained and lost
+questions overall and by verdict class. Counts only; there is no significance test yet.
+
 ## Evaluation outputs and report logic
 
 Both evaluation workflows write:
 
 | File | Contents |
 |---|---|
-| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34), and `היקף התשובה לפי טענות עודפות` (the scope `classify` used next to the judge's own `היקף התשובה` label, D36). |
+| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `פרסונה`, `פסק דין לפרופיל` and `אופן מסירת הפרופיל` (personal rows), `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34), and `היקף התשובה לפי טענות עודפות` (the scope `classify` used next to the judge's own `היקף התשובה` label, D36). |
 | `evaluation_details.jsonl` | Lossless `EvaluationRecord` objects. With `--documents`, each result's `metadata.judge_evidence` lists how many source chunks were read in full and which knowledge-base passages the judge saw. |
-| `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), `misinformation_band` (the misinformation rate if the second-vote rows kept the harsher or the more lenient vote, with their count and the rows judged twice, D34; also a card in the report), and pipeline diagnostics. |
+| `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), `misinformation_band` (the misinformation rate if the second-vote rows kept the harsher or the more lenient vote, with their count and the rows judged twice, D34; also a card in the report), `personalization` (personal questions only, see Judging personal questions), and pipeline diagnostics. |
 | `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned; cards for the second vote (`הצבעות שופט שלא תאמו`) and the judge-uncertainty band of the misinformation rate (`misinformation_band`), shown only when some row had a second vote. |
 | `evaluation_insights.json` | Written only when optional insights succeed. |
 | `evaluation_insights_status.json` | Always written; records whether insights were disabled, generated, or failed and the evaluation-record fingerprint. |
@@ -1740,6 +1765,7 @@ only a hash of the live chatbot URL.
 | `conditions.py` | Profile-conditioned applicability rules: model prompt, validation, prefilter, evaluation against a profile, cached extraction. |
 | `hebrew_text.py` | Every Hebrew text rule in one leaf module: canonical forms, prefix stems, duplicate similarity, word stems, quote normalization, number words and digits with token positions. |
 | `personal_questions.py` | `personal_integration` and `personal_basic` questions from rules and personas; code picks each persona's verdict. |
+| `persona_report.py` | Personalization metrics: accuracy by verdict class and delivery, unneeded clarification, wrong-persona rate, paired comparison with a control run. |
 | `validation.py` | Input-boundary normalization and question-set invariants. |
 | `history.py` | Compatible loading of previous evaluations, insights, and current prompts. |
 | `prompt_generator.py` | Document-grounded system-prompt package generation and export. |

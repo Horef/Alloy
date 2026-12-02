@@ -170,6 +170,35 @@ def test_evaluate_commands_accept_second_vote_override():
         parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--second-vote", "majority"])
 
 
+def test_persona_delivery_options_have_no_default_and_a_personal_set_needs_one():
+    from chatbot_eval.models import SilverQuestion
+
+    parser = cli.build_parser()
+    live = parser.parse_args(["evaluate", "--questions", "q.jsonl", "--chatbot-url", "http://x"])
+    assert live.persona_delivery is None and live.user_line_field is None
+    live = parser.parse_args([
+        "evaluate", "--questions", "q.jsonl", "--chatbot-url", "http://x",
+        "--persona-delivery", "user_line", "--user-line-field", "userInfo",
+    ])
+    assert (live.persona_delivery, live.user_line_field) == ("user_line", "userInfo")
+    saved = parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--persona-delivery", "none"])
+    assert saved.persona_delivery == "none"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--persona-delivery", "telepathy"])
+
+    plain = SilverQuestion(id="Q1", topic="t", question="ש", expected_answer="א")
+    personal = plain.model_copy(update={"id": "Q2", "persona_id": "P1"})
+    evaluate_cmd.check_persona_delivery([plain], None, None)
+    evaluate_cmd.check_persona_delivery([plain, personal], "none", None)
+    evaluate_cmd.check_persona_delivery([plain, personal], "user_line", "userInfo")
+    with pytest.raises(ValueError, match="--persona-delivery"):
+        evaluate_cmd.check_persona_delivery([plain, personal], None, None)
+    with pytest.raises(ValueError, match="--user-line-field"):
+        evaluate_cmd.check_persona_delivery([plain, personal], "user_line", None)
+    with pytest.raises(ValueError, match="--user-line-field"):
+        evaluate_cmd.check_persona_delivery([plain], "prompt_prefix", "userInfo")
+
+
 def test_report_passes_evaluation_contracts_to_comparison(tmp_path, monkeypatch):
     settings_path = tmp_path / "config.toml"
     settings_path.write_text("", encoding="utf-8")

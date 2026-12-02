@@ -21,9 +21,11 @@ from typing import Iterable, Iterator, TextIO
 from .labels import (
     ANSWER_SCOPE_DERIVED_HEBREW, ANSWER_SCOPE_HEBREW, EXPECTED_BEHAVIOR_HEBREW, FALSE_CLAIM_DETAILS_HEBREW, FALSE_CLAIM_VERIFICATION_HEBREW,
     INCORRECT_TYPE_HEBREW, OUTCOME_HEBREW, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, REQUIRES_VERIFICATION_VALUES_HEBREW,
-    VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
+    VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW, PERSONA_DELIVERY_HEBREW, PERSONA_ID_HEBREW,
+    PERSONA_VERDICT_HEBREW,
 )
 from .models import EvaluationRecord, EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
+from .persona_report import persona_verdict
 from .validation import normalize_question_payload, validate_question_set
 
 
@@ -33,7 +35,7 @@ QUESTION_COLUMNS = [
     "rationale", "reference_claims", "source_ids", "source_files", "source_locations", "source_excerpts", "supporting_quotes",
     "review_status", "reviewer_notes", "sources_json", "csv_escape_version",
     "clarification_acceptable", "acceptable_clarification", "boundary_kind", "closed_book_answerable",
-    "anchor", "min_key_points", "broad_level", "source_hint", "persona_id", "profile_keys", "user_info",
+    "anchor", "min_key_points", "broad_level", "source_hint", "persona_id", "profile_keys", "user_info", "persona_verdict",
 ]
 
 
@@ -123,6 +125,7 @@ def write_questions(questions: Iterable[SilverQuestion], output_dir: Path) -> tu
                 "persona_id": q.persona_id,
                 "profile_keys": json.dumps(q.profile_keys, ensure_ascii=False),
                 "user_info": q.user_info,
+                "persona_verdict": q.persona_verdict,
             }))
         for q in items:
             jsonl_handle.write(q.model_dump_json() + "\n")
@@ -211,7 +214,7 @@ def write_evaluations(records: list[EvaluationRecord], output_dir: Path) -> tupl
         "הסבר האחזור", "זמן תגובה במילישניות", "שגיאת מערכת", "פירוט טענות הייחוס",
         REQUIRES_VERIFICATION_HEBREW, REQUIRES_VERIFICATION_VALUES_HEBREW, FALSE_CLAIM_DETAILS_HEBREW,
         FALSE_CLAIM_VERIFICATION_HEBREW, VOTES_DISAGREE_HEBREW, VOTE_OUTCOMES_HEBREW, VOTE_DETAILS_HEBREW,
-        ANSWER_SCOPE_DERIVED_HEBREW,
+        ANSWER_SCOPE_DERIVED_HEBREW, PERSONA_ID_HEBREW, PERSONA_VERDICT_HEBREW, PERSONA_DELIVERY_HEBREW,
     ]
     with (
         staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
@@ -264,6 +267,9 @@ def write_evaluations(records: list[EvaluationRecord], output_dir: Path) -> tupl
                 VOTE_OUTCOMES_HEBREW: " / ".join(scores.vote_outcomes) if scores else "",
                 ANSWER_SCOPE_DERIVED_HEBREW: ANSWER_SCOPE_HEBREW[scores.answer_scope_derived] if scores and scores.answer_scope_derived else "",
                 VOTE_DETAILS_HEBREW: json.dumps([vote.model_dump() for vote in scores.votes], ensure_ascii=False) if scores and scores.votes else "",
+                PERSONA_ID_HEBREW: record.question.persona_id,
+                PERSONA_VERDICT_HEBREW: persona_verdict(record.question),
+                PERSONA_DELIVERY_HEBREW: record.result.persona_delivery,
             }))
         for record in records:
             jsonl_handle.write(record.model_dump_json() + "\n")

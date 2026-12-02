@@ -2,6 +2,8 @@
 
 HTTP calls are replaced by monkeypatched `urlopen` fakes; no network.
 """
+import json
+import pytest
 import urllib.error
 from email.message import Message
 
@@ -161,3 +163,63 @@ def test_http_adapter_retry_deadline_stops_late_retries(monkeypatch):
     adapter = HttpChatbotAdapter("https://example.invalid", max_retries=3, retry_deadline_seconds=10)
     result = adapter.ask(SilverQuestion(id="Q1", topic="Topic", question="Question", expected_answer="Answer"))
     assert result.error.startswith("server_error") and len(attempts) == 1
+
+
+def _delivery_request(monkeypatch, question, **kwargs):
+    sent = []
+
+    def urlopen(request, timeout):
+        sent.append(json.loads(request.data.decode("utf-8")))
+        return _Response(b'{"answer":"ok"}')
+
+    monkeypatch.setattr("chatbot_eval.adapters.urllib.request.urlopen", urlopen)
+    result = HttpChatbotAdapter("https://example.invalid", **kwargs).ask(question)
+    return sent[0], result
+
+
+PERSONAL = SilverQuestion(
+    id="Q1", topic="T", question="האם מגיע לי מענק?", expected_answer="A", persona_id="P1", user_info="שם: דנה, גיל: 30",
+)
+
+
+def test_user_line_delivery_adds_the_platform_line_as_its_own_request_field(monkeypatch):
+    body, result = _delivery_request(monkeypatch, PERSONAL, persona_delivery="user_line", user_line_field="userInfo")
+    assert body == {"question": PERSONAL.question, "userInfo": PERSONAL.user_info}
+    assert result.persona_delivery == "user_line"
+
+
+def test_prompt_prefix_delivery_puts_the_profile_in_front_of_the_question(monkeypatch):
+    body, result = _delivery_request(monkeypatch, PERSONAL, persona_delivery="prompt_prefix")
+    assert list(body) == ["question"]
+    assert body["question"].endswith(PERSONAL.question) and PERSONAL.user_info in body["question"]
+    assert body["question"].index(PERSONAL.user_info) < body["question"].index(PERSONAL.question)
+    assert result.persona_delivery == "prompt_prefix"
+
+
+def test_none_delivery_sends_the_bare_question_and_still_records_the_strategy(monkeypatch):
+    body, result = _delivery_request(monkeypatch, PERSONAL, persona_delivery="none")
+    assert body == {"question": PERSONAL.question} and result.persona_delivery == "none"
+
+
+def test_a_question_without_a_persona_is_sent_unchanged_whatever_the_strategy(monkeypatch):
+    plain = SilverQuestion(id="Q2", topic="T", question="מה הנוהל?", expected_answer="A")
+    body, result = _delivery_request(monkeypatch, plain, persona_delivery="prompt_prefix")
+    assert body == {"question": plain.question} and result.persona_delivery == ""
+
+
+def test_a_personal_question_needs_a_strategy_and_user_line_needs_its_field(monkeypatch):
+    with pytest.raises(ValueError, match="persona_delivery"):
+        HttpChatbotAdapter("https://example.invalid", persona_delivery="telepathy")
+    with pytest.raises(ValueError, match="user_line_field"):
+        HttpChatbotAdapter("https://example.invalid", persona_delivery="user_line")
+    with pytest.raises(RuntimeError, match="persona_delivery"):
+        _delivery_request(monkeypatch, PERSONAL)
+
+
+def test_delivery_is_recorded_on_error_results_too(monkeypatch):
+    def urlopen(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 401, "unauthorized", Message(), None)
+
+    monkeypatch.setattr("chatbot_eval.adapters.urllib.request.urlopen", urlopen)
+    result = HttpChatbotAdapter("https://example.invalid", persona_delivery="none").ask(PERSONAL)
+    assert result.error and result.persona_delivery == "none"

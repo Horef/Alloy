@@ -301,6 +301,7 @@ def read_premade_results(
                       "id_source": "input_id" if usable_id else "question_text",
                       "reference_evidence_origin": "explicit_reference" if question.sources else "none"},
             error=_looks_like_error(answer, explicit_error),
+            persona_delivery=str(row.get("persona_delivery") or "").strip() if question.persona_id else "",
         )
         results.append((question, result))
     diagnostics.accepted = len(results)

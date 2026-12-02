@@ -249,15 +249,13 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   masculine/feminine stem currently defeats aliases for gender quotes.
 - **P3 (P2, S). Personal modules import generator privates** (`_quote_normalized`,
   `_assign_stable_ids`): resolved by S1's public names *(done e0013ea)*.
-- **P-design (P1 when unblocked, M). Plan steps 5-6.** Design sketch for the next session:
-  - Persona delivery as an adapter strategy chosen per row: `user_line` (the D17 platform column, when
-    the platform accepts it), `prompt_prefix` (persona rendered as a first-turn preamble, usable now on
-    any endpoint but changes the question), `none` (control). Record the strategy on each result.
-  - Judge input: the persona and the code-decided verdict (applies / does not apply / clarify) go in as
-    fixed facts; a new outcome check "answered for the wrong persona" alongside the existing taxonomy.
-  - Metrics: personalization accuracy by verdict class, clarify-handling rate, and the paired
-    difference against the `none` control on the same questions (uses E8's statistics).
-  - Until D17 is resolved, `prompt_prefix` lets steps 5-6 be built and tested end to end.
+- **P-design (done, D44). Plan steps 5-6.** Built offline with fake LLMs, not run live: the adapter
+  strategies `user_line`, `prompt_prefix` and `none` (the strategy is required for a set with personal
+  questions and recorded on each result), the judge's persona note with the code-decided verdict, the
+  outcome `answered_for_wrong_persona`, and `persona_report.py` (accuracy by verdict class and delivery,
+  clarify handling, unneeded clarification, a paired comparison with the `none` run, counts only).
+  Still open: E8's significance test on the paired difference, and a live pilot (design item 5, metamorphic
+  pairs, is not built).
 
 ---
 

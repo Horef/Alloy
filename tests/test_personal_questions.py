@@ -219,3 +219,21 @@ def test_generate_personal_command_writes_rules_personas_questions_and_manifest(
     calls.clear()  # a second run is served from the rule and call caches
     assert cli.main(["--config", str(config), "generate-personal", "--documents", str(documents), "--output", str(output)]) == 0
     assert calls == []
+
+
+def test_every_personal_question_records_the_verdict_its_profile_decided(tmp_path):
+    result = _build(FakeLLM(), personas_per_rule=8, personal_basic=2)
+    personas = {persona.id: persona for persona in result.personas}
+    seen = set()
+    for question in result.questions:
+        if question.question_type == QuestionType.PERSONAL_BASIC:
+            assert question.persona_verdict == "profile_lookup"
+        else:
+            verdict = evaluate_rule(SCHEMA, RULE, personas[question.persona_id].profile, AS_OF)
+            assert question.persona_verdict == {True: "applies", False: "does_not_apply", None: "clarify"}[verdict]
+        seen.add(question.persona_verdict)
+    assert {"applies", "does_not_apply", "clarify", "profile_lookup"} <= seen
+    _, jsonl_path = write_questions(result.questions, tmp_path)
+    csv_path = tmp_path / "silver_questions.csv"
+    for path in (csv_path, jsonl_path):
+        assert {q.id: q.persona_verdict for q in read_questions(path)} == {q.id: q.persona_verdict for q in result.questions}

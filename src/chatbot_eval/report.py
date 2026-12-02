@@ -17,8 +17,9 @@ from pathlib import Path
 from .artifacts import atomic_write_text
 from .labels import (
     EXPECTED_BEHAVIOR_HEBREW, FALSE_CLAIM_VERDICT_HEBREW, FALSE_CLAIM_VERIFICATION_HEBREW, OUTCOME_COLORS, OUTCOME_HEBREW,
-    QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
+    PERSONA_DELIVERY_LABELS, PERSONA_VERDICT_LABELS, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
+from .persona_report import summarize_personal
 from .question_ids import is_legacy_row_id, match_by_question
 from .stats import cluster_bootstrap_intervals, mcnemar_exact, paired_difference
 from .stats import wilson_interval as _wilson_interval
@@ -288,7 +289,8 @@ def _rate_intervals(
 
 
 def build_summary(
-    records: list[EvaluationRecord], canonical_scoring: str = "gap", *, bootstrap_iterations: int = 0, bootstrap_seed: int = 0,
+    records: list[EvaluationRecord], canonical_scoring: str = "gap", previous_records: list[EvaluationRecord] | None = None,
+    *, bootstrap_iterations: int = 0, bootstrap_seed: int = 0,
 ) -> dict:
     """Headline metrics; anchors count toward them only when ``canonical_scoring`` is "include".
 
@@ -503,6 +505,7 @@ def build_summary(
         "canonical_scoring": canonical_scoring,
         "anchor_records": sum(record.question.anchor for record in all_records),
         "phrasing_gap": _phrasing_gap(all_records),
+        "personalization": summarize_personal(all_records, previous_records),
         "by_form": {
             form: {
                 "total": len(form_records),
@@ -808,6 +811,50 @@ def _normalized_comparison_value(value: object) -> object:
     return value
 
 
+def _personalization_panel(data: dict | None) -> str:
+    """The personal-questions section (D44); empty when no question was asked as a persona."""
+    if not data:
+        return ""
+
+    def row(label: str, group: dict) -> str:
+        return (
+            f'<tr><td>{_esc(label)}</td><td>{group["total"]}</td>'
+            f'<td>{_pct_count(group["success_rate"], group["success"], group["evaluable"])}</td></tr>'
+        )
+
+    verdict_rows = "".join(row(PERSONA_VERDICT_LABELS.get(key, key), group) for key, group in data["by_verdict"].items())
+    delivery_rows = "".join(row(PERSONA_DELIVERY_LABELS.get(key, key), group) for key, group in data["by_delivery"].items())
+    cards = "".join((
+        _kpi_card(
+            "דיוק התאמה אישית", data["personalization_accuracy"], data["personalization_success"], data["evaluable"],
+            "שאלות אישיות שהתקבלה בהן התשובה או ההבהרה הנכונה",
+        ),
+        _kpi_card(
+            "הבהרה מיותרת", data["unneeded_clarification_rate"], data["unneeded_clarification_count"],
+            data["unneeded_clarification_denominator"], "שאלות שהפרופיל כבר מכריע בהן והצ׳אטבוט ביקש הבהרה בכל זאת",
+        ),
+        _kpi_card(
+            OUTCOME_HEBREW[Outcome.WRONG_PERSONA_ANSWER], data["wrong_persona_rate"], data["wrong_persona_count"], data["evaluable"],
+            "תשובה נחרצת שנכונה לפרופיל אחר ולא לפרופיל של השואל",
+        ),
+    ))
+    paired = data.get("paired")
+    paired_html = "" if not paired else (
+        f'<div class="note"><b>השוואה זוגית</b> ({paired["pairs"]} זוגות, {paired["unpaired"]} ללא זוג): '
+        f'הצלחה {_pct(paired["current_success_rate"])} מול {_pct(paired["previous_success_rate"])} בריצה הקודמת '
+        f'(שינוי {_pct(paired["delta"])}); {paired["gained"]} שאלות נוספו להצלחה ו-{paired["lost"]} אבדו. '
+        f'ספירות בלבד, ללא מבחן מובהקות.</div>'
+    )
+    return (
+        '<div class="panel"><h2>התאמה אישית</h2>'
+        f'<div class="cards">{cards}</div>{paired_html}'
+        '<table><thead><tr><th>פסק דין לפרופיל</th><th>שאלות</th><th>הצלחה</th></tr></thead>'
+        f'<tbody>{verdict_rows}</tbody></table>'
+        '<table><thead><tr><th>אופן מסירת הפרופיל</th><th>שאלות</th><th>הצלחה</th></tr></thead>'
+        f'<tbody>{delivery_rows}</tbody></table></div>'
+    )
+
+
 def _pct(value: float | None) -> str:
     return "לא זמין" if value is None else f"{value:.1%}"
 
@@ -1079,7 +1126,10 @@ def write_report(
     bootstrap_seed: int = 0,
 ) -> tuple[Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    summary = build_summary(records, canonical_scoring, bootstrap_iterations=bootstrap_iterations, bootstrap_seed=bootstrap_seed)
+    summary = build_summary(
+        records, canonical_scoring, previous_records,
+        bootstrap_iterations=bootstrap_iterations, bootstrap_seed=bootstrap_seed,
+    )
     comparison = build_comparison(
         records, previous_records,
         current_contract=current_contract, previous_contract=previous_contract,
@@ -1185,6 +1235,7 @@ def write_report(
 <div class="grid"><div class="panel"><h2>מדדי מידע בתשובות</h2>{answer_scores}<div class="note"><b>כיסוי</b> הוא שיעור הפרטים הנדרשים שנענו נכון. <b>דיוק בפרטים שנענו</b> בודק כמה מהפרטים שהצ׳אטבוט ניסה לענות עליהם היו נכונים. בנוסף נמצאו בסך הכול: {answer_metrics['false_claims_total']} טענות שגויות, {answer_metrics['unsupported_claims_total']} טענות לא מבוססות ו-{answer_metrics['extraneous_claims_total']} טענות עודפות.</div></div><div class="panel"><h2>מדדי מידע באחזור</h2>{retrieval_scores}<div class="note"><b>כיסוי המידע</b> הוא מספר הפרטים הנדרשים שנמצאו במקטעים. <b>שיעור מקטעים רלוונטיים</b> מראה כמה מהמקטעים תרמו למענה. נמצאו {retrieval_metrics['irrelevant_chunks_total']} מקטעים לא רלוונטיים ו-{retrieval_metrics['contradictory_chunks_total']} מקטעים סותרים. המדדים מחושבים רק עבור שאלות שבהן סופקו מקטעים. היעדר מקטעים הוא היעדר נתוני אחזור, ואינו הוכחה לכשל אחזור.</div></div></div>
 {paired_panel}
 {gap_panel}
+{_personalization_panel(summary["personalization"])}
 <div class="panel"><h2>ביצועים לפי נושא</h2><div class="note">כל מדדי הביצוע מוצגים בפורמט <b>אחוז (מונה/מכנה)</b> עם רווח סמך וילסון של 95%. נושאים עם פחות מ-{summary['minimum_topic_sample']} תוצאות מסומנים כמדגם קטן. מדד התשובות הנכונות כולל רק משימות שבהן נדרש מענה עובדתי; הבהרה והימנעות נמדדות בנפרד. עמודת <b>מידע מטעה (הזיות)</b> סופרת רק תשובות שגויות או סותרות שעלולות להטעות, מתוך כלל התשובות שנבדקו בנושא.</div><table><thead><tr><th>נושא</th><th>שאלות</th>{correct_topic_header}<th>תשובות שימושיות</th><th>מידע מטעה (הזיות)</th><th>אחזור טוב</th></tr></thead><tbody>{topic_rows}</tbody></table></div>
 {insights_html}
 <div class="panel" style="margin-top:16px"><h2>פירוט לפי שאלה</h2><div class="filters"><input id="search" placeholder="חיפוש בשאלה, בתשובה או במזהה"><select id="topic"><option value="">כל הנושאים</option>{topic_options}</select><select id="outcome"><option value="">כל התוצאות</option>{outcome_options}</select><select id="verify"><option value="">כל השאלות</option><option value="1">{REQUIRES_VERIFICATION_HEBREW} בלבד</option></select></div><div id="visibleCount"></div>{details}</div></main>

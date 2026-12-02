@@ -21,7 +21,7 @@ symbols of the repo).
     - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 10
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 15
     - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 27
-    - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 3
+    - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 4
     - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
     - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 5
@@ -32,13 +32,14 @@ symbols of the repo).
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 4
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
-    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 12
+    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 13
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 4
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
-    - `models.py` — Pydantic data contracts shared by every component. · imported by 55
+    - `models.py` — Pydantic data contracts shared by every component. · imported by 58
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
+    - `persona_report.py` — Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
     - `planning.py` — Heuristic sizing of a question set from what a knowledge base actually contains. · imported by 5
@@ -50,7 +51,7 @@ symbols of the repo).
     - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 6
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
     - `reground.py` — Repair of reviewed questions: completeness verification and fresh grounding. · imported by 1
-    - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 7
+    - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 8
     - `response_errors.py` — Shared helpers for answer errors: the known placeholder answer and bounded retry delays. · imported by 7
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 2
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
@@ -93,6 +94,8 @@ symbols of the repo).
   - `test_llm.py` — Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media.
   - `test_llm_providers.py` — Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory.
   - `test_pdf_markdown.py` — Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification.
+  - `test_persona_judging.py` — Tests for judging personal questions: the persona facts in the judge prompt and the wrong-persona outcome.
+  - `test_persona_report.py` — Tests for persona_report: personalization metrics by verdict class, delivery counts and the paired comparison.
   - `test_personal_questions.py` — Tests of personal question building: verdict sides decided in code, clarify, rejections, round trips.
   - `test_personas.py` — Tests of synthetic personas: pairwise coverage, determinism, derived targets, fake identifiers.
   - `test_planning.py` — Tests for planning: information units, plan quotas and their binding to the graph, `plan` command.
@@ -124,15 +127,15 @@ symbols of the repo).
 
 ## Most imported modules (change with care)
 
-- `chatbot_eval.models` — imported by 55
+- `chatbot_eval.models` — imported by 58
 - `chatbot_eval.documents` — imported by 27
 - `chatbot_eval.llm` — imported by 19
 - `chatbot_eval.artifacts` — imported by 18
 - `chatbot_eval.hebrew_text` — imported by 17
 - `chatbot_eval.graph` — imported by 15
 - `chatbot_eval.contracts` — imported by 15
+- `chatbot_eval.io` — imported by 13
 - `docmap.ctx` — imported by 12
-- `chatbot_eval.io` — imported by 12
 - `chatbot_eval.commands.common` — imported by 11
 
 ## Enforced import boundaries

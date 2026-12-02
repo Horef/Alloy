@@ -1,4 +1,4 @@
-Status: in progress (2026-11-09) - approved by the owner (D16); steps 1-4 done (schema, personas, rules, generate-personal); platform facts in D17
+Status: in progress (2026-12-02) - approved by the owner (D16); steps 1-6 done (schema, personas, rules, generate-personal, delivery and judging, D44); metamorphic pairs and a live pilot open; platform facts in D17
 
 # Personalized questions: profile-aware generation and evaluation
 
@@ -130,8 +130,11 @@ logic stays out of `cli.py` wiring except for options.
    `rule_personas` with boundary values; schema fingerprint is in the cache key. Fake-LLM tests.
 4. Done 2026-11-09: `personal_questions.py`, `generate-personal`, `SilverQuestion` fields,
    `persona_readable` review column, `[personalization]` settings, README.
-5. Adapter strategies and judge input; `evaluate` options; README tables (guarded).
-6. Report metrics and `docs/design/evaluation.md`, `reporting.md`.
+5. Done (D44): adapter strategies (`user_line`, `prompt_prefix`, `none`), the judge's persona note and
+   the `answered_for_wrong_persona` outcome, `evaluate` / `evaluate-file` options, README tables (guarded).
+6. Done (D44): `persona_report.py` metrics, the report section and the paired comparison with a `none`
+   run; `docs/design/evaluation.md`, `personalization.md`. Not done: the metamorphic pairs (design item 5),
+   a significance test (E8) and a live pilot.
 
 ## Verification
 
