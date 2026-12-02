@@ -25,7 +25,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from .llm import GeminiStructuredLLM, EmbeddingCountMismatch, Media, _augment_required
+from .llm import GeminiStructuredLLM, EmbeddingCountMismatch, Media, augment_required
 from .models import split_thinking
 from .response_errors import bounded_retry_delay
 
@@ -169,7 +169,7 @@ class OpenAICompatibleLLM(_RetryingLLM):
                 "The openai transport does not support file attachments (conversion.backend = gemini); "
                 "use conversion.backend = local"
             )
-        json_schema = _augment_required(schema.model_json_schema(), required_fields)
+        json_schema = augment_required(schema.model_json_schema(), required_fields)
         model, thinking_level = split_thinking(model)
         content = prompt
         if self._structured_output == "json_schema":
@@ -302,7 +302,7 @@ class BedrockStructuredLLM(_RetryingLLM):
         self, prompt: str, schema: type[T], model: str,
         *, required_fields: dict[str, int] | None = None, media: Media | None = None,
     ) -> T:
-        json_schema = _augment_required(schema.model_json_schema(), required_fields)
+        json_schema = augment_required(schema.model_json_schema(), required_fields)
         model, thinking_level = split_thinking(model)
         if thinking_level and not self._thinking_logged:
             self._thinking_logged = True

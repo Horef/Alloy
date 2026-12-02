@@ -38,7 +38,7 @@ QUESTION_COLUMNS = [
 
 
 @contextmanager
-def _staged_text_file(
+def staged_text_file(
     path: Path, *, encoding: str, newline: str | None = None,
 ) -> Iterator[tuple[TextIO, Path]]:
     """Write and fsync a same-directory temporary file without publishing it."""
@@ -66,7 +66,7 @@ def _staged_text_file(
             temporary_path.unlink()
 
 
-def _safe_csv_value(value):
+def safe_csv_value(value):
     """Neutralize spreadsheet formulas while leaving numeric values numeric."""
     if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
@@ -75,7 +75,7 @@ def _safe_csv_value(value):
 
 def _safe_csv_row(row: dict) -> dict:
     return {key: ("\'" + value if row.get("csv_escape_version") == "2" and isinstance(value, str) and value.startswith("\'")
-                  else _safe_csv_value(value)) for key, value in row.items()}
+                  else safe_csv_value(value)) for key, value in row.items()}
 
 
 def _restore_csv_value(value: str | None) -> str:
@@ -89,8 +89,8 @@ def write_questions(questions: Iterable[SilverQuestion], output_dir: Path) -> tu
     items = validate_question_set(list(questions))
     csv_path, jsonl_path = output_dir / "silver_questions.csv", output_dir / "silver_questions.jsonl"
     with (
-        _staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
-        _staged_text_file(jsonl_path, encoding="utf-8") as (jsonl_handle, jsonl_temporary),
+        staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
+        staged_text_file(jsonl_path, encoding="utf-8") as (jsonl_handle, jsonl_temporary),
     ):
         writer = csv.DictWriter(csv_handle, fieldnames=QUESTION_COLUMNS)
         writer.writeheader()
@@ -214,8 +214,8 @@ def write_evaluations(records: list[EvaluationRecord], output_dir: Path) -> tupl
         ANSWER_SCOPE_DERIVED_HEBREW,
     ]
     with (
-        _staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
-        _staged_text_file(jsonl_path, encoding="utf-8") as (jsonl_handle, jsonl_temporary),
+        staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
+        staged_text_file(jsonl_path, encoding="utf-8") as (jsonl_handle, jsonl_temporary),
     ):
         writer = csv.DictWriter(csv_handle, fieldnames=fields)
         writer.writeheader()

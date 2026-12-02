@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-from .io import _staged_text_file, _safe_csv_value, csv_question_row
+from .io import staged_text_file, safe_csv_value, csv_question_row
 from .labels import EXPECTED_BEHAVIOR_HEBREW, QUESTION_FORM_HEBREW
 from .models import ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion
 from .validation import parse_bool, validate_question_set
@@ -202,8 +202,8 @@ def write_review_file(
     markdown_path = output_dir / f"{safe_basename}.md"
     fieldnames = [HEBREW_COLUMN_LABELS[key] for key in REVIEW_COLUMNS] if hebrew_columns else list(REVIEW_COLUMNS)
     with (
-        _staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
-        _staged_text_file(markdown_path, encoding="utf-8") as (md_handle, md_temporary),
+        staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
+        staged_text_file(markdown_path, encoding="utf-8") as (md_handle, md_temporary),
     ):
         writer = csv.DictWriter(csv_handle, fieldnames=fieldnames)
         writer.writeheader()
@@ -212,7 +212,7 @@ def write_review_file(
             # csv_escape_version column, so read-back uses the legacy restore path in
             # csv_question_row, which strips a single leading apostrophe before a formula.
             row = {
-                key: _safe_csv_value(value)
+                key: safe_csv_value(value)
                 for key, value in _review_row(question, text_by_id.get(question.parent_question_id, "")).items()
             }
             if hebrew_columns:

@@ -117,7 +117,7 @@ class CachedStructuredLLM:
         return {"hits": self.hits, "misses": self.misses, "stored": len(self._entries)}
 
 
-def _augment_required(json_schema: dict, required_fields: dict[str, int] | None) -> dict:
+def augment_required(json_schema: dict, required_fields: dict[str, int] | None) -> dict:
     """Promote conditionally-required fields to schema-level ``required``.
 
     Pydantic omits fields that have defaults (``default_factory=list``) from ``required``, which
@@ -244,7 +244,7 @@ class GeminiStructuredLLM:
         self, prompt: str, schema: type[T], model: str,
         *, required_fields: dict[str, int] | None = None, media: Media | None = None,
     ) -> T:
-        response_json_schema = _augment_required(schema.model_json_schema(), required_fields)
+        response_json_schema = augment_required(schema.model_json_schema(), required_fields)
         contents = [types.Part.from_bytes(data=data, mime_type=mime) for mime, data in media] + [prompt] if media else prompt
         model, thinking_level = split_thinking(model)
         thinking_config = types.ThinkingConfig(thinking_level=types.ThinkingLevel(thinking_level.upper())) if thinking_level else None
