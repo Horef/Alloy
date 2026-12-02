@@ -268,6 +268,17 @@ def test_second_vote_numbers_trigger_defaults_on_and_can_be_turned_off(tmp_path)
     assert load_settings(path, require_api_key=False).second_vote_numbers is False
 
 
+def test_too_much_threshold_defaults_to_three_and_rejects_negative_values(tmp_path):
+    path = tmp_path / "scope.toml"
+    path.write_text("", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).too_much_extraneous_claims == 3
+    path.write_text("[evaluation]\ntoo_much_extraneous_claims = 0\n", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).too_much_extraneous_claims == 0
+    path.write_text("[evaluation]\ntoo_much_extraneous_claims = -1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="evaluation.too_much_extraneous_claims"):
+        load_settings(path, require_api_key=False)
+
+
 def test_model_defaults_thinking_levels_and_verify_model(tmp_path):
     path = tmp_path / "models.toml"
     path.write_text("", encoding="utf-8")

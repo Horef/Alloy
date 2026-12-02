@@ -154,7 +154,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   misinformation rate, so an invented answer is invisible in the safety headline; the Hebrew label and
   the misinformation card (report.py ~955) promise more than the rule counts. Split off
   `unsupported_answer` with its own KPI; reword the card. Refines D18 (new D entry).
-- **E7 (P2, S). `correct_answer` vs `partial_too_much` rests on one holistic label** (`answer_scope`,
+- **E7 (P2, S) - done on `fix/evaluation-backlog` (D36; threshold 3 unmeasured live). `correct_answer` vs `partial_too_much` rests on one holistic label** (`answer_scope`,
   ~363): the noise study saw unchanged rows swap. Derive `too_much` in code from
   `answer_extraneous_claims`, or make the headline scope-insensitive.
 - **E8 (P1, M). ADD significance to comparisons.** `build_comparison` (report.py ~541) reports raw

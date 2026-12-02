@@ -564,6 +564,7 @@ def _judge_evidence_contract(settings, knowledge_base: PassageLookup | None) -> 
         "claim_passages": settings.judge_claim_passages if knowledge_base else 0,
         "verify_false_claims": settings.judge_verify_false_claims,
         "verify_evidence_chars": settings.judge_verify_evidence_chars,
+        "too_much_extraneous_claims": settings.too_much_extraneous_claims,
         "second_vote": settings.second_vote,
         "second_vote_numbers": settings.second_vote_numbers if settings.second_vote != "off" else False,
         "verify_model": settings.verify_target if settings.judge_verify_false_claims or settings.second_vote != "off" else "",
@@ -1505,6 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
                     verify_evidence_chars=settings.judge_verify_evidence_chars,
                     second_vote=settings.second_vote, verify_model=settings.verify_target,
                 vote_on_unsupported_numbers=settings.second_vote_numbers,
+                too_much_extraneous_claims=settings.too_much_extraneous_claims,
                 ), premade=True, contract=contract,
             )
             insights, insights_path = _optional_insights(
@@ -1609,6 +1611,7 @@ def main(argv: list[str] | None = None) -> int:
                 verify_evidence_chars=settings.judge_verify_evidence_chars,
                 second_vote=settings.second_vote, verify_model=settings.verify_target,
                 vote_on_unsupported_numbers=settings.second_vote_numbers,
+                too_much_extraneous_claims=settings.too_much_extraneous_claims,
             ), premade=False, contract=contract,
         )
         insights, insights_path = _optional_insights(

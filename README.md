@@ -260,6 +260,7 @@ log_level = "INFO"
 | `evaluation.judge_verify_evidence_chars` | `4000` | Maximum characters of the passage around the quote given to that second-pass call. |
 | `evaluation.second_vote` | `"harsher"` | Targeted second judge vote (D20) for uncertain rows only: a contradicted, demoted or overturned false claim, a `requires_verification` value, or a hallucination or unrelated outcome. `harsher` keeps the more severe of the two outcomes, `lenient` the less severe, `off` makes no second call. Rows where the votes differ are flagged `votes_disagree`. One extra judge call (plus its second-pass check) per uncertain row. Override per run with `--second-vote`. |
 | `evaluation.second_vote_numbers` | `true` | Also give a second vote (D20) to rows whose answer has a number that no evidence text (question, reference answer, sources, knowledge-base passages) contains, a trigger from code that does not depend on the judge flagging anything (E4, D35). `false` turns it off. Needs `evaluation.second_vote` other than `off`. Under `harsher`, rows already judged hallucination get no second vote. |
+| `evaluation.too_much_extraneous_claims` | `3` | A fully correct answer becomes `partial_too_much` (excessive unneeded detail) when the judge counts at least this many extraneous claims (true but unneeded); fewer keeps it `correct_answer`, whatever scope label the judge chose. The judge's holistic `answer_scope` label flipped between runs on identical answers; the count is more stable. `0` lets the label decide. Unmeasured on a live run: check the share of `partial_too_much` after changing it (D36). |
 | `evaluation.insights_max_prompt_chars` | `80000` | Approximate total character budget for optional insight evidence. Risky and failed results are prioritized. |
 | `evaluation.gemini_request_timeout_seconds` | `120` | Per-call timeout for model requests on every transport (the name is historical). |
 | `evaluation.retry_deadline_seconds` | `0` | Optional limit on retrying one Gemini or chatbot call: no retry starts later than this many seconds after the first attempt, so a call takes at most this plus one request timeout. `0` disables the limit. Part of the live evaluation contract. |
@@ -1512,9 +1513,9 @@ The final outcome is deterministic from those scores:
 
 | Outcome | Meaning |
 |---|---|
-| `correct_answer` | All required details correct, with no false claims or excessive scope. Unsupported detail alone does not prevent it. |
+| `correct_answer` | All required details correct, with no false claims or excessive scope (fewer than `evaluation.too_much_extraneous_claims` extraneous claims). Unsupported detail alone does not prevent it. |
 | `partial_too_little` | Useful information is present, but necessary details are missing. |
-| `partial_too_much` | Core answer is present, but excessive unrelated information reduces quality. |
+| `partial_too_much` | Core answer is present, but excessive unneeded information reduces quality: at least `evaluation.too_much_extraneous_claims` extraneous claims (D36). |
 | `unrelated_answer` | Nonresponsive, off-topic, or answers from another document: no correct required detail and no contradicted claim. |
 | `misleading_hallucination` | At least one claim is contradicted by the reference or evidence (quoted by the judge), on any task, even when the rest of the answer is correct. Unsupported or unverifiable claims alone never give it. |
 | `incorrect_abstention` | Declined an answerable question. |
@@ -1535,7 +1536,7 @@ Both evaluation workflows write:
 
 | File | Contents |
 |---|---|
-| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34). |
+| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34), and `היקף התשובה לפי טענות עודפות` (the scope `classify` used next to the judge's own `היקף התשובה` label, D36). |
 | `evaluation_details.jsonl` | Lossless `EvaluationRecord` objects. With `--documents`, each result's `metadata.judge_evidence` lists how many source chunks were read in full and which knowledge-base passages the judge saw. |
 | `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), `misinformation_band` (the misinformation rate if the second-vote rows kept the harsher or the more lenient vote, with their count and the rows judged twice, D34; also a card in the report), and pipeline diagnostics. |
 | `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned. |

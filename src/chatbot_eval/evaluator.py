@@ -392,8 +392,8 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
     if scores.incorrect_type == "unrelated" and scores.answer_points_correct == 0:
         return Outcome.UNRELATED_ANSWER
     # A contradicted claim already returned above, so a remaining unsupported claim is unverified
-    # detail. It must not downgrade a fully-correct answer; the answer_scope verdict alone decides
-    # whether the extra detail made it "too_much".
+    # detail. It must not downgrade a fully-correct answer; the scope (`derive_scope`: the extraneous
+    # claim count, else the judge's label) alone decides whether the extra detail made it "too_much".
     # A broad overview only needs min_key_points of its areas, and length is expected there.
     broad = question.question_form == QuestionForm.BROAD
     needed = min(question.min_key_points, scores.required_points_total) if broad and question.min_key_points else scores.required_points_total
@@ -402,10 +402,11 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
         and scores.answer_points_correct >= needed
         and scores.answer_false_claims == 0
     )
-    if fully_correct and (broad or scores.answer_scope != "too_much"):
+    scope = scores.answer_scope_derived or scores.answer_scope
+    if fully_correct and (broad or scope != "too_much"):
         return Outcome.CORRECT_ANSWER
     if scores.answer_points_correct > 0 or fully_correct:
-        if scores.answer_scope == "too_much":
+        if scope == "too_much":
             return Outcome.PARTIAL_TOO_MUCH
         return Outcome.PARTIAL_TOO_LITTLE
     # Nothing correct and nothing contradicted: the answer does not respond to the question
@@ -424,6 +425,17 @@ def _reconcile_false_claims(scores: JudgeScores) -> None:
     # The holistic label must agree with the gate: hallucination needs a contradicted claim.
     if scores.incorrect_type == "hallucination" and not cited:
         scores.incorrect_type = "unrelated" if scores.answer_points_correct == 0 else "not_applicable"
+
+
+def derive_scope(scores: JudgeScores, too_much_extraneous_claims: int) -> str:
+    """E7: the answer's scope for `classify`. With a threshold, `too_much` is a count (extraneous claims
+    reach it) instead of the judge's holistic label, which flipped between runs on identical answers; a
+    label of `too_much` below the threshold reads as `exact`. 0 returns "": the judge's label decides."""
+    if too_much_extraneous_claims <= 0:
+        return ""
+    if scores.answer_extraneous_claims >= too_much_extraneous_claims:
+        return "too_much"
+    return "exact" if scores.answer_scope == "too_much" else scores.answer_scope
 
 
 def apply_fixed_claims(question: SilverQuestion, scores: JudgeScores) -> JudgeScores:
@@ -465,6 +477,7 @@ class Evaluator:
         knowledge_base: PassageLookup | None = None, max_evidence_chars: int = 30_000, kb_passages: int = 6,
         claim_passages: int = 4, verify_false_claims: bool = True, verify_evidence_chars: int = 4000,
         second_vote: str = "off", verify_model: str = "", vote_on_unsupported_numbers: bool = False,
+        too_much_extraneous_claims: int = 0,
     ):
         if (
             min(max_answer_chars, max_context_chars, max_concurrency, max_evidence_chars, verify_evidence_chars) < 1
@@ -473,6 +486,9 @@ class Evaluator:
             raise ValueError("Judge input limits and max_concurrency must be positive")
         if second_vote not in SECOND_VOTE_MODES:
             raise ValueError(f"second_vote must be one of {', '.join(SECOND_VOTE_MODES)}")
+        if too_much_extraneous_claims < 0:
+            raise ValueError("too_much_extraneous_claims must not be negative")
+        self.too_much_extraneous_claims = too_much_extraneous_claims
         self.second_vote, self.vote_on_unsupported_numbers = second_vote, vote_on_unsupported_numbers
         self.knowledge_base, self.max_evidence_chars, self.kb_passages = knowledge_base, max_evidence_chars, kb_passages
         self.claim_passages, self.verify_false_claims = claim_passages, verify_false_claims
@@ -670,6 +686,7 @@ class Evaluator:
         if type(scores) is not JudgeScores:
             scores = JudgeScores.model_validate(scores.model_dump())
         scores = apply_fixed_claims(question, scores)
+        scores.answer_scope_derived = derive_scope(scores, self.too_much_extraneous_claims)
         if self.verify_false_claims:
             scores = self._verify_false_claims(question, scores, blocks)
         return scores, classify(question, scores)

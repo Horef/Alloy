@@ -133,6 +133,7 @@ class Settings:
     judge_claim_passages: int = 4
     second_vote: str = "harsher"
     second_vote_numbers: bool = True
+    too_much_extraneous_claims: int = 3
     generation_thinking_level: str = "low"
     judge_thinking_level: str = "low"
     verify_model: str = "gemini-4-neon"
@@ -324,6 +325,8 @@ class Settings:
             errors.append("evaluation.judge_verify_evidence_chars must be at least 200")
         if self.second_vote not in SECOND_VOTE_MODES:
             errors.append(f"evaluation.second_vote must be one of {', '.join(SECOND_VOTE_MODES)}")
+        if self.too_much_extraneous_claims < 0:
+            errors.append("evaluation.too_much_extraneous_claims must not be negative (0 uses the judge's scope label)")
         if self.insights_max_prompt_chars < 1000:
             errors.append("evaluation.insights_max_prompt_chars must be at least 1000")
         if self.gemini_request_timeout_seconds <= 0:
@@ -521,6 +524,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         second_vote_numbers=_as_bool(
             _get(data, "evaluation", "second_vote_numbers", True), "evaluation.second_vote_numbers",
         ),
+        too_much_extraneous_claims=int(_get(data, "evaluation", "too_much_extraneous_claims", 3)),
     ).validate()
 
 

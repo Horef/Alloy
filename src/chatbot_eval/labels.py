@@ -67,6 +67,7 @@ FALSE_CLAIM_VERIFICATION_HEBREW = "בדיקה שנייה של טענות שגו�
 # The targeted second judge vote on uncertain rows (D20).
 VOTES_DISAGREE_HEBREW = "הצבעות השופט לא תאמו"
 VOTE_OUTCOMES_HEBREW = "סיווגי ההצבעות"
+ANSWER_SCOPE_DERIVED_HEBREW = "היקף התשובה לפי טענות עודפות"
 VOTE_DETAILS_HEBREW = "טענות שגויות לפי הצבעה"
 FALSE_CLAIM_VERDICT_HEBREW = {
     "contradicts": "הסתירה אושרה",

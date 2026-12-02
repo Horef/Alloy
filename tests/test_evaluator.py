@@ -37,6 +37,34 @@ def test_outcome_matrix():
     assert classify(question(True), scores(addressed=1, correct=0, incorrect_type="hallucination", false_claims=1)) == Outcome.MISLEADING_HALLUCINATION
 
 
+def _scope_run(label, extraneous, threshold):
+    """One fully correct answer judged with the scope ``label`` and ``extraneous`` unneeded claims."""
+    item = SilverQuestion(id="Q1", topic="x", question="q", expected_answer="a", reference_claims=["a"])
+    judged = scores(required=1, addressed=1, correct=1, scope=label)
+    judged.claim_assessments = [ClaimAssessment(claim_id="C001", addressed=True, correct=True)]
+    judged.answer_extraneous_claims = extraneous
+
+    class Judge:
+        def generate(self, prompt, schema, model):
+            return judged.model_copy(deep=True)
+
+    return Evaluator(object(), Judge(), "judge", too_much_extraneous_claims=threshold).judge_results(
+        [(item, ChatbotResult(question_id="Q1", answer="תשובה"))],
+    )[0]
+
+
+def test_too_much_is_derived_from_the_extraneous_claim_count_and_the_label_stays():
+    noisy_label = _scope_run("too_much", 1, 3)
+    assert noisy_label.outcome == Outcome.CORRECT_ANSWER
+    assert (noisy_label.scores.answer_scope, noisy_label.scores.answer_scope_derived) == ("too_much", "exact")
+    assert _scope_run("exact", 3, 3).outcome == Outcome.PARTIAL_TOO_MUCH
+    assert _scope_run("exact", 2, 3).outcome == Outcome.CORRECT_ANSWER
+    # A too_little label stays as it was; 0 keeps the judge's label as the rule.
+    assert _scope_run("too_little", 0, 3).scores.answer_scope_derived == "too_little"
+    legacy = _scope_run("too_much", 0, 0)
+    assert legacy.outcome == Outcome.PARTIAL_TOO_MUCH and legacy.scores.answer_scope_derived == ""
+
+
 def test_answer_or_clarify_accepts_either_comprehensive_answer_or_clarification():
     """An 'answer_or_clarify' ambiguous variant is an ANSWER task (its reference is the parent's
     comprehensive answer), but a clarifying question is an equally valid response."""

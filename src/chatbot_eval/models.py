@@ -377,6 +377,10 @@ class JudgeScores(BaseModel):
     retrieved_chunks_relevant: int = Field(ge=0)
     retrieved_chunks_contradictory: int = Field(ge=0)
     answer_scope: Literal["exact", "too_little", "too_much"]
+    # The scope `classify` used (E7): `too_much` when `answer_extraneous_claims` reaches the configured
+    # threshold, else the judge's `answer_scope` label with `too_much` read as `exact`. Empty when the
+    # threshold is 0 (the label decides) and in records written before E7.
+    answer_scope_derived: Literal["", "exact", "too_little", "too_much"] = ""
     incorrect_type: Literal["not_applicable", "unrelated", "hallucination"]
     response_is_abstention: bool
     response_is_clarification: bool = False

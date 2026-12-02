@@ -161,6 +161,10 @@ second_vote = "harsher"
 # Also vote on rows where the answer has a number that no evidence text contains (a trigger from code, not
 # from the judge's output); false turns that trigger off. Needs second_vote other than "off".
 second_vote_numbers = true
+# A fully correct answer is "partial_too_much" (too much unneeded detail) when the judge counts at least this
+# many extraneous claims (true but unneeded); fewer keeps it correct, whatever scope label the judge chose.
+# 0 lets the judge's own scope label decide (it flipped between runs on identical answers).
+too_much_extraneous_claims = 3
 insights_max_prompt_chars = 80000
 gemini_request_timeout_seconds = 120
 # Optional overall limit, in seconds, on retrying one Gemini or chatbot call: no retry starts later
