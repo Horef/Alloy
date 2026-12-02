@@ -111,6 +111,7 @@ class Settings:
     retry_deadline_seconds: float = 0.0
     conversion_backend: str = "local"
     conversion_model: str = "gemini-3.1-flash-lite"
+    conversion_thinking_level: str = "low"
     conversion_pages_per_call: int = 4
     conversion_min_recall: float = 0.9
     conversion_min_precision: float = 0.8
@@ -140,6 +141,11 @@ class Settings:
     judge_thinking_level: str = "low"
     verify_model: str = "gemini-4-neon"
     verify_thinking_level: str = ""
+
+    @property
+    def conversion_target(self) -> str:
+        """`conversion.model` with `conversion.thinking_level` attached (see `models.with_thinking`)."""
+        return with_thinking(self.conversion_model, self.conversion_thinking_level)
 
     @property
     def generation_target(self) -> str:
@@ -243,12 +249,13 @@ class Settings:
         if not self.generation_model.strip() or not self.judge_model.strip():
             errors.append("generation_model and judge_model must not be empty")
         for key, value in (
-            ("generation_thinking_level", self.generation_thinking_level),
-            ("judge_thinking_level", self.judge_thinking_level),
-            ("verify_thinking_level", self.verify_thinking_level),
+            ("gemini.generation_thinking_level", self.generation_thinking_level),
+            ("conversion.thinking_level", self.conversion_thinking_level),
+            ("gemini.judge_thinking_level", self.judge_thinking_level),
+            ("gemini.verify_thinking_level", self.verify_thinking_level),
         ):
             if value and value not in THINKING_LEVELS:
-                errors.append(f"gemini.{key} must be empty or one of {', '.join(THINKING_LEVELS)}")
+                errors.append(f"{key} must be empty or one of {', '.join(THINKING_LEVELS)}")
         if self.verify_thinking_level and not self.verify_model.strip():
             errors.append("gemini.verify_thinking_level needs gemini.verify_model (empty verify_model uses the judge model and its level)")
         if self.max_questions < 1:
@@ -502,6 +509,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         retry_deadline_seconds=float(_get(data, "evaluation", "retry_deadline_seconds", 0.0)),
         conversion_backend=str(_get(data, "conversion", "backend", "local")).strip().lower(),
         conversion_model=str(_get(data, "conversion", "model", "gemini-3.1-flash-lite")).strip(),
+        conversion_thinking_level=str(_get(data, "conversion", "thinking_level", "low")).strip().lower(),
         conversion_pages_per_call=int(_get(data, "conversion", "pages_per_call", 4)),
         conversion_min_recall=float(_get(data, "conversion", "min_text_recall", 0.9)),
         conversion_min_precision=float(_get(data, "conversion", "min_text_precision", 0.8)),

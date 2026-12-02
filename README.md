@@ -270,6 +270,7 @@ log_level = "INFO"
 | `runtime.progress_enabled` | `true` | Enables English terminal progress bars. |
 | `conversion.backend` | `local` | `convert-pdf` backend: `local` (free, offline) or `gemini` (model-assisted, verified against the local text layer). |
 | `conversion.model` | `gemini-3.1-flash-lite` | Model for the `gemini` backend. A Flash-Lite tier is enough for transcription; check that your gateway serves it. |
+| `conversion.thinking_level` | `low` | Thinking level of the `gemini` backend's calls: empty (provider default, medium for Gemini 4 models), `minimal`, `low`, `medium` or `high`. Part of the conversion cache key. |
 | `conversion.pages_per_call` | `4` | Pages sent per Gemini call. Smaller batches omit less; larger ones cost slightly less per page. |
 | `conversion.min_text_recall` | `0.9` | Share of the text layer's words a Gemini page must contain to be accepted. |
 | `conversion.min_text_precision` | `0.8` | Share of a Gemini page's words that must appear in the text layer (guards against invented text). |

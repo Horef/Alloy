@@ -311,6 +311,17 @@ def test_unknown_thinking_level_is_rejected(tmp_path, key):
         load_settings(path, require_api_key=False)
 
 
+def test_conversion_thinking_level_defaults_low_and_rides_in_the_model_string(tmp_path):
+    path = tmp_path / "level.toml"
+    path.write_text('[conversion]\nmodel = "m"\n', encoding="utf-8")
+    assert load_settings(path, require_api_key=False).conversion_target == "m#thinking=low"
+    path.write_text('[conversion]\nmodel = "m"\nthinking_level = ""\n', encoding="utf-8")
+    assert load_settings(path, require_api_key=False).conversion_target == "m"
+    path.write_text('[conversion]\nthinking_level = "extreme"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="conversion.thinking_level"):
+        load_settings(path, require_api_key=False)
+
+
 def test_verify_level_without_a_verify_model_is_rejected(tmp_path):
     path = tmp_path / "level.toml"
     path.write_text('[gemini]\nverify_model = ""\nverify_thinking_level = "high"\n', encoding="utf-8")

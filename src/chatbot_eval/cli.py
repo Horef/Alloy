@@ -821,7 +821,7 @@ def _convert_pdf(args, settings, llm, progress_enabled: bool, call_cache=None) -
         parameters={"backend": backend, "pages_per_call": pages_per_call, "ocr": ocr, "max_concurrency": concurrency},
     ) as manifest:
         reports = convert_path(
-            args.input, args.output, backend=backend, llm=llm, model=settings.conversion_model,
+            args.input, args.output, backend=backend, llm=llm, model=settings.conversion_target,
             pages_per_call=pages_per_call, min_recall=settings.conversion_min_recall,
             min_precision=settings.conversion_min_precision, ocr=ocr,
             ocr_languages=settings.conversion_ocr_languages, max_concurrency=concurrency,

@@ -184,6 +184,7 @@ max_concurrency = 1
 # checks every page against the local text layer (failing pages fall back to the local result).
 backend = "local"
 model = "gemini-3.1-flash-lite"
+thinking_level = "low"              # reasoning effort of conversion calls ("" = provider default; see gemini.generation_thinking_level)
 pages_per_call = 4
 min_text_recall = 0.9
 min_text_precision = 0.8
