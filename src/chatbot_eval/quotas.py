@@ -11,6 +11,7 @@ import math
 from collections import Counter
 from typing import Callable
 
+from .apportion import apportion
 from .documents import Chunk
 from .graph import GraphTopic
 from .models import QuestionType, TopicCandidate
@@ -89,8 +90,4 @@ def allocate_type_targets(
         eligible = {QuestionType.BASIC_KNOWLEDGE.value: 1.0}
     weight_total = sum(eligible.values())
     raw = {name: total * weight / weight_total for name, weight in eligible.items()}
-    counts = Counter({name: math.floor(value) for name, value in raw.items()})
-    remaining = total - sum(counts.values())
-    for name in sorted(raw, key=lambda item: (raw[item] - counts[item], eligible[item]), reverse=True)[:remaining]:
-        counts[name] += 1
-    return counts
+    return Counter(apportion(raw, total, tie_break=lambda name: -eligible[name]))

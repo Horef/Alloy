@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
+from .apportion import apportion
 from .documents import Chunk
 from .graph import (
     GraphBundle,
@@ -200,11 +201,9 @@ def window_goals(windows: list[list[str]], wanted: int, weights: dict[str, float
     total = sum(sizes)
     if total <= 0 or wanted <= 0:
         return [0] * len(windows)
-    raw = [wanted * size / total for size in sizes]
-    goals = [math.floor(value) for value in raw]
-    for index in sorted(range(len(windows)), key=lambda i: (goals[i] - raw[i], i))[: wanted - sum(goals)]:
-        goals[index] += 1
-    return goals
+    raw = {index: wanted * size / total for index, size in enumerate(sizes)}
+    goals = apportion(raw, wanted)
+    return [goals[index] for index in range(len(windows))]
 
 
 def window_evidence(

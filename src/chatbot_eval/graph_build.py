@@ -362,7 +362,7 @@ class GraphBuilder:
 
     def assemble_graph(
         self, chunks: list[Chunk], signals_by_chunk: dict[str, NodeSignals],
-        *, keyphrase_overlap_threshold: float, max_shared_entity_pairs: int | None = None,
+        *, keyphrase_overlap_threshold: float,
     ) -> KnowledgeGraph:
         """Assemble nodes from chunks + their signals and build deterministic edges."""
         nodes = [
@@ -374,10 +374,7 @@ class GraphBuilder:
             for chunk in chunks
             for signal in [signals_by_chunk.get(chunk.id, NodeSignals(chunk_id=chunk.id))]
         ]
-        edges = build_edges(
-            nodes, keyphrase_overlap_threshold=keyphrase_overlap_threshold,
-            max_shared_entity_pairs=max_shared_entity_pairs,
-        )
+        edges = build_edges(nodes, keyphrase_overlap_threshold=keyphrase_overlap_threshold)
         return KnowledgeGraph(nodes=nodes, edges=edges)
 
 

@@ -150,7 +150,7 @@ def test_generate_follows_planned_topic_quotas_exactly():
     ])
     generator = SilverSetGenerator(FakeLLM(), "test")
     questions, _ = generator.generate(chunks, GenerationOptions(
-        max_questions=1000, batch_chunks=1, min_topic_questions=1, max_topic_share=0.35,
+        max_questions=1000, min_topic_questions=1, max_topic_share=0.35,
         unanswerable_ratio=0.5, max_candidate_rounds=1,
         planned_budgets=(5, 0, 0), topic_quotas=(("A", 1), ("B", 4)),
     ), bundle=bundle)

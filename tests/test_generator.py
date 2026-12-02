@@ -100,7 +100,6 @@ def test_generation_diagnostics_expose_capacity_blocked_by_topic_cap():
         chunks,
         GenerationOptions(
             max_questions=10,
-            batch_chunks=2,
             min_topic_questions=6,
             max_topic_share=0.4,
             unanswerable_ratio=0,
@@ -365,7 +364,7 @@ def test_generation_budget_includes_natural_and_ambiguous_variants():
     questions, _ = SilverSetGenerator(FakeLLM(), "test").generate(
         chunks,
         GenerationOptions(
-            max_questions=3, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=3, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, user_variation_ratio=2 / 3, ambiguous_variation_share=0.5,
         ),
         bundle=_bundle(chunks, [("תנאי שירות", 5, ["a#1"])]),
@@ -393,7 +392,7 @@ def test_generation_refills_rejected_candidates_within_bound():
     questions, _ = SilverSetGenerator(fake, "test").generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=2,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -420,7 +419,7 @@ def test_generation_retry_prompt_explains_prior_rejection():
     SilverSetGenerator(FakeLLM(), "test").generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=2,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -452,7 +451,7 @@ def test_requested_topic_also_scopes_boundary_questions():
     questions, _ = SilverSetGenerator(FakeLLM(), "test").generate(
         chunks,
         GenerationOptions(
-            max_questions=2, batch_chunks=2, min_topic_questions=1, max_topic_share=1,
+            max_questions=2, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0.5, requested_topic="נושא א", max_candidate_rounds=1,
         ),
         bundle=bundle,
@@ -480,7 +479,7 @@ def test_audience_restricts_canonical_and_boundary_prompts_only_when_set():
         SilverSetGenerator(FakeLLM(), "test").generate(
             chunks,
             GenerationOptions(
-                max_questions=2, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+                max_questions=2, min_topic_questions=1, max_topic_share=1,
                 unanswerable_ratio=0.5, max_candidate_rounds=1, audience=audience,
             ),
             bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -799,7 +798,7 @@ def test_generate_runs_completeness_pass_and_records_diagnostics():
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, verify_answer_completeness=True,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -824,7 +823,7 @@ def test_generate_completeness_pass_off_by_default_makes_no_review_call():
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -860,7 +859,7 @@ def test_a_window_is_offered_only_the_types_its_chunks_can_support():
         Chunk("b#1", "b.md", "document", "מענק חודשי לעובד בודד בסך 500 שקלים"),
     ]
     options = GenerationOptions(
-        max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        max_questions=1, min_topic_questions=1, max_topic_share=1,
         unanswerable_ratio=0, max_candidate_rounds=1,
     )
     remaining = Counter({"basic_knowledge": 2, "cross_document": 2, "document_wide": 1})
@@ -882,7 +881,7 @@ def test_a_window_is_offered_only_the_types_its_chunks_can_support():
 
 def _tolerant_options():
     return GenerationOptions(
-        max_questions=4, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        max_questions=4, min_topic_questions=1, max_topic_share=1,
         unanswerable_ratio=0, max_candidate_rounds=6, continue_on_call_failure=True,
     )
 
@@ -950,7 +949,7 @@ def test_generation_rejects_answers_that_refer_to_the_document_and_counts_them()
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=2,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -978,7 +977,7 @@ def test_generator_applies_its_configured_quote_minimum_and_counts_the_rejection
 
     chunks = [Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")]
     options = GenerationOptions(
-        max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        max_questions=1, min_topic_questions=1, max_topic_share=1,
         unanswerable_ratio=0, max_candidate_rounds=1,
     )
     strict = SilverSetGenerator(FakeLLM(), "model")
@@ -1019,7 +1018,7 @@ def test_large_topic_evidence_is_spread_over_windows_so_every_node_is_shown():
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=3, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=3, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=1, max_cluster_nodes=2,
         ),
         bundle=_bundle(chunks, [("נושא", 5, [c.id for c in chunks])]),
@@ -1053,7 +1052,7 @@ def test_retry_prompt_lists_already_accepted_questions_and_extra_candidates_are_
     questions, _ = SilverSetGenerator(FakeLLM(), "test").generate(
         chunks,
         GenerationOptions(
-            max_questions=2, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=2, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=2,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -1156,7 +1155,7 @@ def test_boundary_questions_record_kind_and_are_checked_against_the_whole_corpus
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=2, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=2, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0.5, max_candidate_rounds=1, verify_unanswerable=True,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -1194,7 +1193,7 @@ def test_closed_book_check_tags_or_drops_questions_answerable_without_evidence()
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=1, closed_book_check="reject",
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -1205,7 +1204,7 @@ def test_closed_book_check_tags_or_drops_questions_answerable_without_evidence()
     tagged, _ = SilverSetGenerator(FakeLLM(), "test").generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=1, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=1, closed_book_check="tag",
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -1221,7 +1220,7 @@ def test_failed_calls_abort_by_default_and_are_reported_when_tolerated():
             raise RuntimeError("gateway unavailable")
 
     chunks = [Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")]
-    base = dict(max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+    base = dict(max_questions=1, min_topic_questions=1, max_topic_share=1,
                 unanswerable_ratio=0, max_candidate_rounds=2)
     with pytest.raises(RuntimeError):
         SilverSetGenerator(FailingLLM(), "test").generate(
@@ -1246,7 +1245,7 @@ def test_type_targets_relax_on_the_final_refill_round():
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1, unanswerable_ratio=0,
+            max_questions=1, min_topic_questions=1, max_topic_share=1, unanswerable_ratio=0,
             max_candidate_rounds=2, question_type_targets=((QuestionType.TOPIC_INTEGRATION.value, 1.0),),
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -1370,7 +1369,7 @@ def test_semantic_duplicates_are_rejected_when_an_embedder_is_configured():
     questions, _ = generator.generate(
         chunks,
         GenerationOptions(
-            max_questions=2, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+            max_questions=2, min_topic_questions=1, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=1,
         ),
         bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]),
@@ -1402,7 +1401,7 @@ def test_concurrent_generation_matches_sequential_and_deduplicates_across_topics
     def run(concurrency):
         generator = SilverSetGenerator(FakeLLM(), "test")
         questions, _ = generator.generate(chunks, GenerationOptions(
-            max_questions=8, batch_chunks=1, min_topic_questions=2, max_topic_share=1,
+            max_questions=8, min_topic_questions=2, max_topic_share=1,
             unanswerable_ratio=0, max_candidate_rounds=1, concurrency=concurrency,
         ), bundle=bundle)
         return questions
@@ -1446,7 +1445,7 @@ def test_large_quota_on_small_topic_is_split_into_bounded_calls():
 
     chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה ראשונה בדיקה זו {i}") for i in range(3)]
     questions, _ = SilverSetGenerator(FakeLLM(), "test").generate(chunks, GenerationOptions(
-        max_questions=40, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        max_questions=40, min_topic_questions=1, max_topic_share=1,
         unanswerable_ratio=0, max_candidate_rounds=1, questions_per_call=8,
     ), bundle=_bundle(chunks, [("נושא", 3, [c.id for c in chunks])]))
     assert max(counts) <= 8 and sum(counts) == 40
@@ -1765,7 +1764,7 @@ def test_broad_evidence_is_ranked_inside_the_cited_files_not_the_corpus_top_60()
 
 def _topic_options(**overrides):
     return GenerationOptions(
-        max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1, unanswerable_ratio=0,
+        max_questions=1, min_topic_questions=1, max_topic_share=1, unanswerable_ratio=0,
         max_candidate_rounds=1, requested_topic="חופשת מחלה", max_cluster_nodes=2, context_nodes=0, **overrides,
     )
 
@@ -1833,3 +1832,37 @@ def test_embedding_failure_is_retried_and_only_a_persistent_one_disables_dedup_a
     dense = SilverSetGenerator(NoLLM(), "m", embedder=Broken())
     dense._retriever(chunks).rank("מילה", 1)
     assert dense._degraded_summary() == {"dense_retrieval_disabled": "RuntimeError"}
+
+
+def test_generation_options_are_built_from_settings_by_field_name(tmp_path):
+    from dataclasses import fields
+
+    from chatbot_eval.config import load_settings
+
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[generation]\nmax_questions = 7\nquestions_per_call = 3\nmode = "user_facing"\n'
+        "max_concurrency = 5\n[generation.question_type_targets]\nbasic_knowledge = 1.0\n",
+        encoding="utf-8",
+    )
+    settings = load_settings(path, require_api_key=False)
+    options = GenerationOptions.from_settings(settings, requested_topic="נושא", max_questions=9)
+    assert (options.max_questions, options.requested_topic) == (9, "נושא")  # overrides win
+    assert options.questions_per_call == settings.questions_per_call
+    assert options.mode == settings.generation_mode and options.concurrency == settings.max_concurrency
+    assert options.question_type_targets == tuple(settings.question_type_targets.items())
+    # Every option with a setting of the same name takes its value; only per-run fields keep defaults.
+    per_run = {"requested_topic", "requested_topic_count", "excluded_questions", "planned_budgets",
+               "topic_quotas", "boundary_quotas", "max_questions"}
+    for item in fields(GenerationOptions):
+        if item.name not in per_run and item.name not in ("mode", "concurrency", "question_type_targets"):
+            assert getattr(options, item.name) == getattr(settings, item.name), item.name
+
+
+def test_apportion_rounds_down_then_gives_the_rest_to_the_largest_fractions():
+    from chatbot_eval.apportion import apportion
+
+    assert apportion({"a": 1.6, "b": 1.3, "c": 1.1}, 4) == {"a": 2, "b": 1, "c": 1}
+    # Equal fractions: tie_break first (smaller wins), otherwise the order of the shares.
+    assert apportion({"a": 0.5, "b": 0.5}, 1) == {"a": 1, "b": 0}
+    assert apportion({"a": 0.5, "b": 0.5}, 1, tie_break={"a": 2, "b": 1}.get) == {"a": 0, "b": 1}

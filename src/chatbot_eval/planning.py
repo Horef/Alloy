@@ -29,6 +29,8 @@ from dataclasses import asdict, dataclass
 
 from pydantic import BaseModel, Field
 
+from .apportion import apportion
+
 _STATEMENT_SPLIT = re.compile(r"(?<!\d)[.!?;](?!\d)|\n+|\s[-–•▪]\s|\s\d+[.)]\s|\|")
 _WORD = re.compile(r"\w+")
 _MARKUP = re.compile(r"\*\*|__|`|#{1,6}\s")
@@ -153,12 +155,7 @@ def _largest_remainder(weights: dict[str, float], total: int, minimum: int) -> d
         return base
     weight_total = sum(weights.values()) or 1.0
     raw = {name: remaining * weights[name] / weight_total for name in names}
-    for name in names:
-        base[name] += math.floor(raw[name])
-    leftover = total - sum(base.values())
-    for name in sorted(names, key=lambda n: (math.floor(raw[n]) - raw[n], n))[:leftover]:
-        base[name] += 1
-    return base
+    return {name: base[name] + extra for name, extra in apportion(raw, remaining, tie_break=lambda n: n).items()}
 
 
 def build_plan(

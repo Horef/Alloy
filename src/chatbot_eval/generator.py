@@ -23,7 +23,7 @@ import re
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Callable
 from .broad import BroadMixin
 from .contracts import closure_fingerprint
@@ -81,7 +81,6 @@ def generation_fingerprint() -> str:
 @dataclass(frozen=True)
 class GenerationOptions:
     max_questions: int
-    batch_chunks: int
     min_topic_questions: int
     max_topic_share: float
     unanswerable_ratio: float
@@ -132,6 +131,28 @@ class GenerationOptions:
     broad_min_key_points: int = 3
     # Who the chatbot serves (free text); empty means no audience restriction in the prompts.
     audience: str = ""
+
+    @classmethod
+    def from_settings(cls, settings: object, **overrides) -> GenerationOptions:
+        """Options taken from ``settings`` (a `config.Settings`) by field name; ``overrides`` win.
+
+        Not annotated as `Settings`: importing `config` here would put it in the generation fingerprint.
+        A field is read from the setting of the same name, or of the name in ``_SETTING_NAMES``;
+        fields with no setting (the requested topic, exclusions, plan quotas) come from ``overrides``
+        or their default, and a required field with neither raises ``TypeError``.
+        """
+        values = {}
+        for item in fields(cls):
+            setting = _SETTING_NAMES.get(item.name, item.name)
+            if item.name not in overrides and hasattr(settings, setting):
+                values[item.name] = getattr(settings, setting)
+        if isinstance(values.get("question_type_targets"), dict):
+            values["question_type_targets"] = tuple(values["question_type_targets"].items())
+        return cls(**{**values, **overrides})
+
+
+# Option fields whose setting has a different name.
+_SETTING_NAMES = {"mode": "generation_mode", "concurrency": "max_concurrency"}
 
 
 @dataclass

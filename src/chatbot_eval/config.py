@@ -36,7 +36,6 @@ class Settings:
     max_questions: int
     chunk_chars: int
     chunk_overlap_chars: int
-    batch_chunks: int
     unanswerable_ratio: float
     user_variation_ratio: float
     ambiguous_variation_share: float
@@ -264,8 +263,6 @@ class Settings:
             errors.append("generation.chunk_chars must be at least 80")
         if not 0 <= self.chunk_overlap_chars < self.chunk_chars:
             errors.append("generation.chunk_overlap_chars must be in [0, chunk_chars)")
-        if self.batch_chunks < 1:
-            errors.append("generation.batch_chunks must be positive")
         if self.min_topic_questions < 0:
             errors.append("generation.min_topic_questions must be non-negative")
         if not 0 < self.max_topic_share <= 1:
@@ -418,7 +415,6 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         max_questions=int(_get(data, "generation", "max_questions", 30)),
         chunk_chars=int(_get(data, "generation", "chunk_chars", 12000)),
         chunk_overlap_chars=int(_get(data, "generation", "chunk_overlap_chars", 800)),
-        batch_chunks=int(_get(data, "generation", "batch_chunks", 8)),
         unanswerable_ratio=float(_get(data, "generation", "unanswerable_ratio", 0.1)),
         user_variation_ratio=float(_get(data, "generation", "user_variation_ratio", 0.3)),
         ambiguous_variation_share=float(_get(data, "generation", "ambiguous_variation_share", 0.33)),

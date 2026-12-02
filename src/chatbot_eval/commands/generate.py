@@ -172,36 +172,18 @@ def _generate(args, settings) -> int:
             # Avoid regenerating questions already present in the target set.
             excluded_questions = excluded_questions + tuple(q.question for q in merge_into_questions)
             logger.info("generation_merge_target_loaded count=%d", len(merge_into_questions))
-        options = GenerationOptions(
-            max_questions=maximum, batch_chunks=settings.batch_chunks,
-            min_topic_questions=settings.min_topic_questions, max_topic_share=settings.max_topic_share,
+        options = GenerationOptions.from_settings(
+            settings,
+            max_questions=maximum,
             unanswerable_ratio=ratio, user_variation_ratio=variation_ratio,
             ambiguous_variation_share=ambiguous_share,
-            max_candidate_rounds=settings.max_candidate_rounds,
             stable_question_ids=settings.stable_question_ids and not args.sequential_ids,
-            question_type_targets=tuple(settings.question_type_targets.items()),
             requested_topic=args.topic, requested_topic_count=args.topic_count,
             excluded_questions=excluded_questions,
             verify_answer_completeness=(
                 settings.verify_answer_completeness if args.verify_answer_completeness is None
                 else args.verify_answer_completeness
             ),
-            completeness_evidence_limit=settings.completeness_evidence_limit,
-            max_cluster_nodes=settings.max_cluster_nodes,
-            semantic_duplicate_threshold=settings.semantic_duplicate_threshold,
-            verify_unanswerable=settings.verify_unanswerable,
-            unanswerable_evidence_limit=settings.unanswerable_evidence_limit,
-            closed_book_check=settings.closed_book_check,
-            continue_on_call_failure=settings.continue_on_call_failure,
-            variation_batch_size=settings.variation_batch_size,
-            questions_per_call=settings.questions_per_call,
-            context_nodes=settings.context_nodes,
-            mode=settings.generation_mode,
-            broad_questions=settings.broad_questions,
-            broad_corpus_questions=settings.broad_corpus_questions,
-            broad_population_limit=settings.broad_population_limit,
-            broad_min_key_points=settings.broad_min_key_points,
-            audience=settings.audience,
             concurrency=settings.max_concurrency if args.max_concurrency is None else args.max_concurrency,
         )
         # The knowledge graph is built (incrementally) before the question-generation calls, and

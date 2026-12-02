@@ -125,7 +125,6 @@ judge_model = "gemini-4-hydrogen"
 max_questions = 30
 chunk_chars = 12000
 chunk_overlap_chars = 800
-batch_chunks = 8
 unanswerable_ratio = 0.10
 user_variation_ratio = 0.30
 ambiguous_variation_share = 0.33
@@ -191,7 +190,6 @@ log_level = "INFO"
 | `generation.max_questions` | `30` | Maximum requested questions. This is a ceiling, not a guaranteed count. |
 | `generation.chunk_chars` | `12000` | Maximum normalized characters in one document chunk. The shipped example and corpus configs use `2000` (~500 tokens): smaller chunks give each document multiple knowledge-graph nodes (enabling `document_wide` questions and finer edges) and are easier for smaller models to process, while staying large enough to keep a typical rule intact. |
 | `generation.chunk_overlap_chars` | `800` | Overlap between consecutive chunks; must be smaller than `chunk_chars`. The example/corpus configs use `200` to match the smaller chunk size. |
-| `generation.batch_chunks` | `8` | Legacy batching hint retained for compatibility; knowledge-graph signal extraction uses `graph_extraction_batch_chunks`. |
 | `generation.unanswerable_ratio` | `0.10` | Fraction of the total budget reserved for realistic unanswerable questions; valid range `[0, 1)`. |
 | `generation.user_variation_ratio` | `0.30` | Fraction of the total budget reserved for natural/ambiguous variants derived from canonical questions. Set to `0` to disable variants. The sum with `unanswerable_ratio` must be below `1`. |
 | `generation.ambiguous_variation_share` | `0.33` | Fraction of the variation budget that should require clarification; valid range `[0, 1]`. The remainder is natural but answerable wording. |
@@ -1640,6 +1638,7 @@ only a hash of the live chatbot URL.
 | `planning.py` | Information units and automatic question-set sizing (`generation_plan.json`). |
 | `generator.py` | `SilverSetGenerator`: the per-topic, per-window generation loop, boundary questions and the run options; assembled from the three mixins below. |
 | `generation_prompts.py` | Prompt text for generation, variants, broad questions and grounding checks. |
+| `apportion.py` | Largest-remainder rounding of fractional shares to whole numbers, shared by window goals, type targets and plan quotas. |
 | `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. |
 | `grounding.py` | `validate_candidate`: verbatim quotes, provenance and type rules every generated question must pass. |
 | `question_sets.py` | Set operations on silver questions: the duplicate index, anchors, stable ids, merging a new run into a reviewed set. |

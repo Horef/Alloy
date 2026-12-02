@@ -195,7 +195,6 @@ def build_edges(
     nodes: list[GraphNode],
     *,
     keyphrase_overlap_threshold: float = 0.3,
-    max_shared_entity_pairs: int | None = None,
 ) -> list[GraphEdge]:
     """Build deterministic typed edges from node signals only (no LLM, no embeddings).
 
@@ -229,8 +228,6 @@ def build_edges(
                 shared_entity_counts[pair].add(entity)
 
     for pair, shared in sorted(shared_entity_counts.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        if max_shared_entity_pairs is not None and len(edges) >= max_shared_entity_pairs:
-            break
         edges.append(GraphEdge(pair[0], pair[1], "shared_entity", float(len(shared)), tuple(sorted(shared))))
 
     # Keyphrase overlap only among pairs that already share an entity or a keyphrase token.
@@ -544,16 +541,12 @@ def cluster_evidence_ids(
     seed_ids: list[str],
     *,
     max_nodes: int,
-    same_file_only: bool = False,
-    cross_file_only: bool = False,
 ) -> list[str]:
     """Assemble a bounded, connected evidence set for a question, seeded from a cluster.
 
     Starting from the seed nodes, greedily add the highest-weight neighbors (breadth-first by
-    descending edge weight) until ``max_nodes`` is reached. ``same_file_only`` keeps a
-    document-wide walk within one file; ``cross_file_only`` prefers neighbors in a different file
-    for cross-document questions. This is the graph analogue of the old top-k, but the neighbors
-    are chosen by real relatedness rather than topic-label token overlap.
+    descending edge weight) until ``max_nodes`` is reached. This is the graph analogue of the old
+    top-k, but the neighbors are chosen by real relatedness rather than topic-label token overlap.
     """
     if max_nodes <= 0:
         return []
@@ -564,7 +557,6 @@ def cluster_evidence_ids(
         return []
     selected: list[str] = []
     seen: set[str] = set()
-    seed_file = by_id[seeds[0]].file
     frontier: list[tuple[float, str]] = [(math.inf, sid) for sid in seeds]
     while frontier and len(selected) < max_nodes:
         frontier.sort(key=lambda item: item[0], reverse=True)
@@ -572,16 +564,10 @@ def cluster_evidence_ids(
         if current in seen:
             continue
         seen.add(current)
-        node = by_id[current]
-        if same_file_only and node.file != seed_file and current not in seeds:
-            continue
         selected.append(current)
         for edge in adjacency.get(current, ()):
             other = edge.target_id if edge.source_id == current else edge.source_id
             if other in seen:
                 continue
-            weight = edge.weight
-            if cross_file_only and by_id[other].file != seed_file:
-                weight += 1000.0  # prioritize crossing document boundaries
-            frontier.append((weight, other))
+            frontier.append((edge.weight, other))
     return selected

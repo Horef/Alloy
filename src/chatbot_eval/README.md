@@ -31,12 +31,13 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `commands/` | The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf). |  |
 | `__init__.py` | Standalone tools for chatbot question generation and evaluation. | `artifacts` |
 | `adapters.py` | Chatbot adapters: the only way evaluation reaches a live chatbot. | `evaluate`, `evaluator`, `test_adapters` |
+| `apportion.py` | Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. | `evidence`, `planning`, `quotas`, `test_generator` |
 | `artifacts.py` | Run artifacts: atomic writes, resumable JSONL journals, and run manifests. | `cache`, `convert`, `evaluate`, `generate` (+11) |
 | `broad.py` | Broad overview questions (corpus level and topic level) with a key-point support check. | `generator` |
 | `cache.py` | Content-addressed local cache for corpus analysis and other expensive stage outputs. | `common`, `test_cache`, `test_cli`, `test_conditions` (+2) |
 | `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_cli`, `test_docs_consistency`, `test_pdf_markdown`, `test_personal_questions` (+4) |
 | `conditions.py` | Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. | `personal`, `personal_questions`, `personas`, `test_conditions` (+2) |
-| `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+5) |
+| `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+6) |
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `common`, `evaluate`, `generate` (+11) |
 | `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+21) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `test_contracts`, `test_evaluator` |

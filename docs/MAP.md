@@ -11,12 +11,13 @@ symbols of the repo).
   - **`src/chatbot_eval/`** — The `chatbot_eval` package: all of Alloy's code, one module per component, assembled into workflows only by the command modules in `commands/`, which `cli.py` dispatches to.
     - `__init__.py` — Standalone tools for chatbot question generation and evaluation. · imported by 1
     - `adapters.py` — Chatbot adapters: the only way evaluation reaches a live chatbot. · imported by 3
+    - `apportion.py` — Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. · imported by 4
     - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 15
     - `broad.py` — Broad overview questions (corpus level and topic level) with a key-point support check. · imported by 1
     - `cache.py` — Content-addressed local cache for corpus analysis and other expensive stage outputs. · imported by 6
     - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 8
     - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 6
-    - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 9
+    - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 10
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 15
     - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 25
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 3
@@ -123,7 +124,7 @@ symbols of the repo).
 - `chatbot_eval.graph` — imported by 14
 - `docmap.ctx` — imported by 12
 - `chatbot_eval.io` — imported by 11
-- `chatbot_eval.commands.common` — imported by 10
+- `chatbot_eval.config` — imported by 10
 
 ## Enforced import boundaries
 

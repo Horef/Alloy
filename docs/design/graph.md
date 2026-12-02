@@ -115,6 +115,5 @@ thresholds); it orders topics for the prompt generator but no longer drives quot
 ## 7.7 Evidence walks
 
 `cluster_evidence_ids` grows an evidence set from seed chunks by repeatedly taking the
-highest-weight unvisited neighbor (a best-first walk), up to a node budget, optionally staying in
-one file or preferring other files. Generation uses it to add up to `context_nodes` strong neighbors
+highest-weight unvisited neighbor (a best-first walk), up to a node budget. Generation uses it to add up to `context_nodes` strong neighbors
 to each focus window.

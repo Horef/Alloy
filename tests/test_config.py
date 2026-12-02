@@ -9,14 +9,14 @@ def test_configuration_rejects_invalid_cross_field_values(tmp_path):
     path.write_text(
         """
 [generation]
-batch_chunks = 0
+chunk_chars = 10
 unanswerable_ratio = 0.6
 user_variation_ratio = 0.5
 """,
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="batch_chunks.*unanswerable_ratio"):
+    with pytest.raises(ValueError, match="chunk_chars.*unanswerable_ratio"):
         load_settings(path, require_api_key=False)
 
 

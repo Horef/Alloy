@@ -56,6 +56,10 @@ Transports strip the marker before the request (`models.split_thinking`).
   graph, chunks, prompt packages and generation resume signatures all changed value): accepted,
   because the old lists were incomplete. A wider closure also means an edit to any module a stage
   imports (for example `models.py`) re-keys that stage; that is intended.
+- **The 2026-12 refactors changed generation resume signatures once** (new modules in the closure of
+  `generator.py`, and the removed dead option `generation.batch_chunks`, which was part of the
+  hashed options). A generation checkpoint written before then does not resume; the setting is
+  still accepted in `config.toml` and ignored.
 - **Per-document signals make rebuilds incremental.** Adding or editing one document re-extracts
   only that document. The graph itself is cheap to rebuild from cached signals (deterministic edges
   plus one labeling call). A graph whose labeling failed or came back partial is returned for the

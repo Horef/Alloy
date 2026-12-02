@@ -37,7 +37,6 @@ max_questions = 30
 # document multiple knowledge-graph nodes, while keeping a typical rule/procedure within one chunk.
 chunk_chars = 2000
 chunk_overlap_chars = 200
-batch_chunks = 8
 unanswerable_ratio = 0.10
 # Share of the total set derived from canonical questions using natural user phrasing.
 user_variation_ratio = 0.30

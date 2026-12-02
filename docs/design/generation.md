@@ -1,4 +1,4 @@
-# 11. Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `variations.py`, `broad.py`, `reground.py`)
+# 11. Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `apportion.py`, `variations.py`, `broad.py`, `reground.py`)
 Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
@@ -17,9 +17,16 @@ the duplicate helpers of the base class and never imports `generator.py`, so the
 stay there. The pure parts are plain modules: prompt text in `generation_prompts.py`, evidence
 selection and windows in `evidence.py`, `validate_candidate` in `grounding.py`, the duplicate index,
 anchors, ids and `merge_question_sets` in `question_sets.py`, and the quota allocation functions
-(`allocate_quotas`, `allocate_graph_quotas`, `allocate_type_targets`) in `quotas.py`. All of them
+(`allocate_quotas`, `allocate_graph_quotas`, `allocate_type_targets`) in `quotas.py`. Window goals,
+type targets and plan quotas round their shares with the one largest-remainder rule in
+`apportion.py`. All of them
 are in the import closure of `generator.py`, so they are covered by the generation fingerprint
 (section 9).
+
+**Options from settings.** `GenerationOptions.from_settings(settings, **per_run_overrides)` fills each
+option from the setting of the same name (`mode` and `concurrency` map to `generation_mode` and
+`max_concurrency`), so a new generation setting reaches the generator by adding a field of that name;
+fields with no setting (the requested topic, exclusions, plan quotas) come from the overrides.
 
 **Duplicate checks.** One `DuplicateIndex` (`question_sets.py`) holds the texts a candidate must not
 repeat and tokenizes each text once; the semantic test reads its `texts` and stays in the generator,
