@@ -16,7 +16,7 @@ Contracts: no LLM and no I/O beyond reading the schema file. Keys are the chatbo
 a dotted key (`service.type`) addresses a nested object. Identifier fields (names, ID numbers) can
 never be conditions. Optional `aliases` (enum value -> words the documents use) and `label_aliases`
 (other words for a field) feed rule extraction; `[[constraints]]` (`count_matches_entries`,
-`date_gap`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
+`date_gap`, `min_age`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
 values, so a real profile checked locally does not leak into logs.
 """
 from __future__ import annotations
@@ -89,7 +89,18 @@ class GapConstraint(BaseModel):
     min_years: int
 
 
-Constraint = Annotated[CountConstraint | GapConstraint, Field(discriminator="kind")]
+class MinAgeConstraint(BaseModel):
+    """A person whose `field` holds one of `values` (enum, or bool as "true"/"false") or at least `at_least`
+    (number) is at least `min_years` old by the `birth` date: a married persona or a parent is not a child."""
+    kind: Literal["min_age"]
+    birth: str
+    field: str
+    values: list[str] = Field(default_factory=list)
+    at_least: float | None = None
+    min_years: int
+
+
+Constraint = Annotated[CountConstraint | GapConstraint | MinAgeConstraint, Field(discriminator="kind")]
 
 
 class ProfileSchema(BaseModel):
@@ -202,6 +213,8 @@ def _constraint_errors(schema: ProfileSchema) -> list[str]:
                 errors.append(f"constraint {constraint.kind}: entries must name fields of the schema that are not excluded")
             elif constraint.count in constraint.entries:
                 errors.append(f"constraint {constraint.kind}: the count field cannot be one of its entries")
+        elif isinstance(constraint, MinAgeConstraint):
+            errors += _min_age_errors(schema, constraint, field_type)
         else:
             for role in ("earlier", "later"):
                 if field_type(getattr(constraint, role)) != "date":
@@ -210,6 +223,30 @@ def _constraint_errors(schema: ProfileSchema) -> list[str]:
                 errors.append(f"constraint {constraint.kind}: earlier and later must differ")
             if constraint.min_years < 1:
                 errors.append(f"constraint {constraint.kind}: min_years must be at least 1")
+    return errors
+
+
+def _min_age_errors(schema: ProfileSchema, constraint: MinAgeConstraint, field_type) -> list[str]:
+    name, errors = f"constraint {constraint.kind}:", []
+    if field_type(constraint.birth) != "date":
+        errors.append(f"{name} birth {constraint.birth!r} must be a date field that is not excluded")
+    kind = field_type(constraint.field)
+    if kind not in {"enum", "bool", "number"}:
+        errors.append(f"{name} field {constraint.field!r} must be an enum, bool or number field that is not excluded")
+    elif constraint.values and constraint.at_least is not None:
+        errors.append(f"{name} give either `values` or `at_least` for {constraint.field!r}, not both")
+    elif kind == "number":
+        if constraint.at_least is None:
+            errors.append(f"{name} number field {constraint.field!r} needs `at_least`")
+    elif not constraint.values:
+        errors.append(f"{name} {kind} field {constraint.field!r} needs `values`")
+    elif kind == "bool":
+        if any(value not in {"true", "false"} for value in constraint.values):
+            errors.append(f"{name} values of bool field {constraint.field!r} must be true or false")
+    elif any(value not in schema.field(constraint.field).values for value in constraint.values):
+        errors.append(f"{name} values for {constraint.field!r} include one that is not one of the values of the field")
+    if constraint.min_years < 1:
+        errors.append(f"{name} min_years must be at least 1")
     return errors
 
 
@@ -338,18 +375,27 @@ def _add_years(day: dt.date, years: int) -> dt.date:
         return day.replace(year=day.year + years, day=28)
 
 
-def apply_constraints(schema: ProfileSchema, profile: dict, pinned: frozenset[str] | set[str] = frozenset()) -> dict:
+def apply_constraints(
+    schema: ProfileSchema, profile: dict, pinned: frozenset[str] | set[str] = frozenset(), as_of: dt.date | None = None,
+) -> dict:
     """A copy of the flat `profile` made consistent with `schema.constraints`.
 
     `pinned` are the keys the caller chose on purpose (a persona's condition values) and wants kept.
     A conflict is settled by changing the side that is not pinned; when both are pinned the
-    combination cannot exist, so the dependent side (the later date, the count's entries) is dropped
-    and the caller sees the condition on it as missing. Fields that are absent are never invented.
+    combination cannot exist, so the dependent side (the later date, the count's entries, the field
+    that needs an age) is dropped and the caller sees the condition on it as missing. Fields that are
+    absent are never invented. `as_of` is required when the schema has a `min_age` constraint (ages
+    are counted at that date).
     """
     out = dict(profile)
     for constraint in schema.constraints:
         if isinstance(constraint, GapConstraint):
             _apply_gap(schema, out, constraint, pinned)
+    for constraint in schema.constraints:
+        if isinstance(constraint, MinAgeConstraint):
+            if as_of is None:
+                raise ValueError("apply_constraints needs as_of for a min_age constraint")
+            _apply_min_age(schema, out, constraint, pinned, as_of)
     for constraint in schema.constraints:
         if isinstance(constraint, CountConstraint):
             count = profile_value(out, constraint.count)
@@ -362,6 +408,38 @@ def apply_constraints(schema: ProfileSchema, profile: dict, pinned: frozenset[st
                 for key in present:
                     out.pop(key, None)
     return out
+
+
+def _min_age_applies(constraint: MinAgeConstraint, value: Any) -> bool:
+    if isinstance(value, bool):
+        return str(value).lower() in constraint.values
+    if constraint.at_least is not None:
+        return isinstance(value, (int, float)) and value >= constraint.at_least
+    return isinstance(value, str) and value in constraint.values
+
+
+def _outside_min_age(schema: ProfileSchema, constraint: MinAgeConstraint) -> Any:
+    """A value of the constrained field that needs no age, or _MISSING when there is none to name."""
+    item = schema.field(constraint.field)
+    if item.type == "bool":
+        return False if "true" in constraint.values else True if "false" in constraint.values else _MISSING
+    if item.type == "number":
+        return int(constraint.at_least) - 1 if constraint.at_least >= 1 else _MISSING
+    return next((value for value in item.values if value not in constraint.values), _MISSING)
+
+
+def _apply_min_age(schema: ProfileSchema, profile: dict, constraint: MinAgeConstraint, pinned, as_of: dt.date) -> None:
+    born = _parse_date(schema.field(constraint.birth), profile_value(profile, constraint.birth))
+    if born is None or not _min_age_applies(constraint, profile_value(profile, constraint.field)):
+        return
+    if _months_between(born, as_of) // 12 >= constraint.min_years:
+        return
+    if constraint.birth not in pinned:
+        profile[constraint.birth] = _add_years(as_of, -(constraint.min_years + 1)).strftime(schema.field(constraint.birth).date_format)
+    elif constraint.field not in pinned and (value := _outside_min_age(schema, constraint)) is not _MISSING:
+        profile[constraint.field] = value
+    else:
+        profile.pop(constraint.field, None)
 
 
 def _apply_gap(schema: ProfileSchema, profile: dict, constraint: GapConstraint, pinned) -> None:

@@ -160,6 +160,49 @@ def test_constraints_keep_children_and_parent_dates_consistent_in_every_persona(
     assert not all(_coherent(schema, persona) for persona in unconstrained)  # the same personas would have been incoherent
 
 
+def _min_age_schema() -> ProfileSchema:
+    return ProfileSchema.model_validate({
+        "fields": [
+            {"key": "birth", "label": "תאריך לידה", "type": "date"},
+            {"key": "status", "label": "מצב משפחתי", "type": "enum", "values": ["single", "married", "divorced"]},
+            {"key": "children", "label": "מספר ילדים", "type": "number", "sample_values": [0, 1, 3]},
+        ],
+        "derived": [{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since", "sample_values": [16, 20, 30]}],
+        "constraints": [
+            {"kind": "min_age", "birth": "birth", "field": "status", "values": ["married", "divorced"], "min_years": 18},
+            {"kind": "min_age", "birth": "birth", "field": "children", "at_least": 1, "min_years": 17},
+        ],
+    })
+
+
+def _age_coherent(persona) -> bool:
+    age = persona.derived.get("age")
+    if age is None:
+        return True
+    profile = persona.profile
+    return (profile.get("status", "single") == "single" or age >= 18) and (profile.get("children", 0) < 1 or age >= 17)
+
+
+def test_min_age_keeps_married_and_parent_personas_old_enough_and_rule_personas_too():
+    schema = _min_age_schema()
+    personas, _ = synthesize_personas(schema, AS_OF, seed=3)
+    assert personas and all(_age_coherent(persona) for persona in personas)
+    assert any(persona.derived["age"] >= 18 and persona.profile.get("status") == "married" for persona in personas)
+    free = ProfileSchema.model_validate({**schema.model_dump(), "constraints": []})
+    assert not all(_age_coherent(persona) for persona in synthesize_personas(free, AS_OF, seed=3)[0])  # incoherent without it
+
+    def rule(*predicates):
+        return ProfileRule(
+            id="R-2", source_id="a#1", file="a.md", location="d", consequence="c", quote="q", exclusive=True,
+            when=[RulePredicate(key=k, op=o, values=v) for k, o, v in predicates],
+        )
+
+    chosen, skipped = rule_personas(schema, rule(("status", "eq", ["married"]), ("age", "lt", ["30"])), AS_OF, personas, seed=1, limit=8)
+    assert skipped is None and chosen and all(_age_coherent(item.persona) for item in chosen)
+    assert rule_personas(schema, rule(("status", "eq", ["married"]), ("age", "lt", ["18"])), AS_OF, personas, seed=1)[1] == "rule_unsatisfiable"
+    assert rule_personas(schema, rule(("children", "gte", ["1"]), ("age", "lt", ["17"])), AS_OF, personas, seed=1)[1] == "rule_unsatisfiable"
+
+
 def test_rule_personas_are_coherent_and_an_impossible_rule_is_unsatisfiable():
     schema = _family_schema()
     base, _ = synthesize_personas(schema, AS_OF, seed=2)

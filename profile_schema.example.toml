@@ -139,4 +139,21 @@ sample_values = [18, 21, 26]
 # later = "childrenInfo.childBirthDate"
 # min_years = 16
 #
+# A married persona or one with children must be old enough: `min_age` says that a person whose
+# `field` holds one of `values` (enum values, or "true"/"false" for a bool) or a number of at least
+# `at_least` is at least `min_years` old by the `birth` date. One entry per rule; add tiers freely.
+# [[constraints]]
+# kind = "min_age"
+# birth = "birthDate"
+# field = "tashFamilyStatus"
+# values = ["נשוי", "גרוש", "אלמן", "פרוד", "ידוע בציבור"]
+# min_years = 18
+#
+# [[constraints]]
+# kind = "min_age"
+# birth = "birthDate"
+# field = "numberOfChildren"
+# at_least = 1
+# min_years = 17
+#
 # A bool or other field the documents word differently takes `label_aliases = ["אסיר", "כליאה"]`.

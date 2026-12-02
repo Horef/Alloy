@@ -220,6 +220,63 @@ def test_apply_constraints_settles_conflicts_on_the_side_that_is_not_pinned():
     assert fix({"birth": "2000-06-01"}) == {"birth": "2000-06-01"}
 
 
+AS_OF = dt.date(2026, 10, 27)
+MIN_AGE = {
+    "fields": [
+        {"key": "birth", "label": "תאריך לידה", "type": "date"},
+        {"key": "status", "label": "מצב משפחתי", "type": "enum", "values": ["single", "married", "divorced"]},
+        {"key": "wed", "label": "נשוי", "type": "bool"},
+        {"key": "children", "label": "מספר ילדים", "type": "number", "sample_values": [0, 1, 2]},
+        {"key": "kid.birth", "label": "תאריך לידת ילד", "type": "date"},
+    ],
+    "constraints": [
+        {"kind": "min_age", "birth": "birth", "field": "status", "values": ["married", "divorced"], "min_years": 18},
+        {"kind": "min_age", "birth": "birth", "field": "wed", "values": ["true"], "min_years": 18},
+        {"kind": "min_age", "birth": "birth", "field": "children", "at_least": 1, "min_years": 17},
+        {"kind": "count_matches_entries", "count": "children", "entries": ["kid.birth"]},
+    ],
+}
+
+
+@pytest.mark.parametrize("constraint, message", [
+    ({"kind": "min_age", "birth": "status", "field": "children", "at_least": 1, "min_years": 17}, "birth 'status' must be a date field"),
+    ({"kind": "min_age", "birth": "birth", "field": "kid.birth", "at_least": 1, "min_years": 17}, "must be an enum, bool or number field"),
+    ({"kind": "min_age", "birth": "birth", "field": "status", "values": ["widowed"], "min_years": 18}, "not one of the values"),
+    ({"kind": "min_age", "birth": "birth", "field": "status", "min_years": 18}, "needs `values`"),
+    ({"kind": "min_age", "birth": "birth", "field": "children", "values": ["1"], "min_years": 18}, "needs `at_least`"),
+    ({"kind": "min_age", "birth": "birth", "field": "wed", "values": ["yes"], "min_years": 18}, "true or false"),
+    ({"kind": "min_age", "birth": "birth", "field": "status", "values": ["married"], "at_least": 1, "min_years": 18}, "either `values` or `at_least`"),
+    ({"kind": "min_age", "birth": "birth", "field": "status", "values": ["married"], "min_years": 0}, "at least 1"),
+])
+def test_min_age_constraints_are_validated(constraint, message):
+    schema = ProfileSchema.model_validate({**MIN_AGE, "constraints": [constraint]})
+    assert any(message in error for error in schema_errors(schema)), schema_errors(schema)
+    assert schema_errors(ProfileSchema.model_validate(MIN_AGE)) == []
+
+
+def test_min_age_moves_the_birth_date_or_the_other_field_and_drops_a_pinned_pair():
+    schema = ProfileSchema.model_validate(MIN_AGE)
+    fix = lambda profile, *pinned: apply_constraints(schema, profile, set(pinned), as_of=AS_OF)
+    young = {"birth": "2015-01-01", "status": "married"}  # 11 years old
+    older = fix(young, "status")  # status is the point of the persona: the person is made older
+    assert older["status"] == "married" and older["birth"] <= "2008-10-27"
+    other = fix(young, "birth")  # the age is the point: the status becomes one the age allows
+    assert other == {"birth": "2015-01-01", "status": "single"}
+    assert fix(young, "birth", "status") == {"birth": "2015-01-01"}  # both pinned: the pair cannot exist
+    assert fix({"birth": "2008-10-27", "status": "married"}) == {"birth": "2008-10-27", "status": "married"}  # 18 today
+    assert fix({"birth": "2008-10-28", "status": "married"}, "birth")["status"] == "single"  # one day short
+    assert fix({"birth": "2015-01-01", "wed": True}, "birth")["wed"] is False
+    assert fix({"birth": "2015-01-01", "wed": False}, "birth")["wed"] is False
+    assert fix({"birth": "2015-01-01", "status": "single"}) == {"birth": "2015-01-01", "status": "single"}
+    assert fix({"status": "married"}, "status") == {"status": "married"}  # a missing date is never invented
+    # a number: 2 children need a parent of 17 or more; the count falls to 0 and the child's date goes with it
+    kids = fix({"birth": "2015-01-01", "children": 2, "kid.birth": "2025-01-01"}, "birth")
+    assert kids == {"birth": "2015-01-01", "children": 0}
+    assert fix({"birth": "2015-01-01", "children": 2}, "children")["birth"] <= "2009-10-27"
+    with pytest.raises(ValueError, match="as_of"):
+        apply_constraints(schema, young)
+
+
 def test_example_schema_carries_aliases():
     schema = load_profile_schema(EXAMPLE)
     assert schema.field("religion").aliases and schema.field("gender").aliases

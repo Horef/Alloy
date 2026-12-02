@@ -15,7 +15,8 @@ Contracts: no LLM, no randomness beyond `random.Random(seed)`, so the same schem
 the same personas (D16). Identifier fields get values that cannot be mistaken for real ones
 ("בדיקה-<id>", "SYNTH-<id>"); excluded fields are left out. Every persona passes
 `profiles.profile_errors` and the schema's `constraints` (`profiles.apply_constraints`: a count of
-children matches the child fields, a child is born years after its parent); a combination the
+children matches the child fields, a child is born years after its parent, a married or parent persona is
+old enough); a combination the
 constraints forbid is not generated, so pair coverage over such pairs stays below 100%.
 """
 from __future__ import annotations
@@ -36,7 +37,7 @@ from .profiles import (
     ProfileField, ProfileSchema, apply_constraints, derive, profile_errors, render_user_info, schema_fingerprint,
 )
 
-PERSONA_VERSION = 2
+PERSONA_VERSION = 3
 
 
 class Persona(BaseModel):
@@ -180,7 +181,7 @@ def synthesize_personas(
                 profile[derived.source] = source_date(derived.derivation, value, as_of).strftime(source.date_format)
             else:
                 profile[key] = value
-        profile = apply_constraints(schema, profile, set(profile))  # an impossible pair loses its dependent side
+        profile = apply_constraints(schema, profile, set(profile), as_of)  # an impossible pair loses its dependent side
         expected = {
             key: value for key, value in chosen.items()
             if key in derived_by_key and derived_by_key[key].source in profile
@@ -322,7 +323,7 @@ def rule_personas(
     edges: dict[str, dict[str, dict[str, Any]]] = {}
     for variable, predicates in groups.items():
         for update, edge in _candidate_updates(schema, variable, predicates, as_of):  # middle values come first
-            profile = apply_constraints(schema, _apply(base, update), set(update))
+            profile = apply_constraints(schema, _apply(base, update), set(update), as_of)
             verdict = evaluate_predicates(schema, predicates, profile, as_of)
             if verdict is None:
                 continue
@@ -364,7 +365,7 @@ def rule_personas(
     for role, variable, updates in specs:
         if len(out) >= limit:
             break
-        profile = apply_constraints(schema, _apply(base, updates), set(updates))
+        profile = apply_constraints(schema, _apply(base, updates), set(updates), as_of)
         if evaluate_predicates(schema, rule.when, profile, as_of) is not wanted[role]:
             if role == "satisfies":  # the conditions cannot hold together in a consistent profile
                 return [], "rule_unsatisfiable"

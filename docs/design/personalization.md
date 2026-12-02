@@ -52,10 +52,17 @@ letters or fewer only when they are unambiguous ("אשה"), and review accepted 
 **Constraints.** `[[constraints]]` state relations personas must keep. `count_matches_entries`
 (`count`, `entries`): a count of 0 means no entries, an entry means a count of at least 1.
 `date_gap` (`earlier`, `later`, `min_years`): the later date is at least `min_years` after the
-earlier (a child's birth date after the parent's). The mechanism is data-driven, so new relations are
-new schema entries. `apply_constraints(schema, profile, pinned)` repairs a profile: it changes the
+earlier (a child's birth date after the parent's). `min_age` (`birth`, `field`, `values` or `at_least`,
+`min_years`): when an enum or bool `field` holds one of `values` (a bool as "true"/"false") or a number
+`field` is at least `at_least`, the `birth` date makes the person at least `min_years` old at the
+as-of date (a married persona, or a parent, is not a child; one entry per status or tier; D25). The
+mechanism is data-driven, so new relations are
+new schema entries. `apply_constraints(schema, profile, pinned, as_of)` repairs a profile: it changes the
 side that is not pinned (fields a rule's predicates fix), drops the dependent side when both are
-pinned, and never invents an absent field. Gaps apply before counts.
+pinned, and never invents an absent field. For `min_age` an unpinned birth date moves to
+`min_years + 1` years before `as_of`; otherwise an unpinned field takes a value that needs no age
+(an enum value outside `values`, the other bool, `at_least - 1`), and a pair that is both pinned loses
+the field. `as_of` is required when the schema has a `min_age` entry. Gaps apply before ages, ages before counts.
 
 `condition_keys()` is the vocabulary a later rule-extraction stage may use: condition fields plus
 derived fields. `schema_fingerprint` (SHA-256 of the canonical JSON) will key the caches of the
@@ -96,7 +103,7 @@ child dates). With the schema's `[[constraints]]` (section 22.2) every row of th
 every rule persona passes through `apply_constraints`; personas that become equal are merged. A pair
 the constraints forbid (age 22 with a 12-year-old child) is thus not generated, so `pair_coverage`
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
-(section 22.4); `PERSONA_VERSION` 2 marks this behavior in the cache keys.
+(section 22.4); `PERSONA_VERSION` 3 marks this behavior in the cache keys.
 
 ## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`)
 
@@ -121,7 +128,7 @@ exclusive ("רק", "בלבד", a closed list of the entitled, an eligibility-cri
 exemptions list, bands that split everyone), and `validate_candidate` treats a non-empty `otherwise`
 as exclusive, since a text that says what applies to everyone else is exclusive by definition.
 Round 2 still left corpus A at 0 of 22 exclusive rules, because the model could skip the decision
-unnoticed. D22: `otherwise` and `otherwise_reason` are now required fields of the candidate (an empty
+unnoticed. D24: `otherwise` and `otherwise_reason` are now required fields of the candidate (an empty
 `otherwise` needs a reason, such as "lists who gets it, silent about others"). A rule with neither is
 kept as non-exclusive and counted (`rules_otherwise_undecided`; `rules_with_otherwise`,
 `rules_otherwise_reasoned_empty` and `rules_exclusive` complete the picture), so a model that skips the
