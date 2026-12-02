@@ -3,3 +3,20 @@ Newest first. Each entry: what changed, how it was verified, what's next. Never 
 Earlier history: `git log` (commit bodies explain each change) and `docs/archive/implementation-progress.md` (the 2026-09-07 implementation).
 
 Earlier months: `docs/worklog/YYYY-MM.md`.
+
+## 2026-12-02 - Backlog waves 1-3, Gemini 4 models, personal round 3 live, corpus D conversion
+
+Changed: project-foundations scaffolding 5.6.0 → 6.2.2 (docmap package, AGENTS.md, archive, WORKLOG rotation); the whole 2026-11-15 backlog except E2, built by helpers on branches and merged by the lead: wave 1 (I-fp D21; Gemini 4 Hydrogen defaults, per-role thinking levels and Neon verify model D22-D23; personal round 3 D24-D26; evaluation E3/E4/E5/E7/E10 D32-D36; generation F1-F6, A1, A2, I1, I2, I6, I7 D28-D29), wave 2 refactors (S-text, S1, S-cli, S2, S3, S4, S-imp; S-cfg audit only), wave 3 (calibration E1 and statistics E8/E9 D40-D42; persona delivery and personal judging D44; `unsupported_answer` E6 D45; I3 D48, I4, I5, live smoke tests D49, incremental regeneration A3 D50). Lead additions: `conversion.thinking_level`; converter v2 (Hebrew text layers without spaces); generation thinking level `medium` (D51).
+
+| Verification | Result |
+|---|---|
+| `python -m pytest -q` | 738 passed, 4 live tests deselected |
+| `python tools/docmap.py check` | 0 errors |
+| Judge pilot, corpus A, 37 golden rows (7 hand-audited), Hydrogen low vs medium | outcomes agree on 36 of 37 and all 7 audited rows; medium +8% tokens, 3x slower → judge `low` |
+| `generate-personal` round 3, corpus A, low vs medium | 22 vs 28 rules, 2 vs 5 exclusive, 63 vs 77 questions, 0.41M vs 0.52M tokens; 25-question reads 23/2/0 vs 19/6/0 (OK/weak/wrong) → generation `medium` (D51) |
+| `generate-personal` round 3, corpus B, medium | 50 rules (25 exclusive; 27 more cut by `max_rules`), 162 questions (26 does-not-apply), 1.53M tokens; read 21/3/1 (wrong: a couples-only condition no profile field holds) |
+| Corpus D `convert-pdf` (76 PDFs, 1,556 pages, Hydrogen low via the gateway) | v1 verifier: 38% of the low-level pages fell back to glued local text; converter v2 re-verified from the call cache (0.4M tokens): 11% fallback; remaining misses are page headers/footers and text-layer junk, so the corpus config uses `min_text_recall = 0.8` |
+
+Not run live: the evaluation changes, calibration, persona delivery, generation fixes, refactors, incremental mode and the live smoke tests (offline fake LLMs only). Helper usage: about 2,860 Copilot AIC across 12 helpers (two Kiro helpers still running).
+
+Next: personal round 4 (helper running: duplicate rules, persona recruitment dates, unexpressed conditions, `max_rules`, clarify wording); corpus D `generate --plan`; live v5 judge run, then E2.
