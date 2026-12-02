@@ -495,6 +495,73 @@ def evaluate_rule(schema: ProfileSchema, rule: ProfileRule, profile: dict, as_of
     return evaluate_predicates(schema, rule.when, profile, as_of)
 
 
+def _ordered_value(schema: ProfileSchema, key: str, profile: dict, derived: dict[str, int | None]):
+    """The profile's value for an ordered key (number, derived or date field) as a number or date, else None."""
+    kind, item = _field_kind(schema, key)
+    if kind == "number":
+        actual = derived.get(key) if _derived(schema, key) is not None else profile_value(profile, key)
+        return None if isinstance(actual, bool) or not isinstance(actual, (int, float)) else actual
+    if kind == "date":
+        actual = profile_value(profile, key)
+        try:
+            return None if actual is None else dt.datetime.strptime(str(actual).strip(), item.date_format).date()
+        except ValueError:
+            return None
+    return None
+
+
+def _edges(schema: ProfileSchema, rule: ProfileRule) -> dict[str, set]:
+    """Per key, the thresholds of the rule's ordered predicates (lt, lte, gt, gte) as numbers or dates."""
+    out: dict[str, set] = {}
+    for predicate in rule.when:
+        key = predicate.key.strip()
+        kind, _ = _field_kind(schema, key)
+        if predicate.op not in _ORDERED or kind not in {"number", "date"} or len(predicate.values) != 1:
+            continue
+        value = _parse_number(predicate.values[0]) if kind == "number" else _parse_iso(predicate.values[0])
+        if value is not None:
+            out.setdefault(key, set()).add(value)
+    return out
+
+
+def band_edge_conflicts(
+    schema: ProfileSchema, rule: ProfileRule, profile: dict, as_of: dt.date, others: list[ProfileRule], *,
+    decided: bool = True,
+) -> list[ProfileRule]:
+    """Other rules whose band overlaps the rule's exactly on the profile's own value (D57).
+
+    The source says "up to 35" in one place and "35 to 45" in another and the extractor encodes both edges
+    inclusive, so a profile at 35 meets both bands and the two consequences contradict. A rule conflicts
+    when, on some ordered key, the profile's value is a threshold of both rules, both predicates on that key
+    hold, and the rest of the conditions are the same (the same table, not an unrelated right under the same
+    age). `decided` asks the rest to hold for the profile; otherwise it only must not fail (a profile that is
+    still being built).
+    """
+    derived = derive(schema, profile, as_of)
+    mine = _edges(schema, rule)
+    found = []
+    for other in others:
+        if other.id == rule.id or other.unexpressed_conditions:
+            continue
+        theirs = _edges(schema, other)
+        for key in mine.keys() & theirs.keys():
+            value = _ordered_value(schema, key, profile, derived)
+            if value is None or value not in mine[key] or value not in theirs[key]:
+                continue
+            rest = [p for p in rule.when if p.key.strip() != key]
+            if normalized_conditions(schema, rest) != normalized_conditions(schema, [p for p in other.when if p.key.strip() != key]):
+                continue
+            here = [p for p in rule.when if p.key.strip() == key]
+            there = [p for p in other.when if p.key.strip() == key]
+            if not (evaluate_predicates(schema, here, profile, as_of) and evaluate_predicates(schema, there, profile, as_of)):
+                continue
+            verdict = evaluate_predicates(schema, rest, profile, as_of) if rest else True
+            if verdict if decided else verdict is not False:
+                found.append(other)
+                break
+    return found
+
+
 def decisive_fields(schema: ProfileSchema, rule: ProfileRule) -> list[str]:
     """Profile fields a rule reads, in order of first use; a derived key stands for its source field."""
     out: list[str] = []

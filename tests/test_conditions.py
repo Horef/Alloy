@@ -279,6 +279,36 @@ def _chunk(name: str, text: str) -> Chunk:
     return Chunk(f"{name}#chunk-1", name, "document", text)
 
 
+def _band(rule_id: str, *predicates: tuple[str, str, list[str]]) -> ProfileRule:
+    return _rule(*predicates).model_copy(update={"id": rule_id})
+
+
+def test_personas_never_sit_on_an_edge_two_bands_share():
+    # Round 4 live: "up to 35" and "35 to 45" both inclusive gave age-35 personas two contradicting answers.
+    schema = _schema()
+    young = _band("R-young", ("age", "lte", ["35"]))
+    middle = _band("R-middle", ("age", "gte", ["35"]), ("age", "lte", ["45"]))
+    other_right = _band("R-other", ("age", "gte", ["35"]), ("kind", "eq", ["קבע"]))  # another right, not a band of the same table
+    base, _ = synthesize_personas(schema, AS_OF, seed=1)
+    for rule in (young, middle):
+        personas, skipped = rule_personas(schema, rule, AS_OF, base, seed=1, limit=8, other_rules=[young, middle, other_right])
+        assert skipped is None
+        ages = {derive(schema, item.persona.profile, AS_OF)["age"] for item in personas if item.role.endswith("satisfies")}
+        assert ages and 35 not in ages
+        assert all(evaluate_rule(schema, rule, item.persona.profile, AS_OF) is not None or item.role == "missing" for item in personas)
+    alone, _ = rule_personas(schema, young, AS_OF, base, seed=1, limit=8)  # without the neighbour age 35 is the edge to test
+    assert any(derive(schema, item.persona.profile, AS_OF)["age"] == 35 for item in alone)
+
+
+def test_a_rule_whose_only_values_are_shared_edges_is_skipped_by_name():
+    schema = _schema()
+    exactly = _band("R-a", ("age", "gte", ["35"]), ("age", "lte", ["35"]))
+    neighbour = _band("R-b", ("age", "gte", ["35"]), ("age", "lte", ["35"]))
+    base, _ = synthesize_personas(schema, AS_OF, seed=1)
+    personas, skipped = rule_personas(schema, exactly, AS_OF, base, seed=1, other_rules=[exactly, neighbour])
+    assert personas == [] and skipped == "band_edge_conflict"
+
+
 def test_the_same_rule_found_in_two_chunks_is_kept_once_with_its_other_sources():
     reworded = _candidate(consequence="המענק חל על החייל זכאי למענק")
     again = _candidate(consequence="זכאי למענק")

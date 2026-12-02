@@ -1483,7 +1483,9 @@ Stages, in order (model calls in brackets):
    and, only for an exclusive
    rule, one that violates a predicate (a non-exclusive rule says nothing about users outside it),
    and persona values at the exact boundary of a numeric, date or derived predicate (the last day a
-   derived age or tenure holds, and the day after). Persona fields the rule does not mention come from
+   derived age or tenure holds, and the day after), except where another rule on the same table shares that
+   edge (age 35 in "up to 35" and "35 to 45"): no persona that meets the rule sits there, and a rule with no
+   other value is skipped as `band_edge_conflict` (D57). Persona fields the rule does not mention come from
    the base covering personas; the schema's `constraints` keep them consistent (children, ages).
 3. **Questions** (one call per rule, plus one per distinct field for `personal_basic`). The model drafts
    one question (which must not restate the condition), the answer when the rule applies and, for an

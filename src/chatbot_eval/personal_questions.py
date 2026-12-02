@@ -279,7 +279,9 @@ def build_personal_questions(
         if rule.unexpressed_conditions:  # a condition no profile field decides: any verdict would be a guess (D54)
             rejected["rule_has_unexpressed_conditions"] += 1
             continue
-        chosen, skipped = rule_personas(schema, rule, as_of, base_personas, seed=seed, limit=personas_per_rule)
+        chosen, skipped = rule_personas(
+            schema, rule, as_of, base_personas, seed=seed, limit=personas_per_rule, other_rules=rules,
+        )
         if skipped:
             rejected[skipped] += 1
             continue

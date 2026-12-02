@@ -210,6 +210,18 @@ repairs cannot flip a persona to the wrong side; a rule whose satisfying persona
 deduplicated by persona id, ordered and capped by `personas_per_rule`; a rule no persona can satisfy
 is skipped as `rule_unsatisfiable`.
 
+**Band edges (D57).** Sources say "up to 35" in one place and "35 to 45" in another, and the extractor
+encodes both edges inclusive, so a persona at 35 meets both bands and their consequences contradict
+(21 of 109 "applies" questions in round 4, corpus B). `conditions.band_edge_conflicts` finds, for a persona
+and a rule, the other rules (without unexpressed conditions) that share an ordered key (number, derived or
+date) with it, have the same remaining conditions (the same table, not an unrelated right under the same age),
+are satisfied by the persona and have the persona's value as a threshold in both rules. `rule_personas(...,
+other_rules=)` never picks such a value for a persona that meets the rule, including the exact-boundary one
+(the edge is where the documents disagree, so nothing there has a reliable expected answer), and skips the
+rule as `band_edge_conflict` when every satisfying value is such an edge. Personas that violate or miss the
+rule are unaffected: a profile outside one band cannot contradict it. The "safer" choice for an unavoidable
+conflict is no question rather than a guess; `build_personal_questions` passes all its rules.
+
 **Questions.** One call per rule (`PersonalDraft`): the question, the answer if the rule applies,
 for an exclusive rule the answer if not, claims for each, and one general-rule claim. A draft is
 rejected when an answer or claims are missing or the question states the condition's value

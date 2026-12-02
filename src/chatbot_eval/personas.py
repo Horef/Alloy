@@ -32,7 +32,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .conditions import ProfileRule, RulePredicate, evaluate_predicates
+from .conditions import ProfileRule, RulePredicate, band_edge_conflicts, evaluate_predicates
 from .profiles import (
     ProfileField, ProfileSchema, apply_constraints, derive, profile_errors, render_user_info, schema_fingerprint,
 )
@@ -298,7 +298,7 @@ def _apply(profile: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
 
 def rule_personas(
     schema: ProfileSchema, rule: ProfileRule, as_of: dt.date, base_personas: list[Persona], *,
-    seed: int = 0, limit: int = 4,
+    seed: int = 0, limit: int = 4, other_rules: list[ProfileRule] | tuple[ProfileRule, ...] = (),
 ) -> tuple[list[RulePersona], str | None]:
     """Personas that exercise `rule`, at most `limit`, in priority order, and a skip reason if none can.
 
@@ -311,6 +311,9 @@ def rule_personas(
     Other fields come from a base persona picked by seed and rule id, so the set varies between
     rules but not between runs. Which side of the rule a persona is on is classified here by the same
     evaluator the question stage uses, never assumed from how the persona was built.
+    A persona sitting exactly on an edge that `other_rules` share with this rule (`band_edge_conflicts`,
+    D57) is never used as one that meets the rule: both bands would claim it. If every value that meets
+    the rule is such an edge the rule is skipped as `band_edge_conflict`.
     """
     groups = _variables(schema, rule)
     rng = random.Random(f"{seed}:{rule.id}")
@@ -321,18 +324,22 @@ def rule_personas(
     sat: dict[str, dict[str, Any]] = {}
     viol: dict[str, dict[str, Any]] = {}
     edges: dict[str, dict[str, dict[str, Any]]] = {}
+    clashing: set[str] = set()
     for variable, predicates in groups.items():
         for update, edge in _candidate_updates(schema, variable, predicates, as_of):  # middle values come first
             profile = apply_constraints(schema, _apply(base, update), set(update), as_of)
             verdict = evaluate_predicates(schema, predicates, profile, as_of)
             if verdict is None:
                 continue
+            if verdict and other_rules and band_edge_conflicts(schema, rule, profile, as_of, other_rules, decided=False):
+                clashing.add(variable)
+                continue
             side = "sat" if verdict else "viol"
             (sat if verdict else viol).setdefault(variable, update)
             if edge:
                 edges.setdefault(variable, {}).setdefault(side, update)
     if any(variable not in sat for variable in groups):
-        return [], "rule_unsatisfiable"
+        return [], "band_edge_conflict" if any(variable in clashing for variable in groups if variable not in sat) else "rule_unsatisfiable"
     all_sat: dict[str, Any] = {}
     for variable in groups:
         all_sat.update(sat[variable])
@@ -366,6 +373,10 @@ def rule_personas(
         if len(out) >= limit:
             break
         profile = apply_constraints(schema, _apply(base, updates), set(updates), as_of)
+        if wanted[role] and other_rules and band_edge_conflicts(schema, rule, profile, as_of, other_rules):
+            if role == "satisfies":
+                return [], "band_edge_conflict"
+            continue
         if evaluate_predicates(schema, rule.when, profile, as_of) is not wanted[role]:
             if role == "satisfies":  # the conditions cannot hold together in a consistent profile
                 return [], "rule_unsatisfiable"
