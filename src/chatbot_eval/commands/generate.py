@@ -22,6 +22,10 @@ from ..graph import GraphBundle
 from ..history import (
     discover_previous_run, read_current_prompt, read_evaluation_insights,
 )
+from ..incremental import (
+    CHUNK_FINGERPRINTS_FILE, mark_stale, new_chunk_ids, read_chunk_fingerprints, stale_questions,
+    write_chunk_fingerprints,
+)
 from ..io import read_questions, write_questions
 from ..models import QuestionForm, SilverQuestion, ThemeVocabulary, TopicCandidate
 from ..planning import GenerationPlan, build_plan, plan_quotas, suggest_graph_parameters
@@ -106,6 +110,25 @@ def _write_generation_diagnostics(diagnostics: dict, output_dir: Path) -> Path:
     return path
 
 
+def _finish_without_generation(args, manifest, existing, chunks, incremental_diagnostics: dict) -> int:
+    """`--incremental` found no new chunks: write the existing set, with stale questions marked, and stop."""
+    csv_path, jsonl_path = write_questions(existing, args.output)
+    fingerprints_path = write_chunk_fingerprints(chunks, args.output)
+    diagnostics = {"incremental": incremental_diagnostics}
+    diagnostics_path = _write_generation_diagnostics(diagnostics, args.output)
+    manifest.complete(
+        question_count=len(existing), topic_count=0, chunk_count=len(chunks), generation_diagnostics=diagnostics,
+        outputs=input_inventory([csv_path, jsonl_path, fingerprints_path, diagnostics_path]),
+    )
+    print(
+        f"Incremental: no new chunks, nothing generated; {len(incremental_diagnostics['marked_needs_reground'])} "
+        f"of {len(existing)} existing questions marked needs_reground (run `reground` on the output).\n"
+        f"Review CSV: {csv_path}\nProvenance JSONL: {jsonl_path}\nGeneration diagnostics: {diagnostics_path}"
+    )
+    logger.info("command_completed command=generate question_count=%d output=%s", len(existing), args.output)
+    return 0
+
+
 def _generate(args, settings) -> int:
     llm, call_cache = open_llm(args, settings)
     progress_enabled = progress_on(args, settings)
@@ -131,6 +154,8 @@ def _generate(args, settings) -> int:
         raise ValueError("unanswerable_ratio + user_variation_ratio must be below 1")
     if args.topic_count is not None and args.topic_count < 1:
         raise ValueError("--topic-count must be positive")
+    if args.incremental and not args.merge_into:
+        raise ValueError("--incremental compares the corpus with an earlier run, so it needs --merge-into")
     manifest_inputs = [args.documents] + [
         path for path in (args.exclude_questions, args.merge_into, args.plan) if path
     ]
@@ -157,7 +182,7 @@ def _generate(args, settings) -> int:
             "min_quote_words": settings.min_quote_words,
             "max_consecutive_call_failures": settings.max_consecutive_call_failures,
             "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
-            "resume": args.resume,
+            "resume": args.resume, "incremental": args.incremental,
         },
     ) as manifest:
         chunks, chunk_key = cache.load_chunks(
@@ -172,6 +197,20 @@ def _generate(args, settings) -> int:
             # Avoid regenerating questions already present in the target set.
             excluded_questions = excluded_questions + tuple(q.question for q in merge_into_questions)
             logger.info("generation_merge_target_loaded count=%d", len(merge_into_questions))
+        focus_chunk_ids: tuple[str, ...] = ()
+        incremental_diagnostics = None
+        if args.incremental:
+            previous = read_chunk_fingerprints(args.merge_into.parent / CHUNK_FINGERPRINTS_FILE)
+            stale = stale_questions(merge_into_questions, chunks)
+            marked = mark_stale(merge_into_questions, stale)
+            focus_chunk_ids = tuple(new_chunk_ids(chunks, previous))
+            incremental_diagnostics = {
+                "new_chunks": len(focus_chunk_ids), "stale_questions": len(stale),
+                "marked_needs_reground": marked, "stale_reasons": stale,
+            }
+            logger.info("incremental_compared new_chunks=%d stale=%d marked=%d", len(focus_chunk_ids), len(stale), len(marked))
+            if not focus_chunk_ids:
+                return _finish_without_generation(args, manifest, merge_into_questions, chunks, incremental_diagnostics)
         options = GenerationOptions.from_settings(
             settings,
             max_questions=maximum,
@@ -179,7 +218,7 @@ def _generate(args, settings) -> int:
             ambiguous_variation_share=ambiguous_share,
             stable_question_ids=settings.stable_question_ids and not args.sequential_ids,
             requested_topic=args.topic, requested_topic_count=args.topic_count,
-            excluded_questions=excluded_questions,
+            excluded_questions=excluded_questions, focus_chunk_ids=focus_chunk_ids,
             verify_answer_completeness=(
                 settings.verify_answer_completeness if args.verify_answer_completeness is None
                 else args.verify_answer_completeness
@@ -243,7 +282,10 @@ def _generate(args, settings) -> int:
                 stable_question_ids=settings.stable_question_ids and not args.sequential_ids,
             )
             generation_diagnostics["merge"] = merge_diagnostics
+        if incremental_diagnostics:
+            generation_diagnostics["incremental"] = incremental_diagnostics
         csv_path, jsonl_path = write_questions(questions, args.output)
+        fingerprints_path = write_chunk_fingerprints(chunks, args.output)
         diagnostics_path = _write_generation_diagnostics(generation_diagnostics, args.output)
         manifest.complete(
             question_count=len(questions), topic_count=len(topics), chunk_count=len(chunks),
@@ -252,7 +294,8 @@ def _generate(args, settings) -> int:
             resumed_generation=args.resume,
             llm_call_cache=call_cache.summary() if call_cache is not None else {"enabled": False},
             outputs=input_inventory(
-                [csv_path, jsonl_path, diagnostics_path, generation_checkpoint] + ([plan_path] if plan_path else []),
+                [csv_path, jsonl_path, fingerprints_path, diagnostics_path, generation_checkpoint]
+                + ([plan_path] if plan_path else []),
             ),
         )
     if merge_diagnostics:
@@ -264,6 +307,12 @@ def _generate(args, settings) -> int:
         )
     else:
         print(f"Generated {len(questions)} questions across {len(topics)} discovered topics.")
+    if incremental_diagnostics:
+        print(
+            f"Incremental: {incremental_diagnostics['new_chunks']} new chunks; "
+            f"{len(incremental_diagnostics['marked_needs_reground'])} existing questions marked needs_reground "
+            "(run `reground` on the output)."
+        )
     print(f"Review CSV: {csv_path}\nProvenance JSONL: {jsonl_path}\nGeneration diagnostics: {diagnostics_path}")
     generated_count = merge_diagnostics["new_generated"] if merge_diagnostics else len(questions)
     requested_total = generation_diagnostics.get("planned_total", maximum)

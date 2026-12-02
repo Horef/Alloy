@@ -32,30 +32,31 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `__init__.py` | Standalone tools for chatbot question generation and evaluation. | `artifacts` |
 | `adapters.py` | Chatbot adapters: the only way evaluation reaches a live chatbot. | `evaluate`, `evaluator`, `test_adapters` |
 | `apportion.py` | Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. | `evidence`, `planning`, `quotas`, `test_generator` |
-| `artifacts.py` | Run artifacts: atomic writes, resumable JSONL journals, and run manifests. | `cache`, `convert`, `evaluate`, `generate` (+11) |
+| `artifacts.py` | Run artifacts: atomic writes, resumable JSONL journals, and run manifests. | `cache`, `convert`, `evaluate`, `generate` (+12) |
 | `broad.py` | Broad overview questions (corpus level and topic level) with a key-point support check. | `generator` |
 | `cache.py` | Content-addressed local cache for corpus analysis and other expensive stage outputs. | `common`, `test_cache`, `test_cli`, `test_conditions` (+2) |
 | `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_cli`, `test_docs_consistency`, `test_pdf_markdown`, `test_personal_questions` (+4) |
 | `conditions.py` | Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. | `personal`, `personal_questions`, `personas`, `test_conditions` (+2) |
 | `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+6) |
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `common`, `evaluate`, `generate` (+11) |
-| `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+21) |
+| `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+23) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `test_contracts`, `test_evaluator` |
 | `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generator`, `reground`, `test_generator` |
 | `generation_prompts.py` | Prompt text for question generation, variants, broad questions and grounding checks. | `broad`, `generator`, `reground`, `variations` (+1) |
-| `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. | `generate`, `test_contracts`, `test_generator`, `test_planning` |
-| `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `common`, `generate` (+10) |
+| `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. | `generate`, `test_contracts`, `test_generator`, `test_incremental` (+1) |
+| `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `common`, `generate` (+11) |
 | `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `common`, `test_contracts`, `test_generator`, `test_graph_build` |
 | `grounding.py` | Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. | `generator`, `reground`, `test_generator` |
-| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+12) |
+| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+13) |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `evaluate`, `generate`, `test_history` |
+| `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `evaluate`, `generate`, `personal`, `review` (+7) |
 | `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `io`, `report`, `review` |
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+15) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
-| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+47) |
+| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+49) |
 | `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `convert`, `documents`, `test_llm`, `test_pdf_markdown` |
 | `personal_questions.py` | Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. | `personal`, `test_personal_questions` |
 | `personas.py` | Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. | `personal`, `personal_questions`, `test_conditions`, `test_personal_questions` (+1) |

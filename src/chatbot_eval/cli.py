@@ -69,6 +69,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--merge-into", type=Path,
         help="Existing silver CSV/JSONL to append the newly generated questions onto (existing questions and IDs kept verbatim, near-duplicates and their orphaned variants dropped). Ideal with --topic to add a focused subset.",
     )
+    generate.add_argument(
+        "--incremental", action="store_true",
+        help="With --merge-into: after the documents changed, mark existing questions whose source text is gone or edited as needs_reground and generate only from new or edited chunks (needs the chunk_fingerprints.json written beside the --merge-into set)",
+    )
     generate.add_argument("--resume", action="store_true", help="Resume successful structured generation calls")
     generate.add_argument("--checkpoint", type=Path, help="Generation-call checkpoint; defaults inside output")
     plan_source = generate.add_mutually_exclusive_group()

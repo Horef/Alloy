@@ -9,6 +9,7 @@ from chatbot_eval import cli
 from chatbot_eval.commands import common, evaluate as evaluate_cmd, generate as generate_cmd
 from chatbot_eval.artifacts import RunManifest
 from chatbot_eval.config import load_settings
+from chatbot_eval.documents import Chunk
 from chatbot_eval.models import ChatbotResult, EvaluationInsights, EvaluationRecord, Outcome, SilverQuestion
 
 
@@ -434,6 +435,107 @@ def test_generate_merge_into_appends_to_existing_set(tmp_path, monkeypatch):
     assert len(merged) == 3
     diag = json.loads((output / "generation_diagnostics.json").read_text(encoding="utf-8"))
     assert diag["merge"]["new_added"] == 1 and diag["merge"]["existing_kept"] == 2
+
+
+def _incremental_setup(tmp_path, monkeypatch, old_chunks, new_chunks):
+    """A reviewed set built from ``old_chunks``, then a corpus that now holds ``new_chunks``."""
+    from chatbot_eval.graph import GraphBundle, KnowledgeGraph
+    from chatbot_eval.incremental import write_chunk_fingerprints
+    from chatbot_eval.io import write_questions
+    from chatbot_eval.models import EvidenceQuote, SourceRef
+
+    config = tmp_path / "config.toml"
+    config.write_text("", encoding="utf-8")
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    existing = [
+        SilverQuestion(
+            id="Q-edited", topic="t", question="שאלה על כלל שנערך", expected_answer="א", reference_claims=["א"],
+            review_status="approved", sources=[SourceRef(source_id="a#chunk-1", file="a.md", location="d", excerpt="x")],
+            supporting_quotes=[EvidenceQuote(source_id="a#chunk-1", quote="הכלל הישן חל על כולם")],
+        ),
+        SilverQuestion(
+            id="Q-same", topic="t", question="שאלה על כלל שלא השתנה", expected_answer="ב", reference_claims=["ב"],
+            review_status="approved", sources=[SourceRef(source_id="a#chunk-2", file="a.md", location="d", excerpt="x")],
+            supporting_quotes=[EvidenceQuote(source_id="a#chunk-2", quote="המדיניות חלה מחר")],
+        ),
+    ]
+    _, merge_target = write_questions(existing, tmp_path / "existing")
+    write_chunk_fingerprints(old_chunks, tmp_path / "existing")
+    seen = {}
+
+    class Cache:
+        enabled, refresh = True, False
+        def load_chunks(self, *a, **k):
+            return new_chunks, "chunk-key"
+        def summary(self):
+            return {}
+
+    class Generator:
+        def __init__(self, *a, **k):
+            self.last_generation_diagnostics = {}
+        def generate(self, chunks, options, *, bundle):
+            seen["focus"] = options.focus_chunk_ids
+            return [], bundle.topics
+
+    def must_not_build(*a, **k):
+        raise AssertionError("no new chunks, so no graph and no generation")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(common, "build_llm", lambda *a, **k: object())
+    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *a, **k: Cache())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
+    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
+    argv = [
+        "--config", str(config), "generate", "--documents", str(documents), "--output", str(tmp_path / "out"),
+        "--max-questions", "2", "--merge-into", str(merge_target), "--incremental",
+    ]
+    return argv, seen, must_not_build
+
+
+def _read_out(tmp_path):
+    import json
+    lines = (tmp_path / "out" / "silver_questions.jsonl").read_text(encoding="utf-8").splitlines()
+    return {row["id"]: row for row in map(json.loads, filter(None, lines))}
+
+
+def test_generate_incremental_marks_stale_questions_and_focuses_on_new_chunks(tmp_path, monkeypatch):
+    old = [Chunk("a#chunk-1", "a.md", "d", "הכלל הישן חל על כולם"), Chunk("a#chunk-2", "a.md", "d", "המדיניות חלה מחר על כולם")]
+    new = [Chunk("a#chunk-1", "a.md", "d", "הכלל החדש חל על חלק מהעובדים"), old[1]]
+    argv, seen, _ = _incremental_setup(tmp_path, monkeypatch, old, new)
+
+    assert cli.main(argv) == 0
+
+    assert seen["focus"] == ("a#chunk-1",)
+    rows = _read_out(tmp_path)
+    assert rows["Q-edited"]["review_status"] == "needs_reground" and "incremental:" in rows["Q-edited"]["reviewer_notes"]
+    assert rows["Q-same"]["review_status"] == "approved"
+    assert (tmp_path / "out" / "chunk_fingerprints.json").is_file()
+
+
+def test_generate_incremental_without_new_chunks_only_marks_and_skips_generation(tmp_path, monkeypatch):
+    old = [Chunk("a#chunk-1", "a.md", "d", "הכלל הישן חל על כולם"), Chunk("a#chunk-2", "a.md", "d", "המדיניות חלה מחר על כולם")]
+    # The only change is that the first paragraph disappeared: nothing is new, one question is stale.
+    new = [Chunk("a#chunk-1", "a.md", "d", "המדיניות חלה מחר על כולם")]
+    argv, seen, must_not_build = _incremental_setup(tmp_path, monkeypatch, old, new)
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", must_not_build)
+
+    assert cli.main(argv) == 0
+
+    assert seen == {}
+    rows = _read_out(tmp_path)
+    assert rows["Q-edited"]["review_status"] == "needs_reground" and rows["Q-same"]["review_status"] == "approved"
+
+
+def test_generate_incremental_needs_merge_into_and_fingerprints(tmp_path, monkeypatch):
+    import pytest
+
+    argv, _, _ = _incremental_setup(tmp_path, monkeypatch, [], [])
+    with pytest.raises(ValueError, match="needs --merge-into"):
+        cli.main([a for a in argv if a not in {"--merge-into", argv[argv.index("--merge-into") + 1]}])
+    (tmp_path / "existing" / "chunk_fingerprints.json").unlink()
+    with pytest.raises(ValueError, match="Regenerate once without --incremental"):
+        cli.main(argv)
 
 
 def test_generate_rejects_plan_with_topic_before_building_the_graph(tmp_path, monkeypatch):

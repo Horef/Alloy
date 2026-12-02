@@ -654,6 +654,7 @@ Rejection counts are written to operational logs at `INFO` level and to the revi
 | `--sequential-ids` | off | Use legacy `Q0001`-style run-local IDs instead of content-derived stable IDs. |
 | `--verify-answer-completeness` / `--no-verify-answer-completeness` | config value | Enable or disable the per-question answer-completeness verification pass for this run, overriding `generation.verify_answer_completeness`. |
 | `--merge-into PATH` | unset | Append the newly generated questions onto an existing silver CSV/JSONL. The existing questions are kept verbatim, including their IDs (reviewer decisions, grounding, and links to earlier evaluations preserved); near-duplicate new questions, and variants whose parent was dropped, are not added; new questions get IDs that cannot collide with existing ones. Pair with `--topic` to add a focused subset (e.g. a missing topic) to an already-reviewed set without regenerating it. |
+| `--incremental` | off | With `--merge-into`, for after the documents changed: existing questions whose cited file is gone, or whose supporting quote no longer occurs in it, are set to `needs_reground` (with a note in `reviewer_notes`; rejected rows are left alone), and generation runs only for topics and windows made of chunks whose text the previous run did not have (`--max-questions` then counts those new questions). Needs the `chunk_fingerprints.json` that every `generate` run writes beside its question set; without it, regenerate once without this flag. When no chunk is new nothing is generated and no model is called. Boundary questions are not re-checked, broad questions are not refreshed and topic labels of kept questions are not rewritten (`docs/design/limitations.md`). Follow with `reground`. |
 | `--exclude-questions PATH` | unset | Existing silver CSV/JSONL whose questions participate in deduplication. |
 | `--resume` | off | Replay successful structured calls from a compatible generation checkpoint, then continue after the interrupted call. |
 | `--checkpoint PATH` | `<output>/generation_checkpoint.jsonl` | Durable structured-call journal used by generation resume. |
@@ -749,6 +750,8 @@ downstream prompt.
 
 `supporting_quotes` is JSON inside the CSV cell. `silver_questions.jsonl` preserves nested values
 without flattening.
+
+`chunk_fingerprints.json` maps each chunk id to a hash of its normalized text; `--incremental` reads it from the folder of the `--merge-into` set to find new chunks. With `--incremental`, `generation_diagnostics.json` also has an `incremental` object (new chunk count, stale questions with reasons, ids marked).
 
 `generation_diagnostics.json` records the requested and accepted totals, accepted distributions,
 candidate rejection counts, unallocated capacity and its reason, topic quotas, and the source IDs
@@ -1643,6 +1646,7 @@ only a hash of the live chatbot URL.
 | `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. |
 | `grounding.py` | `validate_candidate`: verbatim quotes, provenance and type rules every generated question must pass. |
 | `question_sets.py` | Set operations on silver questions: the duplicate index, anchors, stable ids, merging a new run into a reviewed set. |
+| `incremental.py` | Incremental regeneration: questions whose source quote changed or vanished, chunks the previous run did not have, `chunk_fingerprints.json`. |
 | `quotas.py` | Per-topic quota allocation (weighted shares with a minimum and a share cap) and per-window type targets. |
 | `variations.py` | `VariationsMixin`: user-style variants, generation and regeneration. |
 | `broad.py` | `BroadMixin`: broad overview questions with a key-point support check. |

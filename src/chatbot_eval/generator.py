@@ -131,6 +131,9 @@ class GenerationOptions:
     broad_min_key_points: int = 3
     # Who the chatbot serves (free text); empty means no audience restriction in the prompts.
     audience: str = ""
+    # Incremental regeneration: when set, only topics and evidence windows made of these chunks
+    # (the new ones) generate questions; their neighbors are shown as context. See incremental.py.
+    focus_chunk_ids: tuple[str, ...] = ()
 
     @classmethod
     def from_settings(cls, settings: object, **overrides) -> GenerationOptions:
@@ -399,7 +402,14 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
         graph = bundle.graph
         topics = list(bundle.topics)
         chunk_by_id = {chunk.id: chunk for chunk in chunks}
-        weights = {chunk.id: float(information_units(chunk.text)) for chunk in chunks}
+        focus = set(options.focus_chunk_ids)
+        # Quotas follow the new content: other chunks weigh nothing, and topics without new chunks drop out.
+        weights = {
+            chunk.id: float(information_units(chunk.text)) if not focus or chunk.id in focus else 0.0
+            for chunk in chunks
+        }
+        if focus:
+            topics = [topic for topic in topics if focus.intersection(topic.node_ids)]
         effective_max = options.max_questions
         if options.requested_topic_count is not None:
             if options.requested_topic_count < 1:
@@ -751,7 +761,9 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
         generate_window: Callable[..., int],
     ) -> _TopicResult:
         """Spread ``quota`` over the topic's evidence windows; a window's shortfall carries to the next."""
-        windows = evidence_windows(topic.node_ids, options.max_cluster_nodes, quota, options.questions_per_call)
+        focus = set(options.focus_chunk_ids)
+        node_ids = [node_id for node_id in topic.node_ids if node_id in focus] if focus else topic.node_ids
+        windows = evidence_windows(node_ids, options.max_cluster_nodes, quota, options.questions_per_call)
         carry = 0
         for window, goal in zip(windows, window_goals(windows, quota, weights)):
             target = goal + carry

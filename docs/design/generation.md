@@ -1,4 +1,4 @@
-# 11. Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `apportion.py`, `variations.py`, `broad.py`, `reground.py`)
+# 11. Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `apportion.py`, `variations.py`, `broad.py`, `reground.py`, `incremental.py`)
 Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
@@ -19,7 +19,8 @@ selection and windows in `evidence.py`, `validate_candidate` in `grounding.py`, 
 anchors, ids and `merge_question_sets` in `question_sets.py`, and the quota allocation functions
 (`allocate_quotas`, `allocate_graph_quotas`, `allocate_type_targets`) in `quotas.py`. Window goals,
 type targets and plan quotas round their shares with the one largest-remainder rule in
-`apportion.py`. All of them
+`apportion.py`. `incremental.py` (11.12) is used only by the `generate` command, so it is not in
+the generation fingerprint; the focus it computes enters through `GenerationOptions`. All the others
 are in the import closure of `generator.py`, so they are covered by the generation fingerprint
 (section 9).
 
@@ -363,3 +364,31 @@ support. Outcomes:
 
 The reground cache identity is `reground_fingerprint()`, the import closure of `generator.py`, so
 prompt, schema and code changes invalidate it without a version constant (section 9).
+
+## 11.12 Incremental regeneration (`incremental.py`, `generate --merge-into SET --incremental`)
+
+After documents change, rerunning everything discards reviewed work and spends the whole budget again
+(D50). The incremental run compares the corpus with the previous run in two independent ways, both by
+**content**, because chunk ids are positions (`file#chunk-3`) and shift when a file is edited:
+
+1. **Stale questions.** For each existing question, every supporting quote is looked up (with
+   `quote_normalized`, as in 11.5) in the current chunks of the file its `source_id` named. A quote
+   that no longer occurs, or whose file is gone, makes the question stale; a question with sources but
+   no quotes is stale only when a cited file is gone. `mark_stale` sets `needs_reground` and appends
+   `incremental: <reason>` to `reviewer_notes`, leaving `rejected` and already-`needs_reground` rows
+   alone. The `reground` command (11.11) then repairs or refuses each one against the new text.
+2. **New chunks.** Every `generate` run writes `chunk_fingerprints.json` (chunk id to SHA-256 of the
+   normalized text) beside its question set. A chunk is new when its hash is not among the previous
+   run's. A paragraph that only moved keeps its hash; an edited one is new.
+
+`GenerationOptions.focus_chunk_ids` carries the new chunks into `generate`: topics without a new
+chunk get no quota, a topic's evidence windows (11.3) are cut from its new chunks only (their graph
+neighbors still appear as context), and quotas weigh only new chunks. The new questions are deduplicated
+against and merged into the existing set exactly as `--merge-into` does (11.10). With no new chunk the
+run only marks stale questions and writes the set; no graph is built and no model is called. The focus
+ids are part of `GenerationOptions`, so they are in the resume signature (11.10).
+
+Not covered, and listed in `limitations.md` section 19: boundary questions are not re-checked
+(a new document can make an abstain question answerable), broad questions are not refreshed,
+kept questions keep their old `topic` label while new ones take the topic names of the rebuilt graph
+(topic relabelling, limitation 4), and a new chunk whose generation fell short is recorded as seen.

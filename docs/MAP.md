@@ -12,30 +12,31 @@ symbols of the repo).
     - `__init__.py` — Standalone tools for chatbot question generation and evaluation. · imported by 1
     - `adapters.py` — Chatbot adapters: the only way evaluation reaches a live chatbot. · imported by 3
     - `apportion.py` — Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. · imported by 4
-    - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 15
+    - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 16
     - `broad.py` — Broad overview questions (corpus level and topic level) with a key-point support check. · imported by 1
     - `cache.py` — Content-addressed local cache for corpus analysis and other expensive stage outputs. · imported by 6
     - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 8
     - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 6
     - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 10
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 15
-    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 25
+    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 27
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 3
     - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
-    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 4
-    - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 14
+    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 5
+    - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 15
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 4
     - `grounding.py` — Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. · imported by 3
-    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 16
+    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 17
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 3
+    - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 11
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 3
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
-    - `models.py` — Pydantic data contracts shared by every component. · imported by 51
+    - `models.py` — Pydantic data contracts shared by every component. · imported by 53
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
@@ -81,6 +82,7 @@ symbols of the repo).
   - `test_graph_build.py` — Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels.
   - `test_hebrew_text.py` — Tests of hebrew_text: normalization, prefix stems, similarity, stems and number words.
   - `test_history.py` — Tests for history loaders: output directories, legacy records, insights status and run contracts.
+  - `test_incremental.py` — Tests for incremental regeneration: stale-question detection, new-chunk detection and focused windows.
   - `test_insights.py` — Tests for insights: evidence validation, the prompt budget, and embedding insights in the report.
   - `test_io.py` — Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing.
   - `test_live_transports.py` — Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`).
@@ -117,13 +119,13 @@ symbols of the repo).
 
 ## Most imported modules (change with care)
 
-- `chatbot_eval.models` — imported by 51
-- `chatbot_eval.documents` — imported by 25
+- `chatbot_eval.models` — imported by 53
+- `chatbot_eval.documents` — imported by 27
 - `chatbot_eval.llm` — imported by 19
-- `chatbot_eval.hebrew_text` — imported by 16
+- `chatbot_eval.hebrew_text` — imported by 17
+- `chatbot_eval.artifacts` — imported by 16
+- `chatbot_eval.graph` — imported by 15
 - `chatbot_eval.contracts` — imported by 15
-- `chatbot_eval.artifacts` — imported by 15
-- `chatbot_eval.graph` — imported by 14
 - `docmap.ctx` — imported by 12
 - `chatbot_eval.io` — imported by 11
 - `chatbot_eval.config` — imported by 10

@@ -42,6 +42,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D37 | Generator and CLI split by responsibility; shared text, rounding and duplicate rules each in one module (2026-12-02; status: accepted) |
 | D48 | Hub entities and keyphrases create no graph edges (2026-12-02; status: accepted) |
 | D49 | Live smoke tests are opt-in by marker, deselected by default and skipped under `-m ''` (2026-12-02; status: accepted) |
+| D50 | Incremental regeneration compares content, not ids, and stops short of relabelling topics (2026-12-02; status: accepted) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -286,3 +287,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** a plain environment-variable skip - `-m ''` would spend tokens wherever keys exist; a separate folder outside `tests/` - loses the shared fixtures and the docmap listing; assert retries - cannot be forced against a healthy endpoint.
 - **Consequences:** The tests were written but not run (no live calls were allowed in the session that added them), so the first real `pytest -m live` may need small fixes (model names, region, the schema-output expectation on a given endpoint). They prove a transport works, not output quality.
 - **Evidence / source:** `tests/conftest.py`, `tests/test_live_transports.py`; checked offline that `-m live` without keys skips all four and `-m ''` skips them even with keys set.
+
+## D50. Incremental regeneration compares content, not ids, and stops short of relabelling topics (2026-12-02; status: accepted)
+- **Context:** After a document edit the only options were to keep the old set (silently stale) or regenerate it all, losing reviewed rows and spending the full budget (backlog A3). Chunk ids are positions and shift with edits.
+- **Decision:** `generate --merge-into SET --incremental` (module `incremental.py`) marks a question `needs_reground` when a supporting quote no longer occurs in the current chunks of its source file or the file is gone, and sets `GenerationOptions.focus_chunk_ids` to the chunks whose normalized-text hash is not in `chunk_fingerprints.json`, which every `generate` run now writes beside its set. Focused topics and windows are cut from the new chunks only; quotas weigh only them. With no new chunk, no model is called. There is no new setting.
+- **Alternatives:** compare chunk ids - an early edit shifts every later id, so everything would look new; store the whole previous corpus - copies internal documents into outputs; re-run topic discovery and relabel kept questions - needs a mapping from old to new topics and a reviewer's say on each rename, left as limitation 4 and 9.
+- **Consequences:** Hash newness over-generates when an edit shifts chunk boundaries and under-checks boundary and broad questions (limitation 9). The `reground` command does the repair. Verified offline with fake LLMs only: the staleness and focus logic is tested, but the quality of questions generated from partial windows was not measured on a real corpus.
+- **Evidence / source:** `tests/test_incremental.py`, `tests/test_cli.py::test_generate_incremental_*`.

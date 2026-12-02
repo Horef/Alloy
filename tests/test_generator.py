@@ -1853,7 +1853,7 @@ def test_generation_options_are_built_from_settings_by_field_name(tmp_path):
     assert options.question_type_targets == tuple(settings.question_type_targets.items())
     # Every option with a setting of the same name takes its value; only per-run fields keep defaults.
     per_run = {"requested_topic", "requested_topic_count", "excluded_questions", "planned_budgets",
-               "topic_quotas", "boundary_quotas", "max_questions"}
+               "topic_quotas", "boundary_quotas", "max_questions", "focus_chunk_ids"}
     for item in fields(GenerationOptions):
         if item.name not in per_run and item.name not in ("mode", "concurrency", "question_type_targets"):
             assert getattr(options, item.name) == getattr(settings, item.name), item.name

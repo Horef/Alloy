@@ -32,6 +32,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_graph_build.py` | Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels. |  |
 | `test_hebrew_text.py` | Tests of hebrew_text: normalization, prefix stems, similarity, stems and number words. |  |
 | `test_history.py` | Tests for history loaders: output directories, legacy records, insights status and run contracts. |  |
+| `test_incremental.py` | Tests for incremental regeneration: stale-question detection, new-chunk detection and focused windows. |  |
 | `test_insights.py` | Tests for insights: evidence validation, the prompt budget, and embedding insights in the report. |  |
 | `test_io.py` | Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing. |  |
 | `test_live_transports.py` | Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`). |  |

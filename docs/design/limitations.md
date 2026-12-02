@@ -48,3 +48,12 @@ mitigate them.
    turned into abstention questions, which made the chatbot look as if it hallucinated (corpus B:
    10.9% before the 2026-11-06 relabel, 4.9% after). Check each still-refused row against the documents
    before relabelling it as an abstention.
+9. **Incremental regeneration is partial (D50, section 11.12).** `generate --merge-into SET --incremental`
+   marks questions whose quote no longer occurs `needs_reground` and generates only from new chunks,
+   but it does not re-check boundary questions (a new document can make an abstain question
+   answerable; review them against the new documents), does not
+   refresh broad questions, and does not relabel topics: kept questions keep their old topic name while
+   new ones use the rebuilt graph's names, so one theme can appear under two names (limitation 4). A new
+   chunk whose generation fell short is recorded as seen in `chunk_fingerprints.json`, so a later
+   incremental run will not retry it. Chunk newness is by text hash, so an edit that shifts chunk
+   boundaries in a long file marks the later chunks new too (over-generation, never under-detection).
