@@ -4,7 +4,7 @@ Updated 2026-12-02. Snapshot only - overwrite each session; history is in `docs/
 ## Workstreams
 | Workstream | Where | State | Next |
 |---|---|---|---|
-| Personalized questions | `docs/plans/personalized-questions.md` | round 3 run live on corpora A and B (medium); round 4 fixes in progress; steps 5-6 built offline | merge round 4, re-run live, first live evaluation with `--persona-delivery prompt_prefix` |
+| Personalized questions | `docs/plans/personalized-questions.md` | round 4 run live on corpora A and B (medium); steps 5-6 built offline | owner reviews the v4 Excel files and the schema suggestions; fix duplicate merge and band-edge personas; first live evaluation with `--persona-delivery prompt_prefix` |
 | Architecture review backlog | `docs/plans/improvement-backlog.md` | all items built except E2 (waits for the live v5 judge run) | v5 judge run, then decide E2 |
 | Corpus D question set (76 PDFs, up to 800 questions) | git-ignored corpus folder | converted (converter v2); `plan` running | `generate --plan` on a fresh daily quota |
 
@@ -15,7 +15,7 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 |---|---|
 | Whole offline suite after waves 1-3, the refactors and D51 | `python -m pytest -q` → 738 passed, 4 live tests deselected; `python tools/docmap.py check` → 0 errors, 2026-12-02 |
 | Gemini 4 models with per-role thinking levels (D22, D51: generation `medium`, judge and conversion `low`); Neon as `verify_model` for the D19 check and D20 vote (D23) | Offline tests; live: judge pilot on 37 corpus A golden rows (low = medium on 36/37 and all 7 audited rows), personal generation on corpus A at both levels, 2026-12-02. Neon not yet used live |
-| Personalized questions round 3 (D24-D26): required `otherwise` decision, `min_age` persona constraints, Hebrew number words | Live `generate-personal` (medium), 2026-12-02: corpus A 28 rules (5 exclusive), 77 questions, 25-question read 19 OK / 6 weak / 0 wrong; corpus B 50 rules (25 exclusive), 162 questions, 21 OK / 3 weak / 1 wrong. Owner Excel files in each corpus's `outputs/personal-v3-20261202/` |
+| Personalized questions rounds 3-4 (D24-D26, D52-D55): required `otherwise`, `min_age`/`date_gap`/`absent_when` persona constraints, Hebrew number words, unexpressed conditions skip a rule, clarifications name the decision | Live `generate-personal` round 4 (medium, concurrency 6), 2026-12-02: corpus A 62 questions, 25-question read 24 OK / 1 weak / 0 wrong; corpus B 179 questions, 19 OK / 6 weak / 0 wrong; no under-age recruits (round 3: 15 and 19 personas). Owner Excel files in each corpus's `outputs/personal-v4-20261202/` |
 | PDF conversion converter v2: Hebrew text layers without spaces no longer reject correct transcriptions | Corpus D (1,556 pages): local fallback 38% → 11% after re-verifying from the call cache (0.4M tokens), 2026-12-02 |
 | Cache fingerprints from the import closure (D21) | `tests/test_contracts.py` (each stage covers its closure), 2026-12-02 |
 | Judge fixes E3, E4, E5, E7, E10 (D32-D36); `unsupported_answer` (D45); calibration-export/merge, McNemar and intervals (D40-D42); persona delivery and personal judging (D44) | Offline tests only, 2026-12-02. **Not run live** |
@@ -26,12 +26,12 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 
 ## Known limitations (README "Current limitations"; details in `docs/design/limitations.md`)
 - Most of today's evaluation and generation changes are verified offline only (fake LLMs).
-- Personal questions: duplicate band rules are not merged, persona recruitment dates can precede age 18, conditions no profile field expresses are dropped (one wrong question on corpus B); round 4 addresses these. Persona delivery to the platform (D17) is still open.
+- Personal questions: 71% (A) / 78% (B) of extracted rules need a condition no profile field holds (activity level, rank, Arava, lone soldier, ...) and give no question; some named duplicate rules still are not merged; a persona on a band edge shared by two rules gets conflicting answers (21 of 109 corpus B "applies" questions); the two family-status fields of corpus A can contradict. Persona delivery to the platform (D17) is still open.
 - Silver references and variant wording still need human review; the judge is calibrated by a 29-row audit, not yet a kappa study (`calibration-export` now exists).
 - Corpus D: 166 of 1,556 pages kept the local text (some with glued words).
 
 ## Next actions
-1. Merge personal round 4; re-run `generate-personal` on corpora A and B; owner reviews the Excel files.
+1. Owner: review the v4 Excel files; decide the schema additions (activity level, rank code, Arava, lone-soldier and fighter flags as aliases or fields) that would turn skipped rules into questions. Code: duplicate merge for the named pairs, avoid band-edge personas, tie the two family-status fields.
 2. Corpus D: `generate --plan` (up to 800 user-facing questions) on a fresh daily quota; `review-export`.
 3. Live v5 `evaluate-file` on both golden sets (second vote + Neon verify model, unsupported_answer, intervals); compare with v4 using the new McNemar test; then decide E2.
 4. First live evaluation of personal questions with `--persona-delivery prompt_prefix` and a `none` control.

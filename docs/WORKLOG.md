@@ -19,4 +19,6 @@ Changed: project-foundations scaffolding 5.6.0 → 6.2.2 (docmap package, AGENTS
 
 Not run live: the evaluation changes, calibration, persona delivery, generation fixes, refactors, incremental mode and the live smoke tests (offline fake LLMs only). Helper usage: about 2,860 Copilot AIC across 12 helpers (two Kiro helpers still running).
 
-Next: personal round 4 (helper running: duplicate rules, persona recruitment dates, unexpressed conditions, `max_rules`, clarify wording); corpus D `generate --plan`; live v5 judge run, then E2.
+Personal round 4 (D52-D55, merged the same day) run live at concurrency 6 (about 20 minutes for both corpora; round 3 ran at 1): corpus A 62 questions (0.57M tokens), read 24 OK / 1 weak / 0 wrong; corpus B 179 questions (1.83M tokens), read 19 OK / 6 weak / 0 wrong. No under-age recruits; the couples-only rule gives no question. 71% / 78% of extracted rules name a condition no profile field holds and are skipped; named duplicate pairs are still not merged; band-edge personas conflict on 21 corpus B questions.
+
+Next: owner reviews the v4 Excel files and the schema suggestions; corpus D `generate --plan`; live v5 judge run, then E2.
