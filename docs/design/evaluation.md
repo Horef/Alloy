@@ -189,7 +189,8 @@ order:
 10. Some claims correct: `partial_too_much` if the scope is too long, else `partial_too_little`.
     "Too long" is a count (E7, D36): `derive_scope` makes the scope `too_much` when
     `answer_extraneous_claims >= evaluation.too_much_extraneous_claims`; below it a judge label of
-    `too_much` reads as `exact`, and `too_little` is kept. The result is stored in
+    `too_much` reads as `exact`. Missing content outranks extra content: a `too_little` label or a missed
+    required point keeps the scope `too_little` whatever the extraneous count (v5 live run, 2026-12-02). The result is stored in
     `scores.answer_scope_derived` (CSV "היקף התשובה לפי טענות עודפות") next to the judge's own
     `answer_scope` label, which stays unchanged in the record so the two can be compared. With the threshold
     `0` the derived scope is empty and the label decides, as before. The noise study saw unchanged rows swap

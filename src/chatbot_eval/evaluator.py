@@ -475,9 +475,16 @@ def _reconcile_false_claims(scores: JudgeScores) -> None:
 def derive_scope(scores: JudgeScores, too_much_extraneous_claims: int) -> str:
     """E7: the answer's scope for `classify`. With a threshold, `too_much` is a count (extraneous claims
     reach it) instead of the judge's holistic label, which flipped between runs on identical answers; a
-    label of `too_much` below the threshold reads as `exact`. 0 returns "": the judge's label decides."""
+    label of `too_much` below the threshold reads as `exact`. 0 returns "": the judge's label decides.
+
+    Missing content outranks extra content: an answer that misses a required point (or that the judge
+    labels `too_little`) stays `too_little` whatever its extraneous count (v5 live run, 2026-12-02: two
+    of six derived `too_much` rows also missed a reference point)."""
     if too_much_extraneous_claims <= 0:
         return ""
+    misses_a_point = scores.required_points_total > 0 and scores.answer_points_correct < scores.required_points_total
+    if scores.answer_scope == "too_little" or misses_a_point:
+        return "too_little"
     if scores.answer_extraneous_claims >= too_much_extraneous_claims:
         return "too_much"
     return "exact" if scores.answer_scope == "too_much" else scores.answer_scope

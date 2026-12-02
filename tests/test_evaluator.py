@@ -65,6 +65,27 @@ def test_too_much_is_derived_from_the_extraneous_claim_count_and_the_label_stays
     assert legacy.outcome == Outcome.PARTIAL_TOO_MUCH and legacy.scores.answer_scope_derived == ""
 
 
+def test_a_missing_point_outranks_extraneous_claims():
+    # The judge says too_little and counts 3 extraneous claims: missing content wins.
+    assert _scope_run("too_little", 3, 3).scores.answer_scope_derived == "too_little"
+    # A missed reference point with an "exact" label and 4 extraneous claims is still too_little.
+    item = SilverQuestion(id="Q1", topic="x", question="q", expected_answer="a b", reference_claims=["a", "b"])
+    judged = scores(required=2, addressed=2, correct=1, scope="exact")
+    judged.claim_assessments = [ClaimAssessment(claim_id="C001", addressed=True, correct=True),
+                                ClaimAssessment(claim_id="C002", addressed=False, correct=False)]
+    judged.answer_extraneous_claims = 4
+
+    class Judge:
+        def generate(self, prompt, schema, model):
+            return judged.model_copy(deep=True)
+
+    record = Evaluator(object(), Judge(), "judge", too_much_extraneous_claims=3).judge_results(
+        [(item, ChatbotResult(question_id="Q1", answer="תשובה"))],
+    )[0]
+    assert record.scores.answer_scope_derived == "too_little"
+    assert record.outcome != Outcome.PARTIAL_TOO_MUCH
+
+
 def test_answer_or_clarify_accepts_either_comprehensive_answer_or_clarification():
     """An 'answer_or_clarify' ambiguous variant is an ANSWER task (its reference is the parent's
     comprehensive answer), but a clarifying question is an equally valid response."""
