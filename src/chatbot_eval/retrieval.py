@@ -228,13 +228,20 @@ class ChunkRetriever:
         similarities = [cosine(query_vector, vector) for vector in self._chunk_vectors]
         return sorted(range(len(self.chunks)), key=lambda index: -similarities[index])
 
-    def rank(self, query: str, limit: int) -> list[Chunk]:
-        """Top ``limit`` chunks for ``query``; chunks with no lexical or dense signal are omitted."""
+    def rank(self, query: str, limit: int, files: set[str] | None = None) -> list[Chunk]:
+        """Top ``limit`` chunks for ``query``; chunks with no lexical or dense signal are omitted.
+
+        With ``files`` only chunks of those files are ranked, so the limit applies inside them rather
+        than to the whole corpus.
+        """
         if limit <= 0 or not self.chunks:
             return []
         scores = self._bm25.scores(query_terms(query))
         lexical = [index for index in sorted(range(len(scores)), key=lambda i: -scores[i]) if scores[index] > 0]
         dense = self._dense_order(query)
+        if files is not None:
+            lexical = [index for index in lexical if self.chunks[index].file in files]
+            dense = [index for index in dense if self.chunks[index].file in files]
         if not dense:
             return [self.chunks[index] for index in lexical[:limit]]
         fused: Counter = Counter()

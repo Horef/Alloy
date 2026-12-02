@@ -216,14 +216,16 @@ box. For each question it returns:
 
 **Step 2: ground every key point.** The map shows only titles, so the model could name an area the
 documents do not support. `_ground_broad` drops points that cite no valid map document. For each
-remaining point, it ranks the corpus by the point's text with BM25 (section 8) and keeps the two
-best chunks from the cited documents. If none rank, it falls back to the document's first chunk. One
+remaining point, it ranks only the cited documents' chunks by the point's text with BM25 (section 8)
+and keeps the two best (the ranking is inside the cited files, so a large corpus cannot push the cited
+document out of a corpus-wide top list). If none rank, it falls back to the document's first chunk. One
 check call (`BROAD_CHECK_PROMPT`) then reads those chunks and decides, point by point, whether the
 evidence states the point. A point is kept only if it is marked supported and cites a chunk that was
 actually shown. A question with fewer than `broad_min_key_points` supported points is rejected.
 
 The supported points become the question's `reference_claims`, and their chunks become its
-`sources`. The question type is `cross_document` when those chunks span several files and
+`sources`. When any point was dropped, the overview `expected_answer` (which may state it) is replaced
+by the supported points joined with "; "; the model's overview is kept only when every point survived. The question type is `cross_document` when those chunks span several files and
 `document_wide` otherwise. Unlike canonical questions, broad questions carry no verbatim quotes. A
 key point names an area, such as "החזרי נסיעה", that is rarely one sentence of text. The model check
 is therefore the grounding guarantee: deterministic validation still applies, but quote provenance

@@ -1473,3 +1473,76 @@ def test_broad_question_without_enough_supported_points_is_rejected():
         chunks, bundle, corpus_questions=1, population_limit=0, min_points=2, rejected=rejected,
     ) == []
     assert rejected["broad_too_few_supported_points"] == 2
+
+
+def _broad_llm(check):
+    from chatbot_eval.models import BroadKeyPoint, BroadQuestionBatch, GeneratedBroadQuestion
+
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            if schema is BroadQuestionBatch:
+                return BroadQuestionBatch(questions=[GeneratedBroadQuestion(
+                    question="מה מגיע לי?", level="topic" if "TOPIC:" in prompt else "corpus", min_key_points=2,
+                    key_points=[
+                        BroadKeyPoint(point="מענק חודשי לעובד בודד", document_ids=["D01"]),
+                        BroadKeyPoint(point="בית עובד", document_ids=["D02"]),
+                        BroadKeyPoint(point="חופשה מיוחדת", document_ids=["D03"]),
+                    ],
+                    expected_answer="מענק, דיור וחופשה.",
+                )])
+            return check(prompt)
+
+    return FakeLLM()
+
+
+def test_broad_answer_is_rebuilt_from_supported_points_when_a_point_is_dropped():
+    from chatbot_eval.models import BroadPointVerdict, BroadSupportCheck
+
+    chunks, bundle = _broad_corpus()
+
+    def check(prompt):
+        return BroadSupportCheck(verdicts=[
+            BroadPointVerdict(point_id=1, supported=True, source_ids=["a.md#chunk-1"]),
+            BroadPointVerdict(point_id=2, supported=True, source_ids=["b.md#chunk-1"]),
+            BroadPointVerdict(point_id=3, supported=False),
+        ])
+
+    [question] = SilverSetGenerator(_broad_llm(check), "m").generate_broad(
+        chunks, bundle, corpus_questions=1, population_limit=0, min_points=2, rejected=Counter(),
+    )[:1]
+    assert question.reference_claims == ["מענק חודשי לעובד בודד", "בית עובד"]
+    assert "חופשה" not in question.expected_answer
+    assert question.expected_answer == "מענק חודשי לעובד בודד; בית עובד"
+
+
+def test_broad_evidence_is_ranked_inside_the_cited_files_not_the_corpus_top_60():
+    from chatbot_eval.models import BroadPointVerdict, BroadSupportCheck
+
+    distractors = [
+        Chunk(f"x.md#chunk-{n}", "x.md", "d", "מענק חודשי לעובד בודד. " * 20 + f"מקרה {n}")
+        for n in range(1, 71)
+    ]
+    chunks = [
+        Chunk("a.md#chunk-1", "a.md", "d", '---\ntitle: "מסמך"\n---\nסעיף כללי על נהלי העבודה.'),
+        Chunk("a.md#chunk-2", "a.md", "d", "פרט קטן: מענק חודשי לעובד בודד משולם עד העשירי בחודש."),
+        Chunk("b.md#chunk-1", "b.md", "d", "עובד בודד זכאי לבית עובד."),
+        Chunk("c.md#chunk-1", "c.md", "d", "עובד בודד זכאי לחופשה מיוחדת."),
+        *distractors,
+    ]
+    bundle = _bundle(chunks, [("סיוע", 5, [c.id for c in chunks[:4]])])
+
+    def check(prompt):
+        # Supported only if the evidence the model is shown contains the real passage.
+        shown = "[SOURCE_ID: a.md#chunk-2]" in prompt
+        return BroadSupportCheck(verdicts=[
+            BroadPointVerdict(point_id=1, supported=shown, source_ids=["a.md#chunk-2"] if shown else []),
+            BroadPointVerdict(point_id=2, supported=True, source_ids=["b.md#chunk-1"]),
+            BroadPointVerdict(point_id=3, supported=True, source_ids=["c.md#chunk-1"]),
+        ])
+
+    rejected = Counter()
+    questions = SilverSetGenerator(_broad_llm(check), "m").generate_broad(
+        chunks, bundle, corpus_questions=1, population_limit=0, min_points=3, rejected=rejected,
+    )
+    assert questions and "מענק חודשי לעובד בודד" in questions[0].reference_claims
+    assert rejected["broad_point_unsupported"] == 0

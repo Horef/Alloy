@@ -1658,7 +1658,7 @@ class SilverSetGenerator:
         retriever = self._retriever(chunks)
         evidence: list[Chunk] = []
         for point, files in points:
-            related = [chunk for chunk in retriever.rank(point, 60) if chunk.file in files][:2]
+            related = retriever.rank(point, 2, files)
             related = related or [next(chunk for chunk in chunks if chunk.file in files)]
             evidence.extend(chunk for chunk in related if chunk not in evidence)
         shown = _renderable_chunks(evidence)
@@ -1691,7 +1691,8 @@ class SilverSetGenerator:
             id="B0000",
             topic=topic_name or "שאלות כלליות",
             question=candidate.question.strip(),
-            expected_answer=candidate.expected_answer.strip() or "; ".join(supported),
+            # The overview answer may state points that were dropped; rebuild it from the supported ones.
+            expected_answer=(candidate.expected_answer.strip() if len(supported) == len(candidate.key_points) else "") or "; ".join(supported),
             rationale=" ".join(part for part in (candidate.scope.strip(), candidate.rationale.strip()) if part),
             question_type=(
                 QuestionType.CROSS_DOCUMENT if len({chunk.file for chunk in sources}) > 1 else QuestionType.DOCUMENT_WIDE
