@@ -238,6 +238,10 @@ def build_parser() -> argparse.ArgumentParser:
     reground.add_argument("--output", type=Path, default=Path("outputs/questions-regrounded"), help="Destination for the regrounded silver CSV/JSONL")
     reground.add_argument("--all", action="store_true", help="Re-ground every answerable question, not only those marked needs_reground")
     reground.add_argument("--evidence-limit", type=int, default=12, help="Maximum candidate chunks offered to the model per question")
+    reground.add_argument(
+        "--no-rewrite", action="store_true",
+        help="Refuse an answer that cannot be grounded as written instead of rewriting it from the documents",
+    )
     _add_cache_arguments(reground)
 
     add_broad = commands.add_parser(
@@ -1116,7 +1120,7 @@ def main(argv: list[str] | None = None) -> int:
             inputs=[args.questions, args.documents],
             parameters={
                 "target_count": len(targets), "total_questions": len(all_questions),
-                "reground_all": args.all, "evidence_limit": args.evidence_limit,
+                "reground_all": args.all, "evidence_limit": args.evidence_limit, "rewrite": not args.no_rewrite,
                 "reground_fingerprint": reground_fingerprint(),
                 "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
             },
@@ -1129,16 +1133,21 @@ def main(argv: list[str] | None = None) -> int:
             )
             target_ids = {q.id for q in targets}
             regrounded_count = 0
+            rewritten_ids: list[str] = []
             failures: list[dict] = []
             merged: list[SilverQuestion] = []
             for question in all_questions:
                 if question.id not in target_ids:
                     merged.append(question)
                     continue
-                updated, reason = generator.reground_one(question, chunks, evidence_limit=args.evidence_limit)
+                updated, reason = generator.reground_one(
+                    question, chunks, evidence_limit=args.evidence_limit, rewrite=not args.no_rewrite,
+                )
                 if updated is not None:
                     merged.append(updated)
                     regrounded_count += 1
+                    if reason == "reference_rewritten":
+                        rewritten_ids.append(question.id)
                 else:
                     # Keep the original row untouched; record why it could not be regrounded.
                     merged.append(question)
@@ -1147,13 +1156,15 @@ def main(argv: list[str] | None = None) -> int:
             csv_path, jsonl_path = write_questions(merged, args.output)
             manifest.complete(
                 question_count=len(merged), regrounded=regrounded_count,
+                rewritten=len(rewritten_ids), rewritten_ids=rewritten_ids[:200],
                 failed=len(failures), failures=failures[:50],
                 reground_fingerprint=reground_fingerprint(),
                 cache=cache.summary(),
                 outputs=input_inventory([csv_path, jsonl_path]),
             )
         print(
-            f"Re-grounded {regrounded_count}/{len(targets)} targeted questions.\n"
+            f"Re-grounded {regrounded_count}/{len(targets)} targeted questions"
+            f"{f' ({len(rewritten_ids)} with the answer rewritten from the documents)' if rewritten_ids else ''}.\n"
             f"Silver CSV: {csv_path}\nProvenance JSONL: {jsonl_path}"
         )
         if failures:

@@ -25,9 +25,12 @@ review file never has to reconstruct provenance, and a reviewer cannot accidenta
 
 **`reground`** regenerates only grounding (sources, quotes, claims) for questions whose text changed.
 Evidence is ranked by the edited question and answer, always includes the previously cited sources,
-and puts first any chunks a reviewer's `source_hint` names or quotes. The model must echo the fixed
-question and answer unchanged, and its output passes the same `validate_candidate`. Success resets the
-row to `pending` for re-approval.
+and puts first any chunks a reviewer's `source_hint` names or quotes. The model returns grounding only
+(`source_ids`, `supporting_quotes`, `reference_claims`); the candidate is built in code from the fixed
+question and answer, so a long answer can no longer fail on re-typing, and it passes the same
+`validate_candidate`. When the answer cannot be grounded as written, `reground` rewrites it from the
+documents (section 11.11 of [generation.md](generation.md)). Success resets the row to `pending` for
+re-approval.
 
 **`revary`** regenerates only variants, keeping reviewed canonical and boundary questions untouched.
 **`add-broad`** adds or replaces broad questions using the cached graph.

@@ -163,6 +163,15 @@ class QuestionBatch(BaseModel):
     questions: list[GeneratedQuestion]
 
 
+class RegroundGrounding(BaseModel):
+    """Grounding only, for a question and answer that are fixed in code (the ``reground`` model call
+    never re-types them). Empty lists mean the evidence does not support the answer."""
+
+    source_ids: list[str] = Field(default_factory=list)
+    supporting_quotes: list[EvidenceQuote] = Field(default_factory=list)
+    reference_claims: list[str] = Field(default_factory=list)
+
+
 class AnswerabilityCheck(BaseModel):
     """Whether corpus-wide retrieved evidence answers a proposed boundary question."""
 

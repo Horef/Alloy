@@ -34,12 +34,17 @@ mitigate them.
    its pages are verified against the text layer, but pages without one cannot be verified.
 7. **Generated system prompts are starting points** that a manager must review; they are not a
    security control.
-8. **`reground` is all-or-nothing on free-text team answers.** `reground_one` returns no grounding
-   when any point of a team-written reference is not in the evidence (extra details, wording or
-   number mismatches, a link or figure the KB lacks) or when the model re-types the answer
-   differently (`model_altered_expected_answer`, seen on long answers). On the 2026-11-01 team
+8. **`reground` rewrites a team answer only as far as the documents support it.** Before the 2026-12-02
+   change, `reground_one` returned no grounding when any point of a team-written reference was not
+   in the evidence (extra details, wording or number mismatches, a link or figure the KB lacks) or
+   when the model re-typed the answer differently (`model_altered_expected_answer`, seen on long
+   answers). The model no longer re-types the answer, and an answer that cannot be grounded as
+   written is rewritten from question-targeted evidence (`reference_rewritten`, team answer kept in
+   the notes, row `pending`). It is still refused when retrieval misses the evidence or the
+   documents support nothing, and a rewrite can drop a point the team knows is right (the
+   reviewer sees both answers). Verified offline with fake LLMs only, not live. History: on the 2026-11-01 team
    review, 40 of 89 refused rows were in fact answerable from the KB; retrieval was not the cause
    (evidence limit 30 or question-only ranking regrounded 0-3 of 89). The rows that failed were then
    turned into abstention questions, which made the chatbot look as if it hallucinated (corpus B:
-   10.9% before the 2026-11-06 relabel, 4.9% after). Until `reground` can rewrite a reference from
-   the KB, check each refused row against the documents before relabelling it as an abstention.
+   10.9% before the 2026-11-06 relabel, 4.9% after). Check each still-refused row against the documents
+   before relabelling it as an abstention.

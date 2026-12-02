@@ -869,8 +869,8 @@ recorded in `run_manifest.json`. The merged `silver_questions.csv`/`.jsonl` flow
 
 When a reviewer edits a question or its expected answer, `review-merge` flags the row
 `needs_reground` because the stored sources, supporting quotes, and reference claims may no longer
-match the new text. `reground` refreshes only that grounding — it never rewrites the question or
-answer. It reuses the same evidence selection and the same deterministic validation as `generate`
+match the new text. `reground` refreshes that grounding and never rewrites the question; it rewrites
+the answer only when the documents do not support it as written (below). It reuses the same evidence selection and the same deterministic validation as `generate`
 (verbatim-quote checks, source-ID existence, per-type document/cross-document constraints), so a
 regrounded question is grounded to the same standard as a freshly generated one.
 
@@ -884,10 +884,14 @@ chatbot-eval --config config.toml reground \
 For each targeted question the model receives the fixed question and expected answer plus candidate
 document chunks (ranked by overlap with the edited text, and always including any previously cited
 sources), and must return fresh `source_ids`, verbatim `supporting_quotes`, and `reference_claims`
-for that exact question. The model is required to echo the fixed text unchanged; if it alters the
-question or answer, or if the grounding fails validation, the row is left untouched and the reason is
-recorded. Successfully regrounded rows are reset to `review_status=pending` so a human re-approves
-them before evaluation.
+for that exact question. The question and answer are never re-typed by the model: the candidate is
+built in code from the fixed text. If the grounding fails validation (an unsupported extra detail, a
+number or wording the documents do not have), the answer is rewritten from the documents instead of
+refused: the completeness check runs on it against evidence ranked by the question, and a supported
+answer replaces the team's, with `reference_rewritten` recorded and the team's answer appended to
+`reviewer_notes`. The row is left untouched, with the reason recorded, only when the documents
+support no answer (or with `--no-rewrite`). Every changed row is reset to `review_status=pending`
+so a human re-approves it before evaluation; review the rewritten ones first.
 
 A reviewer's `source_hint` guides the evidence search. Documents it names by file name, page link
 (the page slug), front-matter `id`, or title contribute their chunks most related to the question,
@@ -902,11 +906,12 @@ quotes must still come verbatim from the evidence.
 | `--output DIR` | `outputs/questions-regrounded` | Destination for the regrounded silver CSV/JSONL. |
 | `--all` | off | Re-ground every answerable answer-task question, not only those marked `needs_reground`. |
 | `--evidence-limit N` | `12` | Maximum candidate chunks offered to the model per question. Raise it when the true evidence is not ranked into the default window. |
+| `--no-rewrite` | off | Refuse an answer that cannot be grounded as written (left unchanged with the reason) instead of rewriting it from the documents. |
 | `--cache-dir DIR` / `--refresh-cache` / `--no-cache` | config value | Shared document-analysis cache controls (chunking is cached and reused). |
 
 Only answerable answer-task questions can be regrounded. Clarification, abstention, and unanswerable
 questions have no factual claims and are skipped with a recorded reason. A `run_manifest.json`
-records how many were regrounded, how many failed, and why. Questions that could not be regrounded
+records how many were regrounded, which were rewritten (`rewritten`, `rewritten_ids`), how many failed, and why. Questions that could not be regrounded
 keep their `needs_reground` status so they remain visible.
 
 ## Workflow 3b: regenerate user variations only

@@ -13,7 +13,7 @@ from chatbot_eval.generator import (
 )
 from chatbot_eval.graph import GraphBundle, GraphNode, GraphTopic, KnowledgeGraph, build_edges
 from chatbot_eval.graph_build import GraphBuilder
-from chatbot_eval.models import EvidenceQuote, ExpectedBehavior, GeneratedQuestion, GeneratedVariation, NodeSignals, QuestionBatch, QuestionForm, QuestionType, SilverQuestion, SourceRef, TopicCandidate, TopicMap, VariationBatch
+from chatbot_eval.models import EvidenceQuote, ExpectedBehavior, GeneratedQuestion, GeneratedVariation, NodeSignals, QuestionBatch, RegroundGrounding, QuestionForm, QuestionType, SilverQuestion, SourceRef, TopicCandidate, TopicMap, VariationBatch
 
 
 def _bundle(chunks, topics):
@@ -506,16 +506,13 @@ def test_reground_one_regenerates_grounding_and_resets_status():
 
     class RegroundLLM:
         def generate(self, prompt, schema, model, *, required_fields=None):
-            assert schema is QuestionBatch
+            assert schema is RegroundGrounding
             assert "מהו הסכום?" in prompt  # fixed question is injected
-            return QuestionBatch(questions=[GeneratedQuestion(
-                question="מהו הסכום?", expected_answer="הסכום הוא 100 שקלים",
-                answerable=True, difficulty="medium", rationale="",
+            return RegroundGrounding(
                 source_ids=["a.md#chunk-1"],
-                question_type=QuestionType.BASIC_KNOWLEDGE,
                 reference_claims=["הסכום הוא 100 שקלים"],
                 supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="הסכום הוא 100 שקלים")],
-            )])
+            )
 
     generator = SilverSetGenerator(RegroundLLM(), "model")
     updated, reason = generator.reground_one(_answerable_question(), chunks)
@@ -528,6 +525,24 @@ def test_reground_one_regenerates_grounding_and_resets_status():
     # Fixed identity is preserved.
     assert updated.id == "Q0001"
     assert updated.question == "מהו הסכום?"
+
+
+def test_reground_keeps_a_long_team_answer_verbatim_because_the_model_never_retypes_it():
+    long_answer = "הסכום הוא 100 שקלים. " + "פרט נוסף על התהליך, כולל כל השלבים והחריגים.  " * 30
+    question = _answerable_question().model_copy(update={"expected_answer": long_answer})
+    chunks = [Chunk("a.md#chunk-1", "a.md", "document", "הסכום הוא 100 שקלים לכל עובד.")]
+
+    class RegroundLLM:
+        def generate(self, prompt, schema, model, *, required_fields=None):
+            return RegroundGrounding(
+                source_ids=["a.md#chunk-1"], reference_claims=["הסכום הוא 100 שקלים"],
+                supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="הסכום הוא 100 שקלים")],
+            )
+
+    updated, reason = SilverSetGenerator(RegroundLLM(), "model").reground_one(question, chunks)
+    assert reason is None
+    assert updated.expected_answer == long_answer
+    assert updated.question == question.question
 
 
 def _hint_corpus():
@@ -563,12 +578,10 @@ def test_reground_puts_hinted_evidence_first_and_shows_the_hint():
     class RegroundLLM:
         def generate(self, prompt, schema, model, *, required_fields=None):
             prompts.append(prompt)
-            return QuestionBatch(questions=[GeneratedQuestion(
-                question="כמה ימי אבל מגיעים?", expected_answer="שבעה ימים", answerable=True, difficulty="easy",
-                rationale="", source_ids=["a.md#chunk-2"], question_type=QuestionType.BASIC_KNOWLEDGE,
-                reference_claims=["שבעה ימים"],
+            return RegroundGrounding(
+                source_ids=["a.md#chunk-2"], reference_claims=["שבעה ימים"],
                 supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-2", quote="חופשת אבל של שבעה ימים")],
-            )])
+            )
 
     question = SilverQuestion(
         id="Q-manual-1", topic="t", question="כמה ימי אבל מגיעים?", expected_answer="שבעה ימים",
@@ -585,39 +598,89 @@ def test_reground_one_rejects_non_verbatim_quote():
 
     class BadQuoteLLM:
         def generate(self, prompt, schema, model, *, required_fields=None):
-            return QuestionBatch(questions=[GeneratedQuestion(
-                question="מהו הסכום?", expected_answer="הסכום הוא 100 שקלים",
-                answerable=True, difficulty="medium", rationale="",
-                source_ids=["a.md#chunk-1"],
-                question_type=QuestionType.BASIC_KNOWLEDGE,
-                reference_claims=["הסכום הוא 100 שקלים"],
+            return RegroundGrounding(
+                source_ids=["a.md#chunk-1"], reference_claims=["הסכום הוא 100 שקלים"],
                 supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="ציטוט שלא קיים במקור")],
-            )])
+            )
 
     generator = SilverSetGenerator(BadQuoteLLM(), "model")
-    updated, reason = generator.reground_one(_answerable_question(), chunks)
+    updated, reason = generator.reground_one(_answerable_question(), chunks, rewrite=False)
     assert updated is None
     assert reason == "quote_not_verbatim"
 
 
-def test_reground_one_rejects_altered_question_text():
+def test_reground_one_returns_no_grounding_when_the_model_finds_none():
     chunks = [Chunk("a.md#chunk-1", "a.md", "document", "הסכום הוא 100 שקלים.")]
 
-    class AlteringLLM:
+    class EmptyLLM:
         def generate(self, prompt, schema, model, *, required_fields=None):
-            return QuestionBatch(questions=[GeneratedQuestion(
-                question="שאלה אחרת לגמרי", expected_answer="הסכום הוא 100 שקלים",
-                answerable=True, difficulty="medium", rationale="",
-                source_ids=["a.md#chunk-1"],
-                question_type=QuestionType.BASIC_KNOWLEDGE,
-                reference_claims=["הסכום הוא 100 שקלים"],
-                supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="הסכום הוא 100 שקלים")],
-            )])
+            return RegroundGrounding(source_ids=[], reference_claims=[], supporting_quotes=[])
 
-    generator = SilverSetGenerator(AlteringLLM(), "model")
-    updated, reason = generator.reground_one(_answerable_question(), chunks)
-    assert updated is None
-    assert reason == "model_altered_question"
+    updated, reason = SilverSetGenerator(EmptyLLM(), "model").reground_one(_answerable_question(), chunks, rewrite=False)
+    assert updated is None and reason == "model_returned_no_grounding"
+
+
+class _RewriteLLM:
+    """Grounding of the team answer fails (non-verbatim quote); the completeness pass returns ``review``."""
+
+    def __init__(self, review):
+        self.review = review
+        self.schemas = []
+
+    def generate(self, prompt, schema, model, *, required_fields=None):
+        from chatbot_eval.models import AnswerCompletenessReview
+
+        self.schemas.append(schema)
+        if schema is RegroundGrounding:
+            return RegroundGrounding(
+                source_ids=["a.md#chunk-1"], reference_claims=["x"],
+                supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="ציטוט שלא קיים במקור")],
+            )
+        assert schema is AnswerCompletenessReview
+        assert "automatically failed" in prompt  # the model is told why the answer is being re-checked
+        return self.review
+
+
+def _team_question():
+    return _answerable_question().model_copy(update={
+        "expected_answer": "הסכום הוא 100 שקלים וגם 50 שקלים נוספים", "reviewer_notes": "הערת צוות",
+    })
+
+
+def test_reground_rewrites_a_partly_unsupported_team_answer_from_the_evidence():
+    from chatbot_eval.models import AnswerCompletenessReview
+
+    chunks = [Chunk("a.md#chunk-1", "a.md", "document", "הסכום הוא 100 שקלים לכל עובד.")]
+    llm = _RewriteLLM(AnswerCompletenessReview(
+        verdict="incomplete", corrected_answer="הסכום הוא 100 שקלים לכל עובד",
+        corrected_reference_claims=["הסכום הוא 100 שקלים"], corrected_source_ids=["a.md#chunk-1"],
+        corrected_supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="הסכום הוא 100 שקלים")],
+    ))
+    updated, reason = SilverSetGenerator(llm, "model").reground_one(_team_question(), chunks)
+    assert reason == "reference_rewritten"
+    assert updated.expected_answer == "הסכום הוא 100 שקלים לכל עובד"
+    assert updated.question == "מהו הסכום?" and updated.id == "Q0001"
+    assert updated.review_status == "pending"
+    assert updated.sources[0].source_id == "a.md#chunk-1"
+    assert "הסכום הוא 100 שקלים וגם 50 שקלים נוספים" in updated.reviewer_notes  # the team answer is kept
+    assert "הערת צוות" in updated.reviewer_notes
+
+
+def test_reground_refuses_when_nothing_is_supported():
+    from chatbot_eval.models import AnswerCompletenessReview
+
+    chunks = [Chunk("a.md#chunk-1", "a.md", "document", "הסכום הוא 100 שקלים לכל עובד.")]
+    for review in (
+        AnswerCompletenessReview(verdict="contradicted"),  # no correction
+        AnswerCompletenessReview(verdict="complete"),  # nothing to rewrite
+        AnswerCompletenessReview(  # the correction itself does not validate
+            verdict="incomplete", corrected_answer="תשובה", corrected_reference_claims=["תשובה"],
+            corrected_source_ids=["a.md#chunk-1"],
+            corrected_supporting_quotes=[EvidenceQuote(source_id="a.md#chunk-1", quote="לא קיים במקור")],
+        ),
+    ):
+        updated, reason = SilverSetGenerator(_RewriteLLM(review), "model").reground_one(_team_question(), chunks)
+        assert updated is None and reason == "quote_not_verbatim"
 
 
 def test_reground_one_skips_clarification_task():

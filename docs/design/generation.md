@@ -269,3 +269,27 @@ counted as unsupported, and a long, structured overview is not marked `too_much`
   rejection reason, per-topic quotas and shortfalls, the exact source IDs rendered per topic, graph
   statistics, and outcomes of every optional check. A shortfall is expected behavior when evidence
   cannot support the request, and the diagnostics say which topics fell short and why.
+
+## 11.11 Regrounding a reviewed answer (`reground_one`)
+
+`reground` repairs the grounding of a human-edited or team-written answer without changing the
+question. Evidence is ranked by the question and answer (the cited sources and a reviewer's
+`source_hint` first), and the model gets a grounding-only schema (`RegroundGrounding`: `source_ids`,
+`supporting_quotes`, `reference_claims`; empty lists mean "not supported"). The candidate is built **in
+code** from the fixed question and answer, so the model never re-types them, and `validate_candidate`
+runs as for fresh generation. Re-typing used to make long team answers fail with
+`model_altered_expected_answer`; that refusal no longer exists.
+
+When grounding fails (`model_returned_no_grounding` or any `validate_candidate` reason), rewrite mode
+(default; `--no-rewrite` turns it off) runs `verify_candidate_completeness` on the answer with
+`answer_ungrounded=True`, which adds a note asking the model to drop statements the evidence does not
+support. Outcomes:
+
+- `corrected`: the supported answer replaces the team answer, with its own sources, quotes and claims
+  (all validated). The row is `pending`, the call returns reason `reference_rewritten`, and the team
+  answer is appended to `reviewer_notes`. The manifest lists the ids as `rewritten_ids`.
+- `complete`, `rejected:*`: nothing is supported or the correction does not validate; the row is left
+  unchanged with the original grounding reason.
+
+The reground cache identity is `reground_fingerprint()`, the import closure of `generator.py`, so
+prompt, schema and code changes invalidate it without a version constant (section 9).
