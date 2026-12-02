@@ -36,24 +36,24 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 ## Generation pipeline (`generator.py`, `planning.py`, `retrieval.py`, `graph*.py`)
 
 ### Fix
-- **F1 (P1, S). `reground` makes the model re-type the fixed answer, then refuses when it differs.** *(done 7e3fd77)*
+- **F1 (P1, S). `reground` makes the model re-type the fixed answer, then refuses when it differs.** *(done 6de3278)*
   `REGROUND_PROMPT` (generator.py ~237) asks the model to copy QUESTION and EXPECTED ANSWER back;
   `reground_one` (~1745) refuses with `model_altered_question` / `model_altered_expected_answer` on
   any difference. Long team answers fail on harmless re-typing (limitations item 8). Approach: a
   grounding-only schema (`source_ids`, `supporting_quotes`, `reference_claims`), build the
   candidate in code from the fixed text, then `validate_candidate` as now. Bump `reground_fingerprint`.
-- **F2 (P2, S). Broad questions keep the overview answer after key points are dropped** *(done 022f77d)* (~1660-1678):
+- **F2 (P2, S). Broad questions keep the overview answer after key points are dropped** *(done 6439a82)* (~1660-1678):
   the answer still states rejected points. Rebuild from supported points (fallback join exists) or flag.
-- **F3 (P2, S). Broad key-point evidence is the corpus-wide top 60, filtered by file afterwards** *(done 022f77d)*
+- **F3 (P2, S). Broad key-point evidence is the corpus-wide top 60, filtered by file afterwards** *(done 6439a82)*
   (~1645): on large corpora the cited file is often outside it and true points are rejected as
   `broad_point_unsupported`. Rank inside the cited files; test with >60 distractor chunks.
-- **F4 (P2, S). `generate --topic` with no matching node silently uses the whole corpus** *(done eb5b06e)* (~1153,
+- **F4 (P2, S). `generate --topic` with no matching node silently uses the whole corpus** *(done 375b6f3)* (~1153,
   `_nodes_matching_topic` ~584): no IDF, seeds capped at 12. Seed with `ChunkRetriever.rank`, record
   `requested_topic_unmatched` or fail.
 - **F5 (P2, S). One embedding failure disables semantic dedup and dense retrieval for the rest of
-  the run** *(done eb5b06e)* (~1027-1041, retrieval.py ~224): results depend on thread timing; only a log line. Retry,
+  the run** *(done 375b6f3)* (~1027-1041, retrieval.py ~224): results depend on thread timing; only a log line. Retry,
   then write `semantic_dedup_disabled` / `dense_retrieval_disabled` to diagnostics and the manifest.
-- **F6 (P2, S). A failed topic-labelling call is cached, and labels are matched by position** *(done 2d2ddab)*
+- **F6 (P2, S). A failed topic-labelling call is cached, and labels are matched by position** *(done bc4d17d)*
   (graph_build.py ~308-321, cache.py `load_graph`): one skipped label shifts every later name, and the
   names feed `topics_fingerprint`. Raise an incomplete-extraction signal; add a cluster index to the
   label schema.
@@ -81,9 +81,9 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   `cli.py` copies ~30 settings into `GenerationOptions` by hand (build it from `Settings`).
 
 ### Improve
-- **I1 (P2, S). A three-character quote satisfies the grounding contract** *(done e7e80d3)* (~953). No D entry. Measure
+- **I1 (P2, S). A three-character quote satisfies the grounding contract** *(done 8e1ad8d)* (~953). No D entry. Measure
   quote lengths in existing sets, then add a word minimum and a `quote_too_short` reason.
-- **I2 (P2, S, cost *suspected*). Type targets are per topic but enforced per window** *(done 63902d7)*: a
+- **I2 (P2, S, cost *suspected*). Type targets are per topic but enforced per window** *(done 4ea1c11)*: a
   `cross_document` target in a single-file window is rejected until the last round. Offer only the
   types the window can support; check diagnostics counts first.
 - **I3 (P3, M). Hub entities make the graph dense** (graph.py ~241, ~578): synthetic test, one entity
@@ -92,18 +92,18 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 - **I4 (P3, S). Vectors are Python lists** (retrieval.py ~202): normalize once, `array('f')`, dot product.
 - **I5 (P2, M). Test gaps:** embedder failing mid-run, `duplicate_variation`, unmatched `--topic`,
   broad grounding beyond 60 chunks, label count mismatch.
-- **I6 (P3, S, *suspected*). `continue_on_call_failure` has no circuit breaker** *(done 63902d7)* (~1015): a persistent
+- **I6 (P3, S, *suspected*). `continue_on_call_failure` has no circuit breaker** *(done 4ea1c11)* (~1015): a persistent
   failure (quota, auth) burns every round and the run ends nearly empty. Abort after N consecutive
   identical errors.
-- **I7 (P3, S). Planner edge cases** *(done d3fd60e)* (planning.py ~161-257): a target above content size scales past
+- **I7 (P3, S). Planner edge cases** *(done 49212f4)* (planning.py ~161-257): a target above content size scales past
   the content ceiling; `_estimated_calls` omits broad calls.
 
 ### Add
-- **A1 (P1, M). `reground` rewrite mode** *(done 7e3fd77)* (STATUS 3a, limitations 8): after F1, when grounding fails,
+- **A1 (P1, M). `reground` rewrite mode** *(done 6de3278)* (STATUS 3a, limitations 8): after F1, when grounding fails,
   run `verify_candidate_completeness` (~1495) on the team answer against question-targeted evidence;
   write the corrected answer as pending with reason `reference_rewritten` and the team answer in the
   notes; refuse only when nothing is supported.
-- **A2 (P2, S). Deterministic checks for team-review prompt rules** *(done 3e393aa)* (`generation.md` 11.4): reject
+- **A2 (P2, S). Deterministic checks for team-review prompt rules** *(done 012c816)* (`generation.md` 11.4): reject
   answers that refer to "the document" and count the reason (STATUS action 1 asks about it).
 - **A3 (P2, L). Incremental regeneration** (BRIEF): mark questions whose source chunks changed as
   `needs_reground`, generate only for windows with new chunks. Topic relabelling (limitation 4) is the
