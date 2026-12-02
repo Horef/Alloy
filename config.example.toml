@@ -89,6 +89,8 @@ unanswerable_evidence_limit = 16
 closed_book_check = "off"
 # Record failed model calls as shortfalls and finish the run instead of aborting (then --resume later).
 continue_on_call_failure = false
+# Fewest words a supporting quote must contain, so a fragment cannot pass as evidence (0 disables the check).
+min_quote_words = 4
 # Canonical questions sent per variation-generation call.
 variation_batch_size = 30
 # "standard": canonical questions plus user variants for some of them. "user_facing": every canonical

@@ -110,10 +110,10 @@ def test_generate_follows_planned_topic_quotas_exactly():
             return QuestionBatch(questions=[GeneratedQuestion(
                 question=" ".join(f"מילה{self.calls}x{i}x{j}" for j in range(5)), expected_answer="תשובה",
                 answerable=True, difficulty="easy", rationale="r", source_ids=[source], reference_claims=["תשובה"],
-                supporting_quotes=[EvidenceQuote(source_id=source, quote="עובדה")],
+                supporting_quotes=[EvidenceQuote(source_id=source, quote="עובדה ראשונה בדיקה זו")],
             ) for i in range(8)])
 
-    chunks = [Chunk("a#1", "a.md", "d", "עובדה א"), Chunk("b#1", "b.md", "d", "עובדה ב")]
+    chunks = [Chunk("a#1", "a.md", "d", "עובדה ראשונה בדיקה זו א"), Chunk("b#1", "b.md", "d", "עובדה ראשונה בדיקה זו ב")]
     nodes = [GraphNode(c.id, c.file, c.location, c.text) for c in chunks]
     bundle = GraphBundle(KnowledgeGraph(nodes, []), [
         GraphTopic("A", "", 5, ["a#1"]), GraphTopic("B", "", 1, ["b#1"]),

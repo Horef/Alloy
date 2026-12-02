@@ -1,5 +1,5 @@
 # 11. Question generation (`generator.py`)
-Status: current (verified 2026-11-16)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -117,6 +117,9 @@ An answerable candidate is accepted only if all of the following hold:
 - every quote occurs **verbatim** in its source after normalizing whitespace, Markdown emphasis and
   heading markers, bidi and zero-width marks, niqqud, and Hebrew/typographic quote variants. Reworded
   quotes are rejected;
+- every quote has at least `generation.min_quote_words` words (default 4; `0` disables), else the
+  candidate is rejected as `quote_too_short` (D28); a quote not found in the source is still
+  `quote_not_verbatim`, checked first;
 - every cited source has at least one quote;
 - non-empty, distinct `reference_claims`;
 - `document_wide` cites at least two chunks of one file; `cross_document` cites at least two files
@@ -125,6 +128,10 @@ An answerable candidate is accepted only if all of the following hold:
 
 Boundary candidates must have type `unanswerable`, cite nearby sources, and carry no claims or
 quotes.
+
+*Why a word minimum:* before D28 a three-character quote satisfied the contract, and a fragment such as
+a bare number "proves" nothing about the answer. The minimum applies in every path that validates
+candidates (windows, boundary, completeness correction, reground).
 
 *Why verbatim quotes:* a quote that exists in the cited chunk is a cheap, deterministic proof that the
 answer was taken from the document rather than from the model's memory. It is the code-level version

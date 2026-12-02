@@ -37,6 +37,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D34 | The second vote keeps both votes' false-claim details and the summary reports a judge-uncertainty band (2026-12-02; status: accepted - refines D20) |
 | D35 | The second vote skips rows a harsher vote cannot change and adds a number trigger from code (2026-12-02; status: accepted - refines D20) |
 | D36 | Too much detail is decided by the extraneous claim count, not the judge's scope label (2026-12-02; status: accepted) |
+| D28 | Supporting quotes need a minimum word count (2026-12-02; status: accepted) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -246,3 +247,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** threshold 1 - the judge counts any true unneeded elaboration, so most answers would turn partial; make the headline scope-insensitive (merge `correct_answer` and `partial_too_much`) - loses the distinction the report shows; a ratio of extraneous to total claims - the judge does not return the total.
 - **Consequences:** The default `3` is a guess: nothing measured the distribution of `answer_extraneous_claims` on a live run, so check the share of `partial_too_much` on the next run and move the number (D36 says where). Some rows the label called `too_much` become `correct_answer` and the other way round; runs before and after this change are not strictly comparable on that split. The extraneous count is itself a judge output and can be noisy, but it is a count of listed items instead of a holistic call. Not run live.
 - **Evidence / source:** `tests/test_evaluator.py::test_too_much_is_derived_from_the_extraneous_claim_count_and_the_label_stays`, `tests/test_config.py`; `docs/design/evaluation.md` section 13.4.
+
+## D28. Supporting quotes need a minimum word count (2026-12-02; status: accepted)
+- **Context:** `validate_candidate` accepted any quote of three or more characters that occurs in the source, so a fragment could satisfy "every cited source has a quote". The backlog (I1) asked to measure before choosing a limit.
+- **Decision:** `generation.min_quote_words` (default 4, `0` disables) rejects an answerable candidate whose quote has fewer words as `quote_too_short`. Measured read-only on 4,910 quotes in the final silver sets of three corpora (two versions each): the minimum is 2 words, the 1st percentile 6 and the 5th 10; 20 quotes (0.4%) have fewer than 5 words and 12 fewer than 3 (all in one corpus). 4 words removes the fragments and cost about 0.2-0.4% of candidates.
+- **Alternatives:** a character minimum - words are the unit a reader checks and Hebrew words vary little in length; a larger minimum such as 6 - rejects legitimate short clauses (1% of existing quotes); no check - leaves fragments as evidence.
+- **Consequences:** Sets generated earlier are not re-validated; regrounding applies the new minimum when it re-checks an answer. Candidates that cite only a short fragment are rejected and refilled in the next round, so a corpus of table cells or one-line facts may need `min_quote_words = 2` or `0`. The generation resume signature includes the setting. Tests use quotes of at least 4 words.
+- **Evidence / source:** `tests/test_generator.py::test_quote_shorter_than_the_word_minimum_is_rejected_unless_the_check_is_off`, `test_generator_applies_its_configured_quote_minimum_and_counts_the_rejection`; measurement script run 2026-12-02 (counts only, no text).

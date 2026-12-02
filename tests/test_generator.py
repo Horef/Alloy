@@ -160,7 +160,7 @@ def _candidate(question_type=QuestionType.BASIC_KNOWLEDGE, source_ids=None, quot
         difficulty="medium", rationale="בדיקת מדיניות", question_type=question_type,
         source_ids=source_ids or ["a#1"],
         reference_claims=["המדיניות חלה מחר"],
-        supporting_quotes=quotes or [EvidenceQuote(source_id="a#1", quote="חלה מחר")],
+        supporting_quotes=quotes or [EvidenceQuote(source_id="a#1", quote="המדיניות חלה מחר על")],
     )
 
 
@@ -194,15 +194,15 @@ def test_unanswerable_question_requires_nearby_evidence():
 
 def test_cross_document_question_requires_two_documents():
     chunks = {
-        "a#1": Chunk("a#1", "a.md", "document", "המדיניות חלה מחר"),
-        "a#2": Chunk("a#2", "a.md", "document", "יש להגיש בקשה"),
+        "a#1": Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם"),
+        "a#2": Chunk("a#2", "a.md", "document", "יש להגיש בקשה מראש לפני כן"),
     }
     candidate = _candidate(
         question_type=QuestionType.CROSS_DOCUMENT,
         source_ids=["a#1", "a#2"],
         quotes=[
-            EvidenceQuote(source_id="a#1", quote="חלה מחר"),
-            EvidenceQuote(source_id="a#2", quote="להגיש בקשה"),
+            EvidenceQuote(source_id="a#1", quote="המדיניות חלה מחר על"),
+            EvidenceQuote(source_id="a#2", quote="יש להגיש בקשה מראש"),
         ],
     )
     _, reason = validate_candidate(candidate, chunks)
@@ -842,6 +842,36 @@ def test_quote_validation_tolerates_markdown_and_hebrew_punctuation_but_not_rewo
     assert validate_candidate(formatting_only, chunks)[1] == "quote_not_verbatim"
 
 
+def test_quote_shorter_than_the_word_minimum_is_rejected_unless_the_check_is_off():
+    chunks = {"a#1": Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")}
+    fragment = _candidate(quotes=[EvidenceQuote(source_id="a#1", quote="חלה מחר")])
+    assert validate_candidate(fragment, chunks)[1] == "quote_too_short"
+    assert validate_candidate(fragment, chunks, min_quote_words=3)[1] == "quote_too_short"
+    assert validate_candidate(fragment, chunks, min_quote_words=2)[1] is None
+    assert validate_candidate(fragment, chunks, min_quote_words=0)[1] is None
+    # A fragment that is not in the source is still reported as not verbatim, first.
+    invented = _candidate(quotes=[EvidenceQuote(source_id="a#1", quote="לא קיים")])
+    assert validate_candidate(invented, chunks)[1] == "quote_not_verbatim"
+
+
+def test_generator_applies_its_configured_quote_minimum_and_counts_the_rejection():
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            return QuestionBatch(questions=[_candidate(quotes=[EvidenceQuote(source_id="a#1", quote="חלה מחר")])])
+
+    chunks = [Chunk("a#1", "a.md", "document", "המדיניות חלה מחר על כולם")]
+    options = GenerationOptions(
+        max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
+        unanswerable_ratio=0, max_candidate_rounds=1,
+    )
+    strict = SilverSetGenerator(FakeLLM(), "model")
+    assert strict.generate(chunks, options, bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]))[0] == []
+    assert strict.last_generation_diagnostics["rejected"].get("quote_too_short", 0) >= 1
+
+    lenient = SilverSetGenerator(FakeLLM(), "model", min_quote_words=2)
+    assert len(lenient.generate(chunks, options, bundle=_bundle(chunks, [("נושא", 5, ["a#1"])]))[0]) == 1
+
+
 def test_graph_quotas_follow_cluster_size_not_coarse_importance():
     from chatbot_eval.generator import allocate_graph_quotas
 
@@ -864,10 +894,10 @@ def test_large_topic_evidence_is_spread_over_windows_so_every_node_is_shown():
             return QuestionBatch(questions=[GeneratedQuestion(
                 question=f"שאלה על {source} בנושא ייחודי", expected_answer="תשובה", answerable=True,
                 difficulty="easy", rationale="r", source_ids=[source], reference_claims=["תשובה"],
-                supporting_quotes=[EvidenceQuote(source_id=source, quote="עובדה")],
+                supporting_quotes=[EvidenceQuote(source_id=source, quote="עובדה ראשונה בדיקה זו")],
             )])
 
-    chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה מספר {i}") for i in range(6)]
+    chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה ראשונה בדיקה זו {i}") for i in range(6)]
     generator = SilverSetGenerator(FakeLLM(), "test")
     questions, _ = generator.generate(
         chunks,
@@ -897,7 +927,7 @@ def test_retry_prompt_lists_already_accepted_questions_and_extra_candidates_are_
                     GeneratedQuestion(
                         question="על מי חלה המדיניות?", expected_answer="על כולם", answerable=True,
                         difficulty="easy", rationale="r", source_ids=["a#1"], reference_claims=["על כולם"],
-                        supporting_quotes=[EvidenceQuote(source_id="a#1", quote="על כולם")],
+                        supporting_quotes=[EvidenceQuote(source_id="a#1", quote="חלה מחר על כולם")],
                     ),
                 ])
             raise AssertionError("quota already met; no retry expected")
@@ -1038,7 +1068,7 @@ def test_closed_book_check_tags_or_drops_questions_answerable_without_evidence()
                 GeneratedQuestion(
                     question="על מי חלה ההוראה?", expected_answer="על כולם", answerable=True, difficulty="easy",
                     rationale="r", source_ids=["a#1"], reference_claims=["על כולם"],
-                    supporting_quotes=[EvidenceQuote(source_id="a#1", quote="על כולם")],
+                    supporting_quotes=[EvidenceQuote(source_id="a#1", quote="חלה מחר על כולם")],
                 ),
             ])
 
@@ -1142,7 +1172,7 @@ def test_semantic_duplicates_are_rejected_when_an_embedder_is_configured():
                 GeneratedQuestion(
                     question="מתי נכנס לתוקף הנוהל?", expected_answer="מחר", answerable=True, difficulty="easy",
                     rationale="r", source_ids=["a#1"], reference_claims=["מחר"],
-                    supporting_quotes=[EvidenceQuote(source_id="a#1", quote="חלה מחר")],
+                    supporting_quotes=[EvidenceQuote(source_id="a#1", quote="המדיניות חלה מחר על")],
                 ),
             ])
 
@@ -1168,7 +1198,7 @@ def _topic_question(source_id: str, text: str) -> GeneratedQuestion:
     return GeneratedQuestion(
         question=text, expected_answer="תשובה", answerable=True, difficulty="easy", rationale="r",
         source_ids=[source_id], reference_claims=["תשובה"],
-        supporting_quotes=[EvidenceQuote(source_id=source_id, quote="עובדה")],
+        supporting_quotes=[EvidenceQuote(source_id=source_id, quote="עובדה ראשונה בדיקה זו")],
     )
 
 
@@ -1181,7 +1211,7 @@ def test_concurrent_generation_matches_sequential_and_deduplicates_across_topics
                 _topic_question(source, "שאלה משותפת לכל הנושאים במסמכים"),
             ])
 
-    chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה {i}") for i in range(4)]
+    chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה ראשונה בדיקה זו {i}") for i in range(4)]
     bundle = _bundle(chunks, [(f"נושא {i}", 3, [f"d{i}#1"]) for i in range(4)])
 
     def run(concurrency):
@@ -1229,7 +1259,7 @@ def test_large_quota_on_small_topic_is_split_into_bounded_calls():
                 for i in range(count)
             ])
 
-    chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה {i}") for i in range(3)]
+    chunks = [Chunk(f"d{i}#1", f"d{i}.md", "document", f"עובדה ראשונה בדיקה זו {i}") for i in range(3)]
     questions, _ = SilverSetGenerator(FakeLLM(), "test").generate(chunks, GenerationOptions(
         max_questions=40, batch_chunks=1, min_topic_questions=1, max_topic_share=1,
         unanswerable_ratio=0, max_candidate_rounds=1, questions_per_call=8,

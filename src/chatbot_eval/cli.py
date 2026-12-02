@@ -1061,7 +1061,7 @@ def main(argv: list[str] | None = None) -> int:
         ) as manifest:
             generator = SilverSetGenerator(
                 llm, settings.generation_target, progress_enabled,
-                embedder=_embedder(settings, llm, cache),
+                embedder=_embedder(settings, llm, cache), min_quote_words=settings.min_quote_words,
             )
             boundary_check = None
             if args.documents and settings.verify_unanswerable:
@@ -1129,7 +1129,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.documents, settings.chunk_chars, settings.chunk_overlap_chars, progress_enabled,
             )
             generator = SilverSetGenerator(
-                llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache),
+                llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache), min_quote_words=settings.min_quote_words,
             )
             target_ids = {q.id for q in targets}
             regrounded_count = 0
@@ -1204,7 +1204,8 @@ def main(argv: list[str] | None = None) -> int:
                 chunks, cache, settings, llm, progress_enabled, max_concurrency=concurrency,
                 theme_vocabulary=_plan_vocabulary(broad_plan),
             )
-            generator = SilverSetGenerator(llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache))
+            generator = SilverSetGenerator(llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache),
+                                       min_quote_words=settings.min_quote_words)
             rejected: Counter = Counter()
             broad = generator.generate_broad(
                 chunks, bundle, corpus_questions=settings.broad_corpus_questions,
@@ -1312,6 +1313,7 @@ def main(argv: list[str] | None = None) -> int:
                 "audience": settings.audience,
                 "seed": settings.seed,
                 "continue_on_call_failure": settings.continue_on_call_failure,
+                "min_quote_words": settings.min_quote_words,
                 "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
                 "resume": args.resume,
             },
@@ -1392,6 +1394,7 @@ def main(argv: list[str] | None = None) -> int:
                 "model": settings.generation_target,
                 "embedding_model": settings.embedding_model,
                 "seed": settings.seed,
+                "min_quote_words": settings.min_quote_words,
                 "transport": settings.gemini_transport, "model_identity": model_identity(settings),
                 "implementation": generation_fingerprint(),
             }, ensure_ascii=False, sort_keys=True, default=list).encode("utf-8")).hexdigest()
@@ -1402,6 +1405,7 @@ def main(argv: list[str] | None = None) -> int:
             generator = SilverSetGenerator(
                 generation_llm, settings.generation_target, progress_enabled,
                 embedder=_embedder(settings, llm, cache, concurrency=graph_concurrency),
+                min_quote_words=settings.min_quote_words,
             )
             questions, topics = generator.generate(chunks, options, bundle=bundle)
             generation_diagnostics = dict(generator.last_generation_diagnostics)
