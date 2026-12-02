@@ -7,31 +7,29 @@ symbols of the repo).
 
 - **`docs/`** — Maintainer and agent documentation: project state, decisions, and the design reference (the user manual is the root `README.md`).
   - `theme_ab_probe.py` — Offline A/B probe for the opt-in theme-aware topic layer.
-  - **`docs/archive/`** — Finished work, kept for history.
-    - `review_probes.py` — Offline review probes: print observed behavior, not desired regression assertions.
 - **`src/`** — Source root of the installable distribution (`chatbot-eval-poc` in `pyproject.toml`); it contains only the `chatbot_eval/` package.
   - **`src/chatbot_eval/`** — The `chatbot_eval` package: all of Alloy's code, one module per component, assembled into workflows only by `cli.py`.
     - `__init__.py` — Standalone tools for chatbot question generation and evaluation. · imported by 1
-    - `adapters.py` — Chatbot adapters: the only way evaluation reaches a live chatbot. · imported by 4
-    - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 12
+    - `adapters.py` — Chatbot adapters: the only way evaluation reaches a live chatbot. · imported by 3
+    - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 11
     - `cache.py` — Content-addressed local cache for corpus analysis and other expensive stage outputs. · imported by 6
-    - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments and wires the components together. · imported by 9
+    - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments and wires the components together. · imported by 8
     - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 6
     - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 7
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 13
-    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 21
-    - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 4
-    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. · imported by 7
+    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 20
+    - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 3
+    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. · imported by 6
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 13
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 4
-    - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 3
+    - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 2
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
-    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 9
+    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 8
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 3
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 18
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 2
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
-    - `models.py` — Pydantic data contracts shared by every component. · imported by 39
+    - `models.py` — Pydantic data contracts shared by every component. · imported by 38
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
@@ -40,13 +38,13 @@ symbols of the repo).
     - `progress.py` — Progress bars (`track`) that show elapsed time and can be switched off with `--no-progress`. · imported by 7
     - `prompt_generator.py` — Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. · imported by 3
     - `prompt_policy.py` — Versioned, model-independent behavioral guidance assembled outside the LLM. · imported by 5
-    - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 7
+    - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 6
     - `response_errors.py` — Shared helpers for answer errors: the known placeholder answer and bounded retry delays. · imported by 7
-    - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 3
+    - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 2
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 3
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
-    - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 7
+    - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
 - **`tests/`** — The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval/`, plus `test_docs_consistency.py`, which keeps the README, `config.example.toml` and the design docs in step with the code.
   - `test_adapters.py` — Tests for adapters.HttpChatbotAdapter: retries, deadlines, error categories and response checks.
   - `test_artifacts.py` — Tests for artifacts: checkpoint resume and contract checks, journal tail repair, manifest redaction.
@@ -80,19 +78,33 @@ symbols of the repo).
   - `test_validation.py` — Tests for validation: derived reference claims and question-set invariants.
 - **`tools/`** — Repository maintenance scripts for agents and humans; nothing here is part of the `chatbot_eval` package or imported by it.
   - `docmap.py` — Project map, code lookups and doc-health checks for agents and humans (stdlib only, Python >= 3.11).
+  - **`tools/docmap/`** — The modules behind the `tools/docmap.py` launcher: project map, code lookups and doc-health checks, copied unchanged from the project-foundations skill.
+    - `__init__.py` — docmap: project map, code lookups and doc-health checks (stdlib only). Entry point: main(), reached through the docmap.py launcher beside this folder.
+    - `archive.py` — The `archive` command: moving retired docs and rewriting the links and paths that point at them. · imported by 3
+    - `check.py` — The `check` command: the CI gate over generated files, doc health, code headers and portability. · imported by 2
+    - `cli.py` — Project map, code lookups and doc-health checks for agents and humans (stdlib only, Python >= 3.11). · imported by 1
+    - `code_cmds.py` — Code-lookup commands: where, show, uses, calls, deps, map, tests-for, field. · imported by 2
+    - `ctx.py` — Shared state and helpers: run-time root and config, git access, path matching, Markdown masking, small text utilities. · imported by 12
+    - `docs.py` — Generated docs and doc lookups: folder tables, MAP.md, indexes, archive README, facts table; get, find, depends, stats, local, runs. · imported by 7
+    - `git_ops.py` — Git-facing commands: update, merge-fix, merge-driver, worklog, rotate, worktrees, next, why. · imported by 4
+    - `hints.py` — Changes since a git revision: the Python files that differ, and the info-only hints `check --base REF` prints about them. · imported by 2
+    - `ids.py` — Id families (A1, L2, NB-H1): where they are defined and cited, ambiguity and unresolved-id warnings; the `ids` command. · imported by 4
+    - `lang_py.py` — Python source analysis: module index, import edges, forwarding stubs, file summaries, the call/field graph. · imported by 6
+    - `lifecycle.py` — Doc lifecycle: Status lines, supersessions, results and run-ledger provenance, workflow-card checks; the `docs` command. · imported by 7
+    - `pack.py` — The `pack` command: a token-budgeted reading list for a question. · imported by 2
 
 ## Most imported modules (change with care)
 
-- `chatbot_eval.models` — imported by 39
-- `chatbot_eval.documents` — imported by 21
+- `chatbot_eval.models` — imported by 38
+- `chatbot_eval.documents` — imported by 20
 - `chatbot_eval.llm` — imported by 18
 - `chatbot_eval.graph` — imported by 13
 - `chatbot_eval.contracts` — imported by 13
-- `chatbot_eval.artifacts` — imported by 12
-- `chatbot_eval.io` — imported by 9
-- `chatbot_eval.cli` — imported by 9
+- `docmap.ctx` — imported by 12
+- `chatbot_eval.artifacts` — imported by 11
 - `chatbot_eval.retrieval` — imported by 8
 - `chatbot_eval.profiles` — imported by 8
+- `chatbot_eval.io` — imported by 8
 
 ## Enforced import boundaries
 
