@@ -59,7 +59,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   label schema.
 
 ### Simplify
-- **S1 (P2, L). Split `generator.py` (2,038 lines)** into: `generation_prompts.py` (prompt constants,
+- **S1 (P2, L). Split `generator.py` (2,038 lines)** *(done e0013ea; quota allocation went to `quotas.py`, since `planning.py` is imported by `config.py`)* into: `generation_prompts.py` (prompt constants,
   `_audience_rule`, `_retry_feedback`); `evidence.py` (chunk rendering, windows, hints, document map);
   `grounding.py` (`quote_normalized`, `validate_candidate`); `question_sets.py` (stable ids, merge,
   anchors, duplicate checks); quota allocation into `planning.py`; `variations.py`; `broad.py`;
@@ -69,13 +69,13 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   `personal_questions.py`, `_answerable_in_corpus` by `cli.py`). Move with re-exports first; each new
   module needs its docstring, README row and design file (guarded), and fingerprints must cover the
   new files (see I-fp).
-- **S2 (P2, M). The answerable and boundary paths are two copies of one loop** (~1175-1193 vs
+- **S2 (P2, M). The answerable and boundary paths are two copies of one loop** *(done c65b9bb)* (~1175-1193 vs
   ~1412-1438; ~1327-1410 vs ~1440-1493): one window runner and one refill loop taking a prompt and an
   acceptance function.
-- **S3 (P2, M). Five duplicate checks with different rules** (window, cross-topic, variants, broad,
+- **S3 (P2, M). Five duplicate checks with different rules** *(done 19bb70d)* (window, cross-topic, variants, broad,
   merge), each re-tokenizing the whole pool per candidate: one duplicate index (token sets + vectors)
   with the policy stated per caller. Settle DR1 below at the same time.
-- **S4 (P3, S-M). Dead options and repeated plumbing:** `generation.batch_chunks` is read by nothing
+- **S4 (P3, S-M). Dead options and repeated plumbing:** *(done 9be3597)* `generation.batch_chunks` is read by nothing
   but is in the resume signature; `cluster_evidence_ids(same_file_only, cross_file_only)` and
   `max_shared_entity_pairs` have no caller; largest-remainder allocation is written three times;
   `cli.py` copies ~30 settings into `GenerationOptions` by hand (build it from `Settings`).
@@ -182,20 +182,20 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   calls" rule enforced by memory, and S1 will break it silently. Derive the file set from the import
   closure (the same graph `docmap.py deps` computes) and add a test that each fingerprint covers its
   closure.
-- **S-cli (P2, M). `main()` in `cli.py` is ~790 lines** (from ~841) of `if args.command == ...` blocks,
+- **S-cli (P2, M). `main()` in `cli.py` is ~790 lines** (from ~841) *(done 6adae58)* of `if args.command == ...` blocks,
   with per-command helpers above it. One module per command group (`commands/generate.py`,
   `evaluate.py`, `review.py`, `personal.py`, `convert.py`) with `run(args, settings)`, a dispatch
   table built from the subparsers, and shared setup (`_call_cache`, `_embedder`, `_workflow_cache`) in
   one place. Keep `nothing imports cli.py`.
-- **S-text (P2, M). Hebrew text handling is spread over at least five modules:** `retrieval.prefix_stems`,
+- **S-text (P2, M). Hebrew text handling is spread over at least five modules:** *(done 0e321a9)* `retrieval.prefix_stems`,
   `dedup_tokens`, `token_similarity`; `conditions._stem`, `_HEBREW_WORD`, `_NUMBER_TOKEN`;
   `generator._tokens`, `_normalized`, `_quote_normalized`; `graph.normalize_entity`;
   `results_io._normalize`. One `hebrew_text.py` (normalize, tokenize, prefix stems, number words,
   quote normalization) with its own tests; also the place for P2 below.
-- **S-imp (P3, S). Private cross-module imports and a function-level cycle**: see S1 for the private
+- **S-imp (P3, S). Private cross-module imports and a function-level cycle** *(done 282369b; the cycle had already gone with S-text)*: see S1 for the private
   imports; `docmap.py deps` reports `documents <-> graph <-> pdf_markdown` through function-level
   imports. Move the shared piece (likely the chunk/heading model) down a layer.
-- **S-cfg (P3, S). Config surface:** 105 keys in `config.example.toml` across 8 sections. Audit which
+- **S-cfg (P3, S). Config surface:** *(audited c4c590f; no removals, the owner decides)* 105 keys in `config.example.toml` across 8 sections. Audit which
   are read only to be copied (S4) or never changed from default in any run manifest, and drop or
   hide them; every removal needs the guarded README table update.
   **Audit (2026-12-02, no removals; the owner decides).** `Settings` has 112 fields (after S4 removed
@@ -245,10 +245,10 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
     (false accept: `numberOfChildren >= 1` from a paragraph that only mentions a child) and rejects
     Hebrew number words. Require the threshold's number or number word near the field term.
   - Keep rejecting conditions only implied by section context.
-- **P2 (P2, S). Number words and gender stems belong in `hebrew_text.py`** (S-text): a shared
+- **P2 (P2, S). Number words and gender stems belong in `hebrew_text.py`** (S-text) *(moved 0e321a9; the gender-stem defect itself is not fixed)*: a shared
   masculine/feminine stem currently defeats aliases for gender quotes.
 - **P3 (P2, S). Personal modules import generator privates** (`_quote_normalized`,
-  `_assign_stable_ids`): resolved by S1's public names.
+  `_assign_stable_ids`): resolved by S1's public names *(done e0013ea)*.
 - **P-design (P1 when unblocked, M). Plan steps 5-6.** Design sketch for the next session:
   - Persona delivery as an adapter strategy chosen per row: `user_line` (the D17 platform column, when
     the platform accepts it), `prompt_prefix` (persona rendered as a first-turn preamble, usable now on
