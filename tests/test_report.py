@@ -630,3 +630,71 @@ def test_comparison_pairs_row_position_ids_with_text_ids_by_question():
     # Ids that are not row positions are never paired by text.
     renamed = [record("Z1", "שאלה אחת", Outcome.CORRECT_ANSWER)]
     assert build_comparison(current[1:2], renamed)["matched_questions"] == 0
+
+
+def _matched(identifier, outcome, answer="תשובה"):
+    return EvaluationRecord(
+        question=SilverQuestion(id=identifier, topic="x", question=f"שאלה {identifier}", expected_answer="a"),
+        result=ChatbotResult(question_id=identifier, answer=answer), outcome=outcome,
+    )
+
+
+def test_comparison_tests_whether_matched_rates_really_moved():
+    right, wrong = Outcome.CORRECT_ANSWER, Outcome.UNRELATED_ANSWER
+    # 20 correct in both runs, 12 fixed, 1 broken, 7 wrong in both
+    pairs = [(right, right)] * 20 + [(wrong, right)] * 12 + [(right, wrong)] + [(wrong, wrong)] * 7
+    previous = [_matched(f"Q{i:02d}", old) for i, (old, _) in enumerate(pairs)]
+    current = [_matched(f"Q{i:02d}", new) for i, (_, new) in enumerate(pairs)]
+
+    comparison = build_comparison(current, previous)
+    paired = comparison["metrics"]["factual_answer_success_rate"]["paired"]
+    assert (paired["both"], paired["current_only"], paired["previous_only"], paired["neither"]) == (20, 12, 1, 7)
+    assert paired["delta"] == 11 / 40
+    assert paired["mcnemar_p"] == 2 * (1 + 13) / 2**13
+    assert 0 < paired["delta_interval_95"][0] < 11 / 40 < paired["delta_interval_95"][1]
+    matched = comparison["matched_success"]
+    assert (matched["current_only"], matched["previous_only"]) == (12, 1)
+    assert matched["mcnemar_p"] == paired["mcnemar_p"]
+
+    # no change at all: p is 1 and the interval covers zero
+    still = build_comparison(previous, previous)["metrics"]["factual_answer_success_rate"]["paired"]
+    assert still["mcnemar_p"] == 1.0 and still["delta"] == 0
+    assert still["delta_interval_95"][0] <= 0 <= still["delta_interval_95"][1]
+
+
+def test_comparison_without_shared_questions_has_no_paired_statistics():
+    comparison = build_comparison([_matched("A", Outcome.CORRECT_ANSWER)], [_matched("B", Outcome.CORRECT_ANSWER)])
+    paired = comparison["metrics"]["factual_answer_success_rate"]["paired"]
+    assert paired["pairs"] == 0 and paired["mcnemar_p"] is None and paired["delta_interval_95"] is None
+    assert comparison["noise_floor"]["identical_answer"]["rows"] == 0
+    assert comparison["noise_floor"]["identical_answer"]["interval_95"] is None
+
+
+def test_noise_floor_counts_outcome_changes_on_unchanged_answers():
+    right, partial = Outcome.CORRECT_ANSWER, Outcome.PARTIAL_TOO_LITTLE
+    previous, current = [], []
+    for i in range(15):  # identical answer text (whitespace aside); the judge changed its mind on 3
+        previous.append(_matched(f"S{i:02d}", right, "אותה  תשובה"))
+        current.append(_matched(f"S{i:02d}", partial if i < 3 else right, "אותה תשובה "))
+    for i in range(5):  # a different answer; the outcome changed on 4
+        previous.append(_matched(f"D{i}", right, "ישן"))
+        current.append(_matched(f"D{i}", partial if i < 4 else right, "חדש"))
+    previous.append(_matched("E1", right, "x"))
+    current.append(_matched("E1", Outcome.CHATBOT_ERROR, "x"))
+
+    floor = build_comparison(current, previous)["noise_floor"]
+    assert floor["matched_rows"] == 20
+    same, different = floor["identical_answer"], floor["different_answer"]
+    assert (same["rows"], same["outcome_changed"], same["success_flipped"]) == (15, 3, 3)
+    assert same["rate"] == 0.2 and same["interval_95"][0] < 0.2 < same["interval_95"][1]
+    assert (different["rows"], different["outcome_changed"]) == (5, 4)
+
+
+def test_comparison_report_shows_the_p_value_interval_and_noise_floor(tmp_path):
+    right, wrong = Outcome.CORRECT_ANSWER, Outcome.UNRELATED_ANSWER
+    previous = [_matched(f"Q{i}", wrong) for i in range(10)]
+    current = [_matched(f"Q{i}", right) for i in range(10)]
+    _, report_path = write_report(current, tmp_path, previous_records=previous)
+    rendered = report_path.read_text(encoding="utf-8")
+    assert "p=" in rendered and "מובהקות" in rendered
+    assert "רעש" in rendered

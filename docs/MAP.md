@@ -55,7 +55,7 @@ symbols of the repo).
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 2
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
-    - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa and the sampling-weight helpers. · imported by 3
+    - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 3
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
     - `variations.py` — User-style variants of silver questions: generation, regeneration, grounding checks. · imported by 1

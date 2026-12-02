@@ -1,8 +1,9 @@
-"""Small statistics in plain Python: Wilson intervals, Cohen's kappa and the sampling-weight helpers.
+"""Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers.
 
-A leaf module: it imports nothing from the package, so `report` (metrics) and `calibration` (judge
+A leaf module: it imports nothing from the package, so `report` (metrics, run comparison) and `calibration` (judge
 versus human agreement) share one definition of each. Counts may be fractional so that a weighted
 estimate can pass its effective sample size (`effective_sample_size`) where a count is expected.
+`mcnemar_exact` and `paired_difference` test and bound the change of a rate between two runs on the same questions.
 No numpy or scipy: the sample sizes here are in the hundreds.
 """
 from __future__ import annotations
@@ -85,4 +86,49 @@ def cohen_kappa(
     if effective > 0:
         error = math.sqrt(max(0.0, observed * (1 - observed)) / (effective * (1 - expected) ** 2))
         result["interval_95"] = [max(-1.0, kappa - z * error), min(1.0, kappa + z * error)]
+    return result
+
+
+def mcnemar_exact(current_only: int, previous_only: int) -> float:
+    """Two-sided exact McNemar test [R37] on the discordant pairs: the chance of a split this lopsided under no change.
+
+    Only pairs that changed carry information, so the test is a binomial(b + c, 1/2) test; 1.0 when none changed.
+    """
+    changed = current_only + previous_only
+    if changed == 0:
+        return 1.0
+    smaller = min(current_only, previous_only)
+    tail = sum(math.comb(changed, k) for k in range(smaller + 1)) / 2**changed
+    return min(1.0, 2 * tail)
+
+
+def paired_difference(both: int, current_only: int, previous_only: int, neither: int, z: float = Z_95) -> dict:
+    """Difference of two paired proportions (current minus previous) with Newcombe's method-10 interval [R38].
+
+    ``both``, ``current_only``, ``previous_only`` and ``neither`` count the pairs by what happened in the two
+    runs. The interval combines the two Wilson intervals through the correlation of the pairs, so
+    two runs that mostly agree give a much narrower interval than treating them as independent samples.
+    ``interval_95`` is None when there are no pairs.
+    """
+    pairs = both + current_only + previous_only + neither
+    result = {"pairs": pairs, "delta": None, "interval_95": None}
+    if pairs == 0:
+        return result
+    p_current = (both + current_only) / pairs
+    p_previous = (both + previous_only) / pairs
+    delta = p_current - p_previous
+    result["delta"] = delta
+    low_c, high_c = wilson_interval(both + current_only, pairs, z)
+    low_p, high_p = wilson_interval(both + previous_only, pairs, z)
+    marginals = (both + current_only) * (previous_only + neither) * (both + previous_only) * (current_only + neither)
+    phi = 0.0
+    if marginals > 0:
+        cross = both * neither - current_only * previous_only
+        correction = cross - pairs / 2 if cross > pairs / 2 else 0.0 if cross >= 0 else cross
+        phi = correction / math.sqrt(marginals)
+    lower_gap = math.sqrt(max(0.0, (p_current - low_c) ** 2 + (high_p - p_previous) ** 2
+                              - 2 * phi * (p_current - low_c) * (high_p - p_previous)))
+    upper_gap = math.sqrt(max(0.0, (high_c - p_current) ** 2 + (p_previous - low_p) ** 2
+                              - 2 * phi * (high_c - p_current) * (p_previous - low_p)))
+    result["interval_95"] = [max(-1.0, delta - lower_gap), min(1.0, delta + upper_gap)]
     return result

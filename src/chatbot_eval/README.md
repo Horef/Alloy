@@ -75,7 +75,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `evaluate`, `test_results_io` |
 | `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `common`, `evaluate`, `evaluator`, `evidence` (+4) |
 | `review.py` | Human-readable review sidecar and lossless round-trip merge. | `calibration`, `review`, `test_personal_questions`, `test_review` |
-| `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa and the sampling-weight helpers. | `calibration`, `report`, `test_stats` |
+| `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. | `calibration`, `report`, `test_stats` |
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `evaluate`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |
 | `variations.py` | User-style variants of silver questions: generation, regeneration, grounding checks. | `generator` |

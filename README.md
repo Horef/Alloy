@@ -1330,6 +1330,15 @@ runs contain the same unique benchmark; otherwise the two absolute values remain
 delta is marked non-comparable. Matched outcomes still show improvements, regressions, persistent
 successes/failures, and topic-level movement.
 
+Every metric row also carries a paired significance test on the questions that are eligible in both
+runs: McNemar's exact test (`p`) on the questions that changed, and a 95% interval for the change
+(Newcombe's paired method), written next to the delta. A change with `p` above 0.05, or an interval
+that includes zero, is not evidence the chatbot changed. A note under the table gives the **noise
+floor**: on matched questions where the chatbot's answer text is unchanged, how often the judge still
+changed the outcome, with its interval. Pairs that share a parent question are not independent, so
+the `p` values are somewhat optimistic for sets with many variants. Both are also in
+`evaluation_summary.json` (`comparison.metrics.<metric>.paired`, `comparison.matched_success`,
+`comparison.noise_floor`).
 ### Why the default is strict, and when to relax it
 
 The strictness is deliberate. Suppressing deltas when the question set or the evaluation contract
@@ -1632,7 +1641,8 @@ sampling probabilities, for `calibration-merge`), `calibration_guide.md` and `ru
 The HTML includes KPI cards, outcome distribution, retrieval-versus-answer diagnostics, information
 metrics, topic performance as `percentage (count/denominator)` with 95% Wilson intervals and small-
 sample warnings, parent/variant robustness metrics, the phrasing gap between anchor questions and their natural phrasings
-(when both were judged), optional previous-run comparison, optional
+(when both were judged), optional previous-run comparison (each metric with McNemar's p and a 95% interval for the
+change, plus the judge-noise floor: how often the outcome changes where the chatbot's answer did not), optional
 insights before per-question details, and searchable/filterable question drill-down.
 
 “Good retrieval” means all required details were found and no retrieved chunk contradicted the
@@ -1720,7 +1730,7 @@ only a hash of the live chatbot URL.
 | `reground.py` | `RegroundMixin`: completeness verification and fresh grounding of a reviewed answer. |
 | `review.py` | Review export and lossless review merge. |
 | `calibration.py` | Judge calibration: the stratified sample for two human reviewers, then kappa, confusion matrix, precision/recall and weighted estimates against the judge. |
-| `stats.py` | Pure-stdlib statistics shared by reporting and calibration: Wilson intervals, Cohen's kappa, effective sample size. |
+| `stats.py` | Pure-stdlib statistics shared by reporting and calibration: Wilson intervals, Cohen's kappa, effective sample size, McNemar's exact test and the paired-difference interval. |
 | `profiles.py` | Profile schema for personalized questions: fields, validation, derived fields, the platform's user-info line. |
 | `personas.py` | Deterministic synthetic personas with pairwise coverage of the schema's condition values, and rule-driven personas (satisfying, violating, missing, boundary). |
 | `conditions.py` | Profile-conditioned applicability rules: model prompt, validation, prefilter, evaluation against a profile, cached extraction. |

@@ -20,6 +20,7 @@ from .labels import (
     QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
 from .question_ids import is_legacy_row_id, match_by_question
+from .stats import mcnemar_exact, paired_difference
 from .stats import wilson_interval as _wilson_interval
 from .models import EvaluationInsights, EvaluationRecord, ExpectedBehavior, OUTCOME_SEVERITY, Outcome, QuestionForm
 
@@ -170,6 +171,45 @@ def _metric_hit(record: EvaluationRecord, key: str) -> bool:
 
 
 _EMPTY_CONTEXT_TOKENS = {"", "[]", "{}", "null", "none", "[ ]", "{ }"}
+
+
+def _paired_block(current_hits: list[bool], previous_hits: list[bool]) -> dict:
+    """Did a rate move between two runs on the same questions? Counts, McNemar's exact p and Newcombe's interval (D41)."""
+    both = sum(c and p for c, p in zip(current_hits, previous_hits))
+    current_only = sum(c and not p for c, p in zip(current_hits, previous_hits))
+    previous_only = sum(p and not c for c, p in zip(current_hits, previous_hits))
+    neither = len(current_hits) - both - current_only - previous_only
+    difference = paired_difference(both, current_only, previous_only, neither)
+    return {
+        "pairs": difference["pairs"], "both": both, "current_only": current_only, "previous_only": previous_only,
+        "neither": neither, "delta": difference["delta"], "delta_interval_95": difference["interval_95"],
+        "mcnemar_p": mcnemar_exact(current_only, previous_only) if difference["pairs"] else None,
+    }
+
+
+def _noise_floor(pairs: list[tuple[EvaluationRecord, EvaluationRecord]]) -> dict:
+    """How often the outcome moves on its own: matched rows with no error in either run, split by whether the answer text is unchanged.
+
+    Where the chatbot gave the same answer, any outcome change is judge noise (or a changed judge), so that rate
+    is the floor a real change has to clear. Where the answer differs, the change may be real.
+    """
+    def normalized(record: EvaluationRecord) -> str:
+        return " ".join(record.result.answer.split())
+
+    groups: dict[str, list[tuple[EvaluationRecord, EvaluationRecord]]] = {"identical_answer": [], "different_answer": []}
+    for current, previous in pairs:
+        if {current.outcome, previous.outcome} & {Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR}:
+            continue
+        groups["identical_answer" if normalized(current) == normalized(previous) else "different_answer"].append((current, previous))
+    block: dict = {"matched_rows": sum(len(values) for values in groups.values())}
+    for name, values in groups.items():
+        changed = sum(current.outcome != previous.outcome for current, previous in values)
+        flipped = sum((current.outcome in PIPELINE_SUCCESS) != (previous.outcome in PIPELINE_SUCCESS) for current, previous in values)
+        block[name] = {
+            "rows": len(values), "outcome_changed": changed, "success_flipped": flipped,
+            "rate": _rate(changed, len(values)), "interval_95": _wilson_interval(changed, len(values)),
+        }
+    return block
 
 
 def _has_retrieval_context(record: EvaluationRecord) -> bool:
@@ -548,7 +588,12 @@ def build_comparison(
         if soft_delta:
             lower_is_better = metric_definitions[key][1]
             soft_favorable = soft_delta < 0 if lower_is_better else soft_delta > 0
+        ordered = sorted(shared)
         return {
+            "paired": _paired_block(
+                [_metric_hit(current_matched[i], key) for i in ordered],
+                [_metric_hit(previous_matched[i], key) for i in ordered],
+            ),
             "soft_current": current_rate,
             "soft_previous": previous_rate,
             "soft_current_numerator": current_hits,
@@ -594,6 +639,7 @@ def build_comparison(
     states = Counter()
     by_topic: dict[str, Counter] = defaultdict(Counter)
     matched = 0
+    success_pairs: list[tuple[bool, bool]] = []
     for question_id in matched_ids:
         current = current_by_id[question_id]
         previous = previous_by_id[question_id]
@@ -607,6 +653,7 @@ def build_comparison(
         else:
             previous_success = previous.outcome in PIPELINE_SUCCESS
             current_success = current.outcome in PIPELINE_SUCCESS
+            success_pairs.append((current_success, previous_success))
             state = (
                 "improved" if current_success and not previous_success else
                 "regressed" if previous_success and not current_success else
@@ -635,6 +682,8 @@ def build_comparison(
         "current_duplicate_ids": current_duplicate_ids,
         "previous_duplicate_ids": previous_duplicate_ids,
         "metrics": metrics,
+        "matched_success": _paired_block([c for c, _ in success_pairs], [p for _, p in success_pairs]),
+        "noise_floor": _noise_floor([(current_by_id[i], previous_by_id[i]) for i in matched_ids]),
         "matched_outcomes": {
             **{key: states[key] for key in (
                 "improved", "regressed", "unchanged_success", "unchanged_failure", "not_comparable",
@@ -739,6 +788,37 @@ def _pct_count_ci(rate: float | None, count: int, denominator: int, interval: li
     return f"{base}<small>רווח סמך 95%: {interval[0]:.1%}–{interval[1]:.1%}</small>"
 
 
+def _significance(paired: dict | None) -> str:
+    """McNemar's p and the interval of the paired difference, as a table cell (empty when no question is shared)."""
+    if not paired or not paired["pairs"]:
+        return "—"
+    p_value = paired["mcnemar_p"]
+    shown = "p&lt;0.001" if p_value < 0.001 else f"p={p_value:.3f}"
+    verdict = "מובהק" if p_value < 0.05 else "לא מובהק"
+    low, high = paired["delta_interval_95"]
+    return (
+        f'{shown} · {verdict}<small>{paired["current_only"]} השתפרו / {paired["previous_only"]} נסוגו מתוך {paired["pairs"]} · '
+        f'רווח סמך 95% לשינוי: {low:+.1%} עד {high:+.1%}</small>'
+    )
+
+
+def _noise_floor_note(floor: dict | None) -> str:
+    if not floor or not floor["matched_rows"]:
+        return ""
+    same, different = floor["identical_answer"], floor["different_answer"]
+    parts = []
+    if same["rows"]:
+        low, high = same["interval_95"]
+        parts.append(
+            f'בשאלות שבהן תשובת הצ׳אטבוט לא השתנתה ({same["rows"]}), הסיווג השתנה ב-{same["outcome_changed"]} '
+            f'({same["rate"]:.1%}; רווח סמך 95%: {low:.1%}–{high:.1%}), מהן {same["success_flipped"]} החליפו הצלחה בכישלון או להפך. '
+            'זהו רעש של השופט: שינוי קטן ממנו אינו ראיה לשינוי אמיתי.'
+        )
+    if different["rows"]:
+        parts.append(f'בשאלות שבהן התשובה השתנתה ({different["rows"]}) הסיווג השתנה ב-{different["outcome_changed"]} ({different["rate"]:.1%}).')
+    return f'<div class="note"><b>רעש בסיס:</b> {" ".join(parts)}</div>' if parts else ""
+
+
 def _comparison_block(comparison: dict | None, show_correct_answer_metrics: bool = True) -> str:
     if not comparison:
         return ""
@@ -763,7 +843,7 @@ def _comparison_block(comparison: dict | None, show_correct_answer_metrics: bool
             delta_class = "neutral"
         metric_rows.append(
             f'<tr><td>{_esc(metric["label"])}</td><td>{_pct(metric["previous"])} ({metric.get("previous_numerator", "?")}/{metric.get("previous_denominator", "?")})</td>'
-            f'<td>{_pct(metric["current"])} ({metric.get("current_numerator", "?")}/{metric.get("current_denominator", "?")})</td><td class="delta {delta_class}">{delta_text}</td></tr>'
+            f'<td>{_pct(metric["current"])} ({metric.get("current_numerator", "?")}/{metric.get("current_denominator", "?")})</td><td class="delta {delta_class}">{delta_text}</td><td>{_significance(metric.get("paired"))}</td></tr>'
         )
     matched = comparison["matched_outcomes"]
     topic_rows = "".join(
@@ -821,7 +901,8 @@ def _comparison_block(comparison: dict | None, show_correct_answer_metrics: bool
 <div class="note">השוואת שאלות מותאמות דורשת אותו מזהה ואת כל שדות המשימה המהותיים, כולל נוסח, תשובת ייחוס, טענות, ראיות, סוג, צורה, נושא והתנהגות מצופה. הצלחה ישירה פירושה תשובה נכונה, הימנעות נכונה או הבהרה נכונה בהתאם למשימה.</div>
 <div class="cards"><div class="card">שאלות מותאמות<b>{comparison["matched_questions"]}</b><small>{comparison["comparable_questions"]} ניתנות להשוואת הצלחה</small></div><div class="card">השתפרו<b>{matched["improved"]}</b></div><div class="card">נסוגו<b>{matched["regressed"]}</b></div><div class="card">שיפור נטו<b>{matched["net_improvement"]:+d}</b><small>השתפרו פחות נסוגו</small></div><div class="card">חדשות / הוסרו<b>{comparison["current_only"]} / {comparison["previous_only"]}</b></div></div>
 {soft_banner}{contract_note}{conflict_note}{duplicate_note}{no_match_note}{aggregate_note}
-<h3>שינוי במדדים הכוללים</h3><table><thead><tr><th>מדד</th><th>קודם</th><th>עכשיו</th><th>שינוי</th></tr></thead><tbody>{''.join(metric_rows)}</tbody></table>
+<h3>שינוי במדדים הכוללים</h3><table><thead><tr><th>מדד</th><th>קודם</th><th>עכשיו</th><th>שינוי</th><th>מובהקות (שאלות מותאמות)</th></tr></thead><tbody>{''.join(metric_rows)}</tbody></table>
+{_noise_floor_note(comparison.get("noise_floor"))}
 {('<h3>שינוי בשאלות מותאמות לפי נושא</h3><table><thead><tr><th>נושא</th><th>מותאמות</th><th>השתפרו</th><th>נסוגו</th><th>הצלחה נשמרה</th><th>כשל נשאר</th></tr></thead><tbody>' + topic_rows + '</tbody></table>') if topic_rows else ''}</div>'''
 
 

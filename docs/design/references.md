@@ -58,6 +58,8 @@ Statistics
 - [R29] Wilson, 1927. *Probable Inference, the Law of Succession, and Statistical Inference.* JASA 22(158). https://doi.org/10.1080/01621459.1927.10502953
 - [R30] Brown, Cai & DasGupta, 2001. *Interval Estimation for a Binomial Proportion.* Statistical Science 16(2). https://doi.org/10.1214/ss/1009213286
 - [R36] Cohen, 1960. *A Coefficient of Agreement for Nominal Scales.* Educational and Psychological Measurement 20(1). https://doi.org/10.1177/001316446002000104
+- [R37] McNemar, 1947. *Note on the Sampling Error of the Difference Between Correlated Proportions or Percentages.* Psychometrika 12(2). https://doi.org/10.1007/BF02295996
+- [R38] Newcombe, 1998. *Improved Confidence Intervals for the Difference Between Binomial Proportions Based on Paired Data.* Statistics in Medicine 17(22). https://doi.org/10.1002/(SICI)1097-0258(19981130)17:22%3C2635::AID-SIM954%3E3.0.CO;2-C
 
 Document conversion
 

@@ -95,3 +95,27 @@ answer turning into a judge error produced a favorable 50-point delta with zero 
 
 `--soft-compare` relaxes this for directional reads: it computes an approximate delta over questions
 that are matched *and* eligible in both runs, marked `≈` with its sample size.
+
+### 14.5.1 Is the change real? (D41)
+
+A delta between two runs can be noise: the chatbot answers differently from one call to the next, and
+the judge is a model too. For every metric, on the questions eligible in both runs (the same shared
+population as the soft delta), `metrics.<key>.paired` counts the pairs (`both`, `current_only`,
+`previous_only`, `neither`) and gives `delta`, `delta_interval_95` and `mcnemar_p`. The test is McNemar's exact
+test [R37]: only the questions that changed carry information, and under no change the split between
+`current_only` and `previous_only` is a fair coin, so `p` is a two-sided binomial tail (1.0 when nothing
+changed). The interval is Newcombe's method 10 [R38]: the two Wilson intervals [R29] combined through the correlation of the
+pairs (with the continuity correction), so two runs that mostly agree give a far narrower interval
+than treating them as independent samples. `matched_success` is the same block for the pipeline-success
+outcomes over all matched, non-error questions (the improved/regressed counts the report already showed).
+
+`noise_floor` takes the matched questions with no error in either run and splits them by whether the
+chatbot's answer text is identical after whitespace normalization. On identical answers an outcome
+change can only come from the judge (or a changed judge), so its rate with a Wilson interval is the
+floor a real change must clear; `success_flipped` counts the changes that moved a row across the
+success line. Different-answer rows are reported for comparison.
+
+Limits: variants of one parent question are not independent, so `p` and the intervals are
+optimistic when the set is mostly variants (a cluster-aware version is not built); an identical answer
+does not prove an identical retrieval context; the test says a change is unlikely to be chance, not that it is
+an improvement worth shipping; with many metrics, some `p` values below 0.05 are expected by chance.

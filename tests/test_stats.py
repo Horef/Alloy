@@ -1,7 +1,11 @@
 """Tests for stats: Wilson intervals, Cohen's kappa and weighted rates against hand-computed values."""
+import math
+
 import pytest
 
-from chatbot_eval.stats import cohen_kappa, effective_sample_size, weighted_rate, wilson_interval
+from chatbot_eval.stats import (
+    cohen_kappa, effective_sample_size, mcnemar_exact, paired_difference, weighted_rate, wilson_interval,
+)
 
 
 def test_wilson_interval_matches_known_values_and_handles_edges():
@@ -47,3 +51,35 @@ def test_weighted_rate_uses_the_effective_sample_size():
     skewed = weighted_rate([True, False], [1, 9])
     assert skewed["rate"] == pytest.approx(0.1)
     assert weighted_rate([], [])["rate"] is None
+
+
+def test_mcnemar_exact_is_a_two_sided_binomial_test_on_the_discordant_pairs():
+    assert mcnemar_exact(0, 0) == 1.0
+    assert mcnemar_exact(5, 5) == 1.0
+    assert mcnemar_exact(0, 10) == pytest.approx(2 * 0.5**10)
+    assert mcnemar_exact(10, 0) == mcnemar_exact(0, 10)
+    # 2 * P(X <= 2) for X ~ Binomial(10, 0.5) = 2 * (1 + 10 + 45) / 1024
+    assert mcnemar_exact(2, 8) == pytest.approx(112 / 1024)
+    assert mcnemar_exact(1, 1) == 1.0
+
+
+def test_paired_interval_reduces_to_the_unpaired_newcombe_interval_when_the_phi_correction_is_zero():
+    # a=d=b=c gives ad - bc = 0, so phi = 0 and the interval is Newcombe's unpaired one for two equal Wilson intervals
+    low1, high1 = wilson_interval(50, 100)
+    result = paired_difference(25, 25, 25, 25)
+    assert result["delta"] == 0.0
+    assert result["interval_95"][0] == pytest.approx(-(high1 - 0.5) * math.sqrt(2))
+    assert result["interval_95"][1] == pytest.approx((high1 - 0.5) * math.sqrt(2))
+
+
+def test_paired_interval_is_narrower_when_the_runs_agree_and_covers_a_real_difference():
+    agreeing = paired_difference(60, 12, 3, 25)
+    unrelated = paired_difference(25, 25, 25, 25)
+    assert agreeing["delta"] == pytest.approx(0.09)
+    low, high = agreeing["interval_95"]
+    assert low < 0.09 < high and low > 0 - 1e-9
+    assert high - low < unrelated["interval_95"][1] - unrelated["interval_95"][0]
+    assert paired_difference(0, 0, 0, 0)["interval_95"] is None
+    nothing_changed = paired_difference(0, 0, 0, 40)
+    assert nothing_changed["delta"] == 0.0 and nothing_changed["interval_95"][0] <= 0 <= nothing_changed["interval_95"][1]
+    assert paired_difference(0, 30, 0, 0)["interval_95"][1] <= 1.0
