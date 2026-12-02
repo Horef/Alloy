@@ -40,6 +40,7 @@ def _candidate(key="age", op="gte", values=("21",), quote="חייל בגיל 21 
         when=[RulePredicate(key=key, op=op, values=list(values))],
         consequence=kw.get("consequence", "זכאי למענק"), otherwise=kw.get("otherwise", ""),
         otherwise_reason=kw.get("otherwise_reason", "the text names who gets it and says nothing of others"), quote=quote,
+        unexpressed_conditions=kw.get("unexpressed_conditions", []),
     )
 
 
@@ -72,7 +73,7 @@ def test_a_valid_candidate_becomes_a_rule_with_a_content_id():
     (_candidate(key="age", op="gte", values=["twenty"]), "invalid_value"),
     (_candidate(key="birth", op="lt", values=["01/01/2000"]), "invalid_value"),
     (_candidate(key="kind", op="eq", values=["חובה", "קבע"]), "invalid_value"),
-    (RuleCandidate(when=[], consequence="c", otherwise="", otherwise_reason="r", quote="חייל בגיל 21"), "empty_predicates"),
+    (RuleCandidate(when=[], consequence="c", otherwise="", otherwise_reason="r", unexpressed_conditions=[], quote="חייל בגיל 21"), "empty_predicates"),
     (_candidate(consequence="  "), "blank_consequence"),
     (_candidate(quote="משפט שאינו במסמך"), "quote_not_verbatim"),
 ])
@@ -305,7 +306,7 @@ def test_max_rules_takes_rules_round_robin_across_files_and_is_deterministic():
             return RuleBatch(rules=[
                 RuleCandidate(
                     when=[RulePredicate(key=key, op=op, values=[value])], consequence=f"{name} {key} {value} תוצאה ייחודית",
-                    otherwise="", otherwise_reason="r", quote=quote,
+                    otherwise="", otherwise_reason="r", unexpressed_conditions=[], quote=quote,
                 )
                 for key, op, value, quote in per_file[name]
             ])
@@ -363,7 +364,7 @@ def test_gender_rule_naming_men_and_women_is_checked_against_aliases_and_not_exc
     chunk = Chunk("a.md#chunk-1", "a.md", "document", "כל הגברים וכן נשים בתפקיד מסוים זכאים לתוספת.")
     men = RuleCandidate(
         when=[RulePredicate(key="sex", op="eq", values=["זכר"])], consequence="זכאים לתוספת",
-        otherwise="", otherwise_reason="r", quote="כל הגברים וכן נשים בתפקיד מסוים זכאים לתוספת",
+        otherwise="", otherwise_reason="r", unexpressed_conditions=[], quote="כל הגברים וכן נשים בתפקיד מסוים זכאים לתוספת",
     )
     rule, reason, _ = validate_candidate(men, chunk, schema, "fp")
     assert reason is None and rule.exclusive is False  # the model's default; nothing says "only"
@@ -410,3 +411,98 @@ def test_hebrew_morphology_variants_of_one_consequence_are_merged_but_other_amou
     llm = _FakeLLM([_candidate(consequence=first), _candidate(consequence=second)])
     result = extract_rules(chunks, _schema(), llm, "m")
     assert len(result.rules) == 1 and result.rules[0].other_sources == ["b.md#chunk-1"]
+
+
+class _ByChunk:
+    """A fake model that answers each chunk with its own candidates (keyed by the SOURCE_ID in the prompt)."""
+
+    def __init__(self, by_chunk):
+        self.by_chunk = by_chunk
+
+    def generate(self, prompt, schema, model):
+        name = next(name for name in self.by_chunk if f"[SOURCE_ID: {name}]" in prompt)
+        return RuleBatch(rules=self.by_chunk[name])
+
+
+BAND = "חייל עד גיל 30 זכאי למענק דיור"
+
+
+def test_one_band_found_in_two_passages_is_merged_and_keeps_the_copy_that_decided_exclusivity():
+    # Round 3 live: both copies of a band survived, and the first kept exclusive=false although its
+    # reason named the other band. The same band written `lte 30` and `lt 31` is one condition.
+    first = _candidate(
+        values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור",
+        otherwise="", otherwise_reason="הפס השני מופיע בפסקה אחרת",
+    )
+    second = _candidate(
+        values=("31",), op="lt", quote=BAND + " בלבד", consequence="זכאי למענק דיור",
+        otherwise="מי שמעל גיל 30 אינו זכאי למענק דיור",
+    )
+    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", BAND + " בלבד.")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
+    assert len(result.rules) == 1 and result.diagnostics["rules_merged_duplicates"] == 1
+    rule = result.rules[0]
+    assert rule.source_id == "a.md#chunk-1" and rule.other_sources == ["b.md#chunk-1"]
+    assert rule.exclusive and rule.otherwise == "מי שמעל גיל 30 אינו זכאי למענק דיור"
+    assert [(item.source_id, item.quote) for item in rule.other_quotes] == [("b.md#chunk-1", BAND + " בלבד")]
+    assert result.diagnostics["rules_exclusive"] == 1
+
+
+def test_the_same_sentence_in_overlapping_chunks_merges_even_when_the_model_rewords_the_outcome():
+    first = _candidate(values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור מלא לפי הנהלים")
+    second = _candidate(values=("30",), op="lte", quote=BAND, consequence="מגיע מענק דיור מלא")
+    assert 0.3 <= consequence_similarity(first.consequence, second.consequence) < 0.6
+    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", BAND + ".")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
+    assert len(result.rules) == 1 and result.rules[0].other_sources == ["b.md#chunk-1"]
+
+
+def test_different_rules_that_share_a_condition_stay_apart():
+    # `age lte 30` heads two different rights (one passage each), so only equal outcomes merge.
+    grant = _candidate(values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור")
+    other = _candidate(
+        values=("30",), op="lte", quote="חייל עד גיל 30 מקבל ליווי אישי", consequence="מקבל ליווי אישי מקצין הרווחה",
+    )
+    one_sentence = _candidate(values=("30",), op="lte", quote=BAND, consequence="חייב להגיש טופס בקשה לפני תחילת החודש")
+    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", "חייל עד גיל 30 מקבל ליווי אישי."), _chunk("c.md", BAND + ".")]
+    result = extract_rules(
+        chunks, _schema(),
+        _ByChunk({"a.md#chunk-1": [grant], "b.md#chunk-1": [other], "c.md#chunk-1": [one_sentence]}), "m",
+    )
+    assert len(result.rules) == 3 and result.diagnostics["rules_merged_duplicates"] == 0
+
+
+COUPLES = "חייל עד גיל 30 זכאי למענק דיור, לזוגות בלבד"
+
+
+def test_the_prompt_and_candidate_schema_ask_for_conditions_no_profile_field_can_express():
+    # Round 3 live: "couples only" was dropped and the rule read as true for everyone.
+    required = RuleBatch.model_json_schema()["$defs"]["RuleCandidate"]["required"]
+    assert "unexpressed_conditions" in required
+    prompt = build_prompt(_schema(), CHUNK)
+    assert "unexpressed_conditions" in prompt and "never drop" in prompt
+    with pytest.raises(ValueError):
+        RuleCandidate.model_validate({"when": [], "consequence": "c", "otherwise": "", "otherwise_reason": "r", "quote": "q"})
+    with pytest.raises(ValueError):  # the new field is required too
+        RuleCandidate.model_validate({"when": [], "consequence": "c", "otherwise": "", "otherwise_reason": "r", "quote": "q", "exclusive": False})
+
+
+def test_a_rule_keeps_the_conditions_the_profile_cannot_express_and_they_are_counted():
+    stated = _candidate(values=("30",), op="lte", quote=COUPLES, unexpressed_conditions=[" לזוגות בלבד ", ""])
+    plain = _candidate(values=("21",), quote="חייל בגיל 21 ומעלה זכאי למענק")
+    chunk = _chunk("a.md", COUPLES + ". חייל בגיל 21 ומעלה זכאי למענק.")
+    result = extract_rules([chunk], _schema(), _FakeLLM([stated, plain]), "m")
+    by_age = {rule.when[0].values[0]: rule for rule in result.rules}
+    assert by_age["30"].unexpressed_conditions == ["לזוגות בלבד"] and by_age["21"].unexpressed_conditions == []
+    assert result.diagnostics["rules_with_unexpressed_conditions"] == 1
+    bare, _, _ = validate_candidate(stated.model_copy(update={"unexpressed_conditions": []}), chunk, _schema(), "fp")
+    assert bare.id == by_age["30"].id  # the new field does not change rule ids
+
+
+def test_duplicates_keep_every_unexpressed_condition_found_in_any_copy():
+    first = _candidate(values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור")
+    second = _candidate(values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור", unexpressed_conditions=["לזוגות בלבד"])
+    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", BAND + ".")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
+    assert len(result.rules) == 1 and result.rules[0].unexpressed_conditions == ["לזוגות בלבד"]
+    assert result.diagnostics["rules_with_unexpressed_conditions"] == 1

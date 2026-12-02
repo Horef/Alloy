@@ -1424,7 +1424,7 @@ file and make no model calls.
 | `sample_values` | list | Values personas take for a date or number field, or for a derived field. |
 | `aliases` | table of lists | Enum only: other words the documents use for a value (`Islamic = ["מוסלמי", "מוסלמית"]`). A quote naming the condition with an alias passes the quote check, and the rule prompt lists them. Words that share a stem with another value's cannot tell the values apart ("חייל"/"חיילת"). An alias belongs to one value; `profile-check` rejects clashes. |
 | `label_aliases` | list | Other words for the field itself (`["אסיר", "כליאה"]` for "אינדיקציית אסיר"); also on `[[derived]]` fields. |
-| `[[constraints]]` | `count_matches_entries`, `date_gap`, `min_age` | Keep personas believable. `count_matches_entries` (`count`, `entries`): no children means no child fields and a child's date means at least one child. `date_gap` (`earlier`, `later`, `min_years`): a child is born at least `min_years` after its parent. `min_age` (`birth`, `field`, `values` or `at_least`, `min_years`): a person whose enum/bool `field` holds one of `values` (bool as `"true"`/`"false"`), or whose number `field` is at least `at_least`, is at least `min_years` old at the as-of date by the `birth` date field (a married persona or a parent is not a child); one entry per status or tier, `profile-check` validates the field types and values. A combination the constraints forbid is not generated (pair coverage stays below 100% for it), and a rule whose conditions cannot hold together is skipped as `rule_unsatisfiable`. |
+| `[[constraints]]` | `count_matches_entries`, `date_gap`, `min_age`, `absent_when` | Keep personas believable. `count_matches_entries` (`count`, `entries`): no children means no child fields and a child's date means at least one child. `date_gap` (`earlier`, `later`, `min_years`): a child is born at least `min_years` after its parent. `min_age` (`birth`, `field`, `values` or `at_least`, `min_years`): a person whose enum/bool `field` holds one of `values` (bool as `"true"`/`"false"`), or whose number `field` is at least `at_least`, is at least `min_years` old at the as-of date by the `birth` date field (a married persona or a parent is not a child); one entry per status or tier. `absent_when` (`field`, `values` or `at_least`, `absent`): while `field` holds one of `values` (or is at least `at_least`) every field in `absent` stays empty (no recruitment date for an exempt or deferred service type); with `date_gap` from the birth date to the recruitment date (`min_years` 18) this keeps recruitment dates believable (D53). `profile-check` validates the field types and values. A combination the constraints forbid is not generated (pair coverage stays below 100% for it), and a rule whose conditions cannot hold together is skipped as `rule_unsatisfiable`. |
 | `[[derived]]` `derivation` | `years_since`, `months_since`, `days_since`, `days_until` | Computed from a date field against a pinned as-of date (e.g. age, months since discharge). |
 
 | `profile-check` option | Required/default | Meaning |
@@ -1471,7 +1471,10 @@ Stages, in order (model calls in brackets):
    (`condition_not_in_quote`: the field's label or a listed value or schema alias, the threshold number, or the
    year, compared by word stem so Hebrew prefixes and plurals do not matter). The same rule found in
    several chunks (same conditions, near-identical consequence by stemmed words, same numbers) is kept once, with the other places
-   listed in `other_sources` (`rules_merged_duplicates`). `--max-rules` then keeps rules round-robin
+   listed in `other_sources` (`rules_merged_duplicates`). A passage that also conditions the rule on something no profile field can decide
+   ("couples only", an activity level) yields the rule with those conditions in Hebrew in `unexpressed_conditions`; such a rule is kept in
+   `profile_rules.jsonl`, counted as `rules_with_unexpressed_conditions` and not used to write questions
+   (`rule_has_unexpressed_conditions` in the rejections; D54). `--max-rules` then keeps rules round-robin
    across files. A chunk that names no profile field label or value is not sent
    at all (`--no-prefilter` sends every chunk). The chunk's rules are cached by chunk text, schema
    fingerprint, prompt, model and transport.
@@ -1487,7 +1490,7 @@ Stages, in order (model calls in brackets):
    exclusive rule, the answer when it does not, and whether the answer depends on the profile at all. **Code decides which answer a persona gets** by
    evaluating the rule against the persona's profile: applies, does not apply, or the decisive field is
    missing, in which case the expected behavior is `clarify` and the expected answer is built in code
-   from the labels of exactly the missing fields ("כדי לענות לך אני צריך לדעת: …"); a non-exclusive rule
+   from the labels of exactly the missing fields, after the decision they settle ("כדי לקבוע אם מגיע לך מענק אני צריך לדעת: …"; the draft's `clarify_decision`, counted as `clarify_without_decision` when absent); a non-exclusive rule
    whose consequence the draft calls general information (a phone number, a procedure) gets no such
    clarification question. `personal_integration` questions carry the rule's quote and chunk as the source,
    `persona_id`, `profile_keys` (the decisive profile fields), `user_info` and `persona_verdict` (`applies`,

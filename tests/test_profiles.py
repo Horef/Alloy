@@ -280,3 +280,63 @@ def test_min_age_moves_the_birth_date_or_the_other_field_and_drops_a_pinned_pair
 def test_example_schema_carries_aliases():
     schema = load_profile_schema(EXAMPLE)
     assert schema.field("religion").aliases and schema.field("gender").aliases
+
+
+SERVICE = {
+    "fields": [
+        {"key": "birth", "label": "תאריך לידה", "type": "date"},
+        {"key": "service", "label": "סוג שירות", "type": "enum", "values": ["compulsory", "permanent", "exempt", "deferral"]},
+        {"key": "reserve", "label": "משרת מילואים", "type": "bool"},
+        {"key": "rank", "label": "דרגה", "type": "number"},
+        {"key": "recruit", "label": "תאריך גיוס", "type": "date"},
+        {"key": "unit", "label": "יחידה", "type": "text"},
+    ],
+    "constraints": [
+        {"kind": "date_gap", "earlier": "birth", "later": "recruit", "min_years": 18},
+        {"kind": "absent_when", "field": "service", "values": ["exempt", "deferral"], "absent": ["recruit", "unit"]},
+    ],
+}
+
+
+@pytest.mark.parametrize("constraint, message", [
+    ({"kind": "absent_when", "field": "nope", "values": ["exempt"], "absent": ["recruit"]}, "must be an enum, bool or number field"),
+    ({"kind": "absent_when", "field": "service", "values": ["gone"], "absent": ["recruit"]}, "not one of the values"),
+    ({"kind": "absent_when", "field": "service", "absent": ["recruit"]}, "needs `values`"),
+    ({"kind": "absent_when", "field": "rank", "values": ["1"], "absent": ["recruit"]}, "needs `at_least`"),
+    ({"kind": "absent_when", "field": "reserve", "values": ["yes"], "absent": ["recruit"]}, "true or false"),
+    ({"kind": "absent_when", "field": "service", "values": ["exempt"], "absent": []}, "`absent` must name"),
+    ({"kind": "absent_when", "field": "service", "values": ["exempt"], "absent": ["nope"]}, "`absent` must name"),
+    ({"kind": "absent_when", "field": "service", "values": ["exempt"], "absent": ["service"]}, "cannot also be in `absent`"),
+])
+def test_absent_when_constraints_are_validated(constraint, message):
+    schema = ProfileSchema.model_validate({**SERVICE, "constraints": [constraint]})
+    assert any(message in error for error in schema_errors(schema)), schema_errors(schema)
+    assert schema_errors(ProfileSchema.model_validate(SERVICE)) == []
+
+
+def test_absent_when_drops_the_dependent_fields_or_changes_the_controlling_one():
+    schema = ProfileSchema.model_validate(SERVICE)
+    fix = lambda profile, *pinned: apply_constraints(schema, profile, set(pinned), as_of=AS_OF)
+    exempt = {"birth": "1990-01-01", "service": "exempt", "recruit": "2010-01-01", "unit": "x"}
+    assert fix(exempt) == {"birth": "1990-01-01", "service": "exempt"}  # nothing pinned: the dependent fields go
+    assert fix(exempt, "service") == {"birth": "1990-01-01", "service": "exempt"}  # the service type is the point
+    other = fix(exempt, "recruit")  # the date is the point: the service type becomes one that has a date
+    assert other["recruit"] == "2010-01-01" and other["service"] in {"compulsory", "permanent"} and other["unit"] == "x"
+    assert "recruit" not in fix(exempt, "service", "recruit")  # both pinned: the pair cannot exist
+    permanent = {"birth": "1990-01-01", "service": "permanent", "recruit": "2010-01-01"}
+    assert fix(permanent) == permanent and fix({"service": "exempt"}, "service") == {"service": "exempt"}  # nothing invented
+    assert fix({"birth": "1990-01-01", "service": "exempt", "recruit": "2010-01-01"}, "recruit", "birth")["service"] != "exempt"
+
+
+def test_date_gap_between_birth_and_a_service_date_moves_the_unpinned_side():
+    schema = ProfileSchema.model_validate(SERVICE)
+    child = {"birth": "2010-01-01", "service": "compulsory", "recruit": "2012-01-01"}  # recruited at 2
+    fixed = apply_constraints(schema, child, {"birth"}, AS_OF)
+    assert fixed["recruit"] >= "2028-01-01" and fixed["birth"] == "2010-01-01"
+    assert apply_constraints(schema, child, {"recruit"}, AS_OF)["birth"] <= "1994-01-01"
+    assert "recruit" not in apply_constraints(schema, child, {"birth", "recruit"}, AS_OF)
+
+
+def test_example_schema_documents_the_service_date_constraints():
+    text = EXAMPLE.read_text(encoding="utf-8")
+    assert "absent_when" in text and "date_gap" in text

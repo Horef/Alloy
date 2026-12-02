@@ -157,3 +157,26 @@ sample_values = [18, 21, 26]
 # min_years = 17
 #
 # A bool or other field the documents word differently takes `label_aliases = ["אסיר", "כליאה"]`.
+#
+# Service dates. Once a recruitment-date field reaches the prompt (and the service types include
+# ones that never had a recruitment, such as an exemption or a deferral), add the field and:
+# [[fields]]
+# key = "recruitmentDate"
+# label = "תאריך גיוס"
+# type = "date"
+#
+# A recruitment comes at least `min_years` after birth (use the age the owner confirms, e.g. 18):
+# [[constraints]]
+# kind = "date_gap"
+# earlier = "birthDate"
+# later = "recruitmentDate"
+# min_years = 18
+#
+# `absent_when` keeps the fields in `absent` empty while `field` holds one of `values` (enum values,
+# or "true"/"false" for a bool) or a number is at least `at_least`: no recruitment date for a person
+# whose service type is an exemption or a deferral (replace the values by the platform's own).
+# [[constraints]]
+# kind = "absent_when"
+# field = "serviceType"
+# values = ["פטור", "דחוי"]
+# absent = ["recruitmentDate"]

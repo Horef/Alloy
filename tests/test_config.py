@@ -337,3 +337,14 @@ def test_verify_level_without_a_verify_model_is_rejected(tmp_path):
     path.write_text('[gemini]\nverify_model = ""\nverify_thinking_level = "high"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="verify_thinking_level needs gemini.verify_model"):
         load_settings(path, require_api_key=False)
+
+
+def test_rule_extraction_is_uncapped_by_default(tmp_path):
+    # Round 3 live cut 27 of 77 rules on one corpus; extraction is paid for either way and a draft per rule is cheap.
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "config.example.toml"
+    assert load_settings(example, require_api_key=False).personalization_max_rules == 0
+    empty = tmp_path / "config.toml"
+    empty.write_text("", encoding="utf-8")
+    assert load_settings(empty, require_api_key=False).personalization_max_rules == 0

@@ -55,14 +55,20 @@ letters or fewer only when they are unambiguous ("אשה"), and review accepted 
 earlier (a child's birth date after the parent's). `min_age` (`birth`, `field`, `values` or `at_least`,
 `min_years`): when an enum or bool `field` holds one of `values` (a bool as "true"/"false") or a number
 `field` is at least `at_least`, the `birth` date makes the person at least `min_years` old at the
-as-of date (a married persona, or a parent, is not a child; one entry per status or tier; D25). The
+as-of date (a married persona, or a parent, is not a child; one entry per status or tier; D25).
+`absent_when` (`field`, `values` or `at_least`, `absent`): while the controlling `field` holds one of `values`
+(or is at least `at_least`), every field in `absent` is empty (no recruitment date for an exempt or deferred
+service type; D53). Round 3 personas were recruited at 12 and carried recruitment dates on exempt types because the
+schema declared neither a `date_gap` from birth to recruitment nor this constraint. The
 mechanism is data-driven, so new relations are
 new schema entries. `apply_constraints(schema, profile, pinned, as_of)` repairs a profile: it changes the
 side that is not pinned (fields a rule's predicates fix), drops the dependent side when both are
 pinned, and never invents an absent field. For `min_age` an unpinned birth date moves to
 `min_years + 1` years before `as_of`; otherwise an unpinned field takes a value that needs no age
 (an enum value outside `values`, the other bool, `at_least - 1`), and a pair that is both pinned loses
-the field. `as_of` is required when the schema has a `min_age` entry. Gaps apply before ages, ages before counts.
+the field. For `absent_when` an unpinned controlling field takes a value outside `values` when a pinned
+field in `absent` is present, otherwise the fields in `absent` are dropped. `as_of` is required when the schema has
+a `min_age` entry. Gaps apply before ages, ages before absences, absences before counts.
 
 `condition_keys()` is the vocabulary a later rule-extraction stage may use: condition fields plus
 derived fields. `schema_fingerprint` (SHA-256 of the canonical JSON) will key the caches of the
@@ -109,7 +115,7 @@ stays below 100% for it. Boundary values taken from document rules come from `ru
 
 **Rule extraction.** `extract_rules` shows each chunk the schema's condition fields (key, label,
 type, listed values, derived fields) and asks for rules `{when: [predicate], consequence, otherwise,
-exclusive, quote}`; a predicate is `{key, op, values}` with ops `eq, ne, in, not_in, gt, gte, lt, lte`. One
+exclusive, unexpressed_conditions, quote}`; a predicate is `{key, op, values}` with ops `eq, ne, in, not_in, gt, gte, lt, lte`. One
 call per chunk (`RuleBatch`), at most six rules per chunk. Everything the model returns is checked
 in code (`validate_candidate`): the key must exist and be a condition (not an identifier, not
 `excluded`), the operator must fit the type, values must lie in the field's domain (an `open_values`
@@ -118,6 +124,17 @@ consequence must be non-blank, the quote must occur verbatim in the chunk and mu
 condition (`condition_not_in_quote`, `predicate_stated`). Rejections are counted by reason, never
 dropped silently. A rule's id is a hash of its predicates, consequence and source, so re-runs keep
 ids.
+
+**Conditions no field can express (D54).** The old prompt told the model to skip a rule whose passage
+depends on anything the profile cannot decide; round 3 showed the model instead keeping the rule and
+dropping the extra condition ("couples only" gave a question that read as true for everyone; a refund rule that
+also excludes low activity levels gave an over-confident "yes"). `RuleCandidate.unexpressed_conditions` (required)
+now holds each such condition as a short Hebrew phrase, and the prompt forbids dropping one silently. A rule
+with any is kept in `profile_rules.jsonl` and counted (`rules_with_unexpressed_conditions`), and
+`build_personal_questions` skips it (`rule_has_unexpressed_conditions`, no model call), because any verdict
+on a persona would be a guess about the part no field decides. Copies of one rule merge the union of the lists.
+The alternative (use the rule only for personas that cannot contradict it) is not built: no persona field
+says whether a persona is a couple.
 
 `exclusive` separates a *sufficient* condition ("a lone soldier is entitled to a supplement", which
 says nothing about others) from an *exclusive* one ("only lone soldiers", or "otherwise X"). The
@@ -151,10 +168,16 @@ section heading. Synonyms are now covered by schema `aliases` (section 22.2). On
 not ask for a quote naming every condition) it rejects 20 and keeps 23 plus one merged duplicate;
 the new prompt should reject fewer. That count predates D26 and was not re-measured.
 
-**Duplicates and the cap.** A rule found in several chunks (same canonical `when`, equal or
+**Duplicates and the cap.** A rule found in several chunks (same `normalized_conditions`, equal or
 similar consequence, threshold `SAME_CONSEQUENCE` 0.6) is kept once, the first in file order, with
-the other chunks in `other_sources`; `exclusive` is true only if every copy says so
-(`rules_merged_duplicates`). Similarity (`consequence_similarity`) is the larger of the plain token
+the other chunks in `other_sources` and their quotes in `other_quotes` (`rules_merged_duplicates`).
+Conditions compare as a set of (field, operator, values): `in` with one value is `eq`, and an integer bound on a
+derived field has one form (`lt 31` is `lte 30`). A copy from another chunk that quotes the same sentence
+(overlapping chunks) also merges at `SAME_QUOTE_CONSEQUENCE` 0.3, since the model words the outcome
+differently each time; one sentence can state several rights, so a shared quote alone never merges. The copy
+that decided exclusivity (`exclusive` or an `otherwise` text) supplies `exclusive`, `otherwise` and
+`otherwise_reason` (D52); round 3 had kept the first copy's `exclusive=false` although its reason named the
+band the other passage covered. Similarity (`consequence_similarity`) is the larger of the plain token
 Jaccard and the Jaccard of stemmed tokens (Hebrew prefix and up to two suffixes stripped), so
 morphology variants ("מגיע"/"זכאי", "לחודש"/"בחודש") merge; a pair whose digit tokens differ (150,000
 vs 180,000) scores 0 and stays apart, so different amounts are never merged. `max_rules` then picks rules round-robin by file, in a seeded order, so
@@ -191,7 +214,10 @@ verdict picks the side: applies, does not apply (exclusive rules only; a non-exc
 outside persona is skipped and counted as `non_exclusive_rule_persona_outside`), or `clarify` (form
 `ambiguous`, no claims). The clarification is built in code by `clarification_for` from the labels of
 the decisive fields the persona lacks, so it asks for exactly those and never for a field the persona
-holds. The draft also says whether the answer `depends_on_profile` (default true); when it is false
+holds, and it names what those fields settle: the draft's `clarify_decision` ("אם מגיע לך מענק דיור") completes
+"כדי לקבוע ..." (D55). Round 3 clarify questions were a third of the integration questions and read as
+generic ("to answer you I need to know: ..."). A draft without a decision falls back to the generic sentence and is
+counted (`clarify_without_decision`); the one-clarification-per-rule cap for non-exclusive rules is unchanged. The draft also says whether the answer `depends_on_profile` (default true); when it is false
 (a phone number, a procedure anyone gets) and the rule is non-exclusive, the missing-field persona is
 skipped (`clarify_skipped_generic_consequence`), because asking the user for a field the answer does
 not need is a wrong expectation. The flag only removes questions; exclusive rules are unaffected. Claims are the branch claims plus the general-rule claim, so

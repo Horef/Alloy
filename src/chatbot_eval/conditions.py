@@ -10,6 +10,8 @@ field), accepts only candidates that pass `validate_candidate`, and returns the 
 diagnostics counting every rejection reason. `evaluate_rule(schema, rule, profile, as_of)` decides
 whether a profile satisfies a rule: True, False, or None when a decisive field is missing. The model
 never decides applicability; this code does, so expected behavior is reproducible.
+A passage that also conditions the rule on something no profile field can decide lists it in
+`unexpressed_conditions` (D54); such a rule is kept and counted but not used for questions.
 
 A rule is `exclusive` only when the evidence says the consequence holds ONLY for users meeting the
 conditions (or states what applies to everyone else). Most rules list a group that gets something and
@@ -18,8 +20,10 @@ from them (`personas.rule_personas`, `personal_questions`). The model must decid
 `otherwise` and `otherwise_reason` are required and an empty `otherwise` needs a reason; rules with
 neither are counted (`rules_otherwise_undecided`) and kept non-exclusive. A rule's quote must itself name every
 condition (`condition_not_in_quote`): the field label or a value for enums, the number for numbers
-and derived fields, the year for dates, the label for booleans. The same rule found in several chunks is kept once
-(`other_sources` lists where else it was found), and `max_rules` picks rules round-robin across files.
+and derived fields, the year for dates, the label for booleans. The same rule found in several chunks
+(equal `normalized_conditions`, the same outcome) is kept once: `other_sources` and `other_quotes` list where
+else it was found and the copy that decided exclusivity supplies `exclusive` and `otherwise` (D52).
+`max_rules` picks rules round-robin across files.
 
 Contracts: values in predicates are strings parsed by field type (dates as ISO `YYYY-MM-DD`,
 compared against the field's own `date_format`); identifier and excluded fields can never be
@@ -94,11 +98,20 @@ class RuleCandidate(BaseModel):
         default=False,
         description="True only when the evidence says the consequence holds ONLY for users meeting the conditions, or states what applies otherwise",
     )
+    unexpressed_conditions: list[str] = Field(
+        description="Other conditions the passage puts on the rule that no listed profile field can decide, each a short Hebrew phrase; an empty list when there are none",
+    )
     quote: str = Field(description="One verbatim sentence or clause from the evidence that names every condition and states the rule")
 
 
 class RuleBatch(BaseModel):
     rules: list[RuleCandidate] = Field(default_factory=list)
+
+
+class RuleQuote(BaseModel):
+    """A quote of a duplicate of the rule found in another passage."""
+    source_id: str
+    quote: str
 
 
 class ProfileRule(BaseModel):
@@ -112,15 +125,21 @@ class ProfileRule(BaseModel):
     otherwise_reason: str = ""
     exclusive: bool = False
     quote: str
+    unexpressed_conditions: list[str] = Field(default_factory=list)
     schema_fingerprint: str = ""
     other_sources: list[str] = Field(default_factory=list)
+    other_quotes: list[RuleQuote] = Field(default_factory=list)
 
 
 RULE_PROMPT = """Extract APPLICABILITY RULES from the EVIDENCE: statements saying that a right, benefit,
 amount, deadline, duty or procedure holds only for users whose personal profile meets conditions.
-A rule is usable only if EVERY condition can be decided from the USER PROFILE FIELDS below; skip rules
-that depend on anything else (a decision of a committee, an event, a field not listed) and general
-statements that hold for everyone. Return an empty list when the evidence has no such rule.
+Put in `when` the conditions that the USER PROFILE FIELDS below can decide. When the passage also makes
+the rule depend on something no listed field can decide (a decision of a committee, an event, being a
+couple, an activity level, a field not listed), still return the rule and list EACH such condition in
+unexpressed_conditions, one short Hebrew phrase each; never drop it silently, because a rule that looks
+complete but omits a condition is wrong for every user it does not hold for. Skip general statements that
+hold for everyone and rules with no condition a listed field can decide. Return an empty list when the
+evidence has no such rule.
 Return at most {max_rules} rules.
 For each rule:
 - when: the conditions, ALL of which must hold. Each is {{key, op, values}} with key exactly as listed
@@ -149,6 +168,8 @@ For each rule:
   others do not get it, so exclusive is false; "התוספת ניתנת לחייל בודד בלבד" is exclusive. Also
   false when the evidence adds a group the profile cannot express (a role, a unit): "all men, and
   women in role X" is not exclusive on the field gender.
+- unexpressed_conditions: the conditions in the passage that when cannot hold, in Hebrew; an empty list
+  when every condition is in when. A rule with any of them is not used to write questions.
 - quote: one short verbatim sentence or clause from the evidence that itself names EVERY condition
   (the field's label or one of its also_called words, an enum value or one of its value_also_called
   words, the number or the date) and states the rule. When the condition
@@ -528,11 +549,13 @@ def validate_candidate(
         otherwise=candidate.otherwise.strip(), otherwise_reason=candidate.otherwise_reason.strip(),
         exclusive=candidate.exclusive or bool(candidate.otherwise.strip()),
         quote=candidate.quote.strip(),
+        unexpressed_conditions=list(dict.fromkeys(" ".join(text.split()) for text in candidate.unexpressed_conditions if text.strip())),
         schema_fingerprint=fingerprint,
     ), None, unlisted
 
 
 SAME_CONSEQUENCE = 0.6
+SAME_QUOTE_CONSEQUENCE = 0.3  # a lower bar when two chunks quote the same sentence
 def consequence_similarity(first: str, second: str) -> float:
     """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers."""
     a, b = dedup_tokens(first), dedup_tokens(second)
@@ -541,17 +564,90 @@ def consequence_similarity(first: str, second: str) -> float:
     return max(token_similarity(a, b), token_similarity({rough_stem(t) for t in a}, {rough_stem(t) for t in b}))
 
 
-def _same_rule(rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | None:
-    """The accepted rule `rule` repeats: the same conditions and (nearly) the same consequence, from any chunk."""
-    when = _canonical_when(rule.when)
+def _canonical_number(value: str) -> str:
+    number = _parse_number(value)
+    if number is None:
+        return value
+    return str(int(number)) if number == int(number) else str(number)
+
+
+def normalized_conditions(schema: ProfileSchema, when: list[RulePredicate]) -> frozenset[tuple[str, str, tuple[str, ...]]]:
+    """The conditions as a set of (field, operator, values), so equal conditions written differently compare equal.
+
+    One alternative of `in`/`not_in` is `eq`/`ne`, values are sorted and numbers written one way, and
+    an integer bound on a derived field (always whole: completed years, months, days) has one form:
+    `lt 31` is `lte 30`, `gt 24` is `gte 25`. Repeated predicates count once.
+    """
+    out = set()
+    for predicate in when:
+        key, op = predicate.key.strip(), predicate.op
+        values = sorted({value.strip() for value in predicate.values})
+        kind, _ = _field_kind(schema, key)
+        if kind == "number":
+            values = sorted({_canonical_number(value) for value in values})
+        if op in {"in", "not_in"} and len(values) == 1:
+            op = "eq" if op == "in" else "ne"
+        if _derived(schema, key) is not None and op in {"lt", "gt"} and len(values) == 1:
+            number = _parse_number(values[0])
+            if number is not None and number == int(number):
+                op, values = ("lte", [str(int(number) - 1)]) if op == "lt" else ("gte", [str(int(number) + 1)])
+        out.add((key, op, tuple(values)))
+    return frozenset(out)
+
+
+def _quotes_overlap(first: str, second: str) -> bool:
+    a, b = quote_normalized(first), quote_normalized(second)
+    return bool(a and b) and (a in b or b in a)
+
+
+def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | None:
+    """The accepted rule `rule` repeats: equal normalized conditions and the same outcome, from any chunk.
+
+    The outcome is the same when the consequences are equal or similar (`SAME_CONSEQUENCE`), or, for
+    a copy from another chunk quoting the same sentence (overlapping chunks), when they are at least
+    `SAME_QUOTE_CONSEQUENCE` similar: one sentence can state several rights, so a shared quote alone
+    never merges. The most similar candidate wins; a tie goes to the first.
+    """
+    when = normalized_conditions(schema, rule.when)
+    best, best_score = None, 0.0
     for other in rules:
-        if _canonical_when(other.when) != when:
+        if normalized_conditions(schema, other.when) != when:
             continue
         if quote_normalized(other.consequence) == quote_normalized(rule.consequence):
             return other
-        if consequence_similarity(rule.consequence, other.consequence) >= SAME_CONSEQUENCE:
-            return other
-    return None
+        score = consequence_similarity(rule.consequence, other.consequence)
+        enough = score >= SAME_CONSEQUENCE or (
+            score >= SAME_QUOTE_CONSEQUENCE and other.source_id != rule.source_id
+            and _quotes_overlap(rule.quote, other.quote)
+        )
+        if enough and score > best_score:
+            best, best_score = other, score
+    return best
+
+
+def _decided(rule: ProfileRule) -> bool:
+    """Whether the rule's evidence settled what holds outside its conditions (`exclusive` or an `otherwise` text)."""
+    return rule.exclusive or bool(rule.otherwise.strip())
+
+
+def merge_duplicate(first: ProfileRule, rule: ProfileRule) -> None:
+    """Fold `rule`, a repeat of `first`, into it: the other passage and quote are kept and the copy that decided
+    exclusivity supplies `exclusive`, `otherwise` and `otherwise_reason` (one copy often sees only the band
+    it is about, the other the sentence that closes the list)."""
+    if rule.source_id != first.source_id and rule.source_id not in first.other_sources:
+        first.other_sources.append(rule.source_id)
+    known = {quote_normalized(first.quote), *(quote_normalized(item.quote) for item in first.other_quotes)}
+    if quote_normalized(rule.quote) not in known:
+        first.other_quotes.append(RuleQuote(source_id=rule.source_id, quote=rule.quote))
+    first.unexpressed_conditions += [
+        text for text in rule.unexpressed_conditions if text not in first.unexpressed_conditions
+    ]
+    if _decided(rule) and not _decided(first):
+        first.exclusive, first.otherwise, first.otherwise_reason = rule.exclusive, rule.otherwise, rule.otherwise_reason
+    elif _decided(rule) and not first.otherwise.strip():
+        first.otherwise = rule.otherwise
+    elif not _decided(first) and not first.otherwise_reason.strip():
+        first.otherwise_reason = rule.otherwise_reason
 
 
 def spread_over_files(rules: list[ProfileRule], limit: int, seed: int = 0) -> list[ProfileRule]:
@@ -583,7 +679,8 @@ def extract_rules(
 ) -> RuleExtraction:
     """Rules from `chunks`: prefilter, one model call per remaining chunk (cached), validation, de-duplication.
 
-    A rule repeated in another chunk is merged into the first (`other_sources`). `max_rules` > 0 keeps
+    A rule repeated in another chunk is merged into the first (`other_sources`, `other_quotes`; the
+    copy that decided exclusivity supplies it, D52). `max_rules` > 0 keeps
     that many rules round-robin across files, the file order set by `seed`. Diagnostics count chunks
     skipped by the prefilter, sent, served from the cache and failed, candidates per rejection
     reason, duplicates merged, and rules kept.
@@ -632,11 +729,9 @@ def extract_rules(
             rule, reason, was_unlisted = validate_candidate(candidate, chunk, schema, fingerprint)
             if rule is None:
                 rejected[reason] += 1
-            elif (first := _same_rule(rules, rule)) is not None:
+            elif (first := _same_rule(schema, rules, rule)) is not None:
                 merged += 1
-                if rule.source_id != first.source_id and rule.source_id not in first.other_sources:
-                    first.other_sources.append(rule.source_id)
-                first.exclusive = first.exclusive and rule.exclusive
+                merge_duplicate(first, rule)
             else:
                 rules.append(rule)
                 unlisted += was_unlisted
@@ -655,6 +750,7 @@ def extract_rules(
         "rules_merged_duplicates": merged,
         "rules_over_max_rules": capped,
         "rules_with_unlisted_values": unlisted,
+        "rules_with_unexpressed_conditions": sum(bool(rule.unexpressed_conditions) for rule in rules),
         "rules_with_otherwise": sum(bool(rule.otherwise) for rule in rules),
         "rules_otherwise_reasoned_empty": sum(not rule.otherwise and bool(rule.otherwise_reason) for rule in rules),
         "rules_otherwise_undecided": sum(not rule.otherwise and not rule.otherwise_reason for rule in rules),

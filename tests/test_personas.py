@@ -219,3 +219,50 @@ def test_rule_personas_are_coherent_and_an_impossible_rule_is_unsatisfiable():
         assert all(_coherent(schema, entry.persona) for entry in chosen)
     # a 26-year-old with a 12-year-old child does not exist; the rule is reported, not given a fake persona
     assert rule_personas(schema, rule(("kid_age", "gte", ["12"]), ("age", "lt", ["27"])), AS_OF, base, seed=1)[1] == "rule_unsatisfiable"
+
+
+def _service_schema(constraints=True) -> ProfileSchema:
+    return ProfileSchema.model_validate({
+        "fields": [
+            {"key": "birth", "label": "תאריך לידה", "type": "date"},
+            {"key": "service", "label": "סוג שירות", "type": "enum", "values": ["compulsory", "permanent", "exempt", "deferral"]},
+            {"key": "recruit", "label": "תאריך גיוס", "type": "date", "sample_values": ["2000-01-01", "2014-06-01", "2024-01-01"]},
+        ],
+        "derived": [{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since", "sample_values": [14, 20, 40]}],
+        "constraints": [
+            {"kind": "date_gap", "earlier": "birth", "later": "recruit", "min_years": 18},
+            {"kind": "absent_when", "field": "service", "values": ["exempt", "deferral"], "absent": ["recruit"]},
+        ] if constraints else [],
+    })
+
+
+def _service_coherent(persona) -> bool:
+    profile = persona.profile
+    if profile.get("service") in {"exempt", "deferral"} and "recruit" in profile:
+        return False
+    if "recruit" in profile and "birth" in profile:
+        born = dt.date.fromisoformat(profile["birth"])
+        return dt.date.fromisoformat(profile["recruit"]) >= born.replace(year=born.year + 18)
+    return True
+
+
+def test_recruitment_dates_come_18_years_after_birth_and_never_with_exempt_or_deferred_service():
+    # Round 3 live: personas recruited at 12, and recruitment dates on exempt or deferred personas.
+    schema = _service_schema()
+    personas, _ = synthesize_personas(schema, AS_OF, seed=4)
+    assert personas and all(_service_coherent(persona) for persona in personas)
+    assert any("recruit" in persona.profile for persona in personas)
+    assert any(persona.profile.get("service") == "exempt" for persona in personas)
+    assert not all(_service_coherent(p) for p in synthesize_personas(_service_schema(constraints=False), AS_OF, seed=4)[0])
+
+    def rule(*predicates):
+        return ProfileRule(
+            id="R-3", source_id="a#1", file="a.md", location="d", consequence="c", quote="q", exclusive=True,
+            when=[RulePredicate(key=k, op=o, values=v) for k, o, v in predicates],
+        )
+
+    chosen, skipped = rule_personas(schema, rule(("service", "eq", ["compulsory"]), ("age", "gte", ["20"])), AS_OF, personas, seed=1, limit=8)
+    assert skipped is None and chosen and all(_service_coherent(item.persona) for item in chosen)
+    exempt, skipped = rule_personas(schema, rule(("service", "eq", ["exempt"])), AS_OF, personas, seed=1, limit=8)
+    assert skipped is None and all(_service_coherent(item.persona) for item in exempt)
+    assert rule_personas(schema, rule(("service", "eq", ["exempt"]), ("recruit", "gte", ["2000-01-01"])), AS_OF, personas, seed=1)[1] == "rule_unsatisfiable"

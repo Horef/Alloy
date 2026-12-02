@@ -29,7 +29,7 @@ RULE = ProfileRule(
 DRAFT = PersonalDraft(
     question="האם מגיע לי מענק?", answer_if_applies="כן, מגיע לך מענק.", claims_if_applies=["מגיע מענק"],
     answer_if_not="לא, המענק אינו חל עליך.", claims_if_not=["המענק אינו חל"],
-    general_rule_claim="מענק מגיע לחייל בגיל 21 ומעלה",
+    general_rule_claim="מענק מגיע לחייל בגיל 21 ומעלה", clarify_decision="אם מגיע לך מענק",
 )
 
 
@@ -61,7 +61,7 @@ def test_each_persona_gets_the_side_its_profile_decides_and_a_missing_field_gets
         if verdict is None:
             assert question.expected_behavior == ExpectedBehavior.CLARIFY
             assert question.question_form == QuestionForm.AMBIGUOUS and question.reference_claims == []
-            assert question.expected_answer == "כדי לענות לך אני צריך לדעת: תאריך לידה." and "תאריך לידה" not in question.user_info
+            assert question.expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: תאריך לידה." and "תאריך לידה" not in question.user_info
         else:
             assert question.expected_behavior == ExpectedBehavior.ANSWER
             assert question.expected_answer == (DRAFT.answer_if_applies if verdict else DRAFT.answer_if_not)
@@ -106,8 +106,8 @@ def test_the_clarification_asks_for_exactly_the_missing_fields():
     result = _build(FakeLLM(), rule=rule, schema=schema, personas_per_rule=8)
     asked = {q.expected_answer for q in result.questions if q.expected_behavior == ExpectedBehavior.CLARIFY}
     assert asked == {
-        "כדי לענות לך אני צריך לדעת: מין.", "כדי לענות לך אני צריך לדעת: סוג שירות.",
-        "כדי לענות לך אני צריך לדעת: חייל בודד.",
+        "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: מין.", "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: סוג שירות.",
+        "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: חייל בודד.",
     }
     for question in result.questions:
         if question.expected_behavior == ExpectedBehavior.CLARIFY:
@@ -197,7 +197,7 @@ def test_generate_personal_command_writes_rules_personas_questions_and_manifest(
         def generate(self, prompt, schema, model, **kwargs):
             calls.append(schema.__name__)
             if schema is RuleBatch:
-                return RuleBatch(rules=[RuleCandidate(when=RULE.when, consequence=RULE.consequence, otherwise="", otherwise_reason="r", quote=RULE.quote)])
+                return RuleBatch(rules=[RuleCandidate(when=RULE.when, consequence=RULE.consequence, otherwise="", otherwise_reason="r", unexpressed_conditions=[], quote=RULE.quote)])
             return DRAFT
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
@@ -237,3 +237,30 @@ def test_every_personal_question_records_the_verdict_its_profile_decided(tmp_pat
     csv_path = tmp_path / "silver_questions.csv"
     for path in (csv_path, jsonl_path):
         assert {q.id: q.persona_verdict for q in read_questions(path)} == {q.id: q.persona_verdict for q in result.questions}
+
+
+def test_a_rule_with_a_condition_no_profile_field_expresses_is_skipped_and_counted():
+    # Round 3 live: "couples only" was dropped, so the question read as true for everyone.
+    blocked = RULE.model_copy(update={"id": "R-2", "unexpressed_conditions": ["לזוגות בלבד"]})
+    llm = FakeLLM()
+    base, _ = synthesize_personas(SCHEMA, AS_OF, seed=1)
+    result = build_personal_questions([blocked, RULE], [CHUNK], SCHEMA, llm, "m", AS_OF, base, seed=1)
+    assert llm.calls == ["PersonalDraft"]  # no model call for the skipped rule
+    assert result.diagnostics["rejected"]["rule_has_unexpressed_conditions"] == 1
+    assert result.diagnostics["rules_with_unexpressed_conditions"] == 1
+    assert result.diagnostics["rules_with_questions"] == 1 and result.questions
+    assert all("R-2" not in question.rationale for question in result.questions)
+
+
+def test_the_clarification_names_the_decision_and_a_draft_without_one_is_counted():
+    # Round 3 live: clarify questions were a third of the integration questions and read as generic.
+    prompt = build_prompt(SCHEMA, RULE, CHUNK)
+    assert "clarify_decision" in prompt and "כדי לקבוע" in prompt
+    named = _build(FakeLLM(), personas_per_rule=8)
+    clarify = [q for q in named.questions if q.expected_behavior == ExpectedBehavior.CLARIFY]
+    assert clarify and all("אם מגיע לך מענק" in q.expected_answer and "תאריך לידה" in q.expected_answer for q in clarify)
+    assert len(clarify) == 1 and "clarify_without_decision" not in named.diagnostics["rejected"]  # still one per rule
+    bare = _build(FakeLLM(DRAFT.model_copy(update={"clarify_decision": "  "})), personas_per_rule=8)
+    fallback = [q for q in bare.questions if q.expected_behavior == ExpectedBehavior.CLARIFY]
+    assert [q.expected_answer for q in fallback] == ["כדי לענות לך אני צריך לדעת: תאריך לידה."]
+    assert bare.diagnostics["clarify_without_decision"] == 1 and named.diagnostics["clarify_without_decision"] == 0
