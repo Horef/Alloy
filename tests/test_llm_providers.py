@@ -264,3 +264,32 @@ def test_each_endpoint_gets_its_own_cache_identity():
         cache_identity(SimpleNamespace(gemini_transport="direct", **base))["endpoint_sha256"],
     }
     assert len(identities) == 5
+
+
+def test_openai_sends_the_thinking_level_as_reasoning_effort_and_the_plain_model_id(server):
+    from chatbot_eval.models import with_thinking
+
+    srv = server([(200, _chat('{"text": "a"}'), {}), (200, _chat('{"text": "b"}'), {})])
+    llm = OpenAICompatibleLLM(srv.url, "k")
+
+    llm.generate("q", Answer, with_thinking("some-model", "medium"))
+    llm.generate("q", Answer, "some-model")
+
+    with_level, without = srv.requests[0][2], srv.requests[1][2]
+    assert with_level["model"] == "some-model" and with_level["reasoning_effort"] == "medium"
+    assert without["model"] == "some-model" and "reasoning_effort" not in without
+
+
+def test_bedrock_ignores_the_thinking_level_and_logs_it_once(caplog):
+    from chatbot_eval.models import with_thinking
+
+    client = _Bedrock(_tool({"text": "a", "items": []}), _tool({"text": "b", "items": []}))
+    llm = BedrockStructuredLLM(client=client)
+
+    with caplog.at_level("DEBUG"):
+        llm.generate("q", Answer, with_thinking("anthropic.model-v1", "low"))
+        llm.generate("q", Answer, with_thinking("anthropic.model-v1", "low"))
+
+    assert [call["modelId"] for call in client.calls] == ["anthropic.model-v1"] * 2
+    assert all("reasoning" not in str(call) and "thinking" not in str(call) for call in client.calls)
+    assert caplog.text.count("bedrock_thinking_level_ignored") == 1

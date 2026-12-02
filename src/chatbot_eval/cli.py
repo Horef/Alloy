@@ -360,12 +360,12 @@ def _generate_personal(args, settings, llm, call_cache, progress_enabled: bool) 
     ) as manifest:
         chunks, _ = cache.load_chunks(args.documents, settings.chunk_chars, settings.chunk_overlap_chars, progress_enabled)
         extraction = extract_rules(
-            chunks, schema, llm, settings.generation_model, cache=cache, transport=settings.gemini_transport,
+            chunks, schema, llm, settings.generation_target, cache=cache, transport=settings.gemini_transport,
             prefilter=prefilter, max_rules=max_rules, max_concurrency=concurrency, seed=seed,
         )
         base, _ = synthesize_personas(schema, as_of, seed=seed)
         result = build_personal_questions(
-            extraction.rules, chunks, schema, llm, settings.generation_model, as_of, base,
+            extraction.rules, chunks, schema, llm, settings.generation_target, as_of, base,
             seed=seed, personas_per_rule=per_rule, personal_basic=basic, max_concurrency=concurrency,
         )
         csv_path, jsonl_path = write_questions(result.questions, args.output)
@@ -565,17 +565,20 @@ def _judge_evidence_contract(settings, knowledge_base: PassageLookup | None) -> 
         "verify_false_claims": settings.judge_verify_false_claims,
         "verify_evidence_chars": settings.judge_verify_evidence_chars,
         "second_vote": settings.second_vote,
+        "verify_model": settings.verify_target if settings.judge_verify_false_claims or settings.second_vote != "off" else "",
         "knowledge_base_sha256": knowledge_base.fingerprint() if knowledge_base else "",
     }
 
 
 def _second_vote_totals(records) -> dict:
-    """Second-vote counts (D20) for the run manifest."""
+    """Second-vote counts (D20) and the models that made the verification calls (D19) and second votes, for the run manifest."""
     scored = [record.scores for record in records if record.scores]
     return {
         "second_vote_calls": sum(scores.second_vote_calls for scores in scored),
         "votes_disagree": sum(scores.votes_disagree for scores in scored),
         "second_vote_errors": sum(bool(scores.second_vote_error) for scores in scored),
+        "verification_models": sorted({scores.verification_model for scores in scored if scores.verification_model}),
+        "second_vote_models": sorted({scores.second_vote_model for scores in scored if scores.second_vote_model}),
     }
 
 
@@ -592,7 +595,7 @@ def _build_graph_bundle(
     cache extracts cache-missed documents in a thread pool. A supplied ``theme_vocabulary`` (pinned
     by a plan) is used instead of deriving one from the current corpus.
     """
-    builder = GraphBuilder(llm, settings.generation_model, progress_enabled)
+    builder = GraphBuilder(llm, settings.generation_target, progress_enabled)
     chunks_by_document = group_chunks_by_document(chunks)
 
     # Theme layer: theme mode implies theme extraction. Build the controlled theme vocabulary once
@@ -601,7 +604,7 @@ def _build_graph_bundle(
     want_themes = theme_mode or settings.extract_themes
     base_signals = cache.load_node_signals(
         chunks_by_document,
-        model=settings.generation_model, transport=settings.gemini_transport,
+        model=settings.generation_target, transport=settings.gemini_transport,
         batch_chunks=settings.graph_extraction_batch_chunks,
         implementation_sha256=signals_fingerprint(),
         extract=lambda document, doc_chunks: builder.extract_document_signals(
@@ -614,7 +617,7 @@ def _build_graph_bundle(
         summaries = [base_signals[c.id].summary for c in chunks if c.id in base_signals]
         if theme_vocabulary is None or not theme_vocabulary.themes:
             theme_vocabulary = cache.load_theme_vocabulary(
-                chunks, model=settings.generation_model, transport=settings.gemini_transport,
+                chunks, model=settings.generation_target, transport=settings.gemini_transport,
                 max_themes=settings.max_theme_vocabulary, implementation_sha256=theme_vocabulary_fingerprint(),
                 build=lambda: builder.build_theme_vocabulary(chunks, summaries, settings.max_theme_vocabulary),
             )
@@ -633,7 +636,7 @@ def _build_graph_bundle(
             }
             signals = cache.load_node_signals(
                 chunks_by_document,
-                model=settings.generation_model, transport=settings.gemini_transport,
+                model=settings.generation_target, transport=settings.gemini_transport,
                 batch_chunks=settings.graph_extraction_batch_chunks,
                 implementation_sha256=theme_tagging_fingerprint(),
                 extract=lambda document, doc_chunks: builder.assign_document_themes(
@@ -666,7 +669,7 @@ def _build_graph_bundle(
 
     bundle = cache.load_graph(
         chunks, signals,
-        model=settings.generation_model, transport=settings.gemini_transport,
+        model=settings.generation_target, transport=settings.gemini_transport,
         keyphrase_overlap_threshold=settings.keyphrase_overlap_threshold,
         max_topics=settings.max_graph_topics, min_cluster_nodes=settings.min_cluster_nodes,
         clustering_params={
@@ -987,7 +990,7 @@ def main(argv: list[str] | None = None) -> int:
             bundle = _build_graph_bundle(chunks, cache, settings, llm, progress_enabled)
             topics = _graph_topics_as_candidates(bundle)
             prompt_generator = SystemPromptGenerator(
-                llm, settings.generation_model,
+                llm, settings.generation_target,
                 document_context_chars=settings.prompt_max_document_chars,
                 evaluation_context_chars=settings.prompt_max_evaluation_chars,
                 auxiliary_context_chars=settings.prompt_max_auxiliary_chars,
@@ -997,7 +1000,7 @@ def main(argv: list[str] | None = None) -> int:
                 chunk_key=chunk_key, topics=topics,
                 assistant_name=args.assistant_name, audience=args.audience,
                 previous_records=previous_records or [], previous_insights=previous_insights,
-                current_prompt=current_prompt, model=settings.generation_model,
+                current_prompt=current_prompt, model=settings.generation_target,
                 transport=settings.gemini_transport,
                 document_context_chars=settings.prompt_max_document_chars,
                 evaluation_context_chars=settings.prompt_max_evaluation_chars,
@@ -1050,7 +1053,7 @@ def main(argv: list[str] | None = None) -> int:
             },
         ) as manifest:
             generator = SilverSetGenerator(
-                llm, settings.generation_model, progress_enabled,
+                llm, settings.generation_target, progress_enabled,
                 embedder=_embedder(settings, llm, cache),
             )
             boundary_check = None
@@ -1119,7 +1122,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.documents, settings.chunk_chars, settings.chunk_overlap_chars, progress_enabled,
             )
             generator = SilverSetGenerator(
-                llm, settings.generation_model, progress_enabled, embedder=_embedder(settings, llm, cache),
+                llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache),
             )
             target_ids = {q.id for q in targets}
             regrounded_count = 0
@@ -1187,7 +1190,7 @@ def main(argv: list[str] | None = None) -> int:
                 chunks, cache, settings, llm, progress_enabled, max_concurrency=concurrency,
                 theme_vocabulary=_plan_vocabulary(broad_plan),
             )
-            generator = SilverSetGenerator(llm, settings.generation_model, progress_enabled, embedder=_embedder(settings, llm, cache))
+            generator = SilverSetGenerator(llm, settings.generation_target, progress_enabled, embedder=_embedder(settings, llm, cache))
             rejected: Counter = Counter()
             broad = generator.generate_broad(
                 chunks, bundle, corpus_questions=settings.broad_corpus_questions,
@@ -1372,7 +1375,7 @@ def main(argv: list[str] | None = None) -> int:
                 # Concurrency does not change the output, so a run may resume with a different value.
                 "options": {key: value for key, value in options.__dict__.items() if key != "concurrency"},
                 "topics": [t.name for t in bundle.topics],
-                "model": settings.generation_model,
+                "model": settings.generation_target,
                 "embedding_model": settings.embedding_model,
                 "seed": settings.seed,
                 "transport": settings.gemini_transport, "model_identity": model_identity(settings),
@@ -1383,7 +1386,7 @@ def main(argv: list[str] | None = None) -> int:
                 generation_checkpoint, llm, signature=generation_signature, resume=args.resume,
             )
             generator = SilverSetGenerator(
-                generation_llm, settings.generation_model, progress_enabled,
+                generation_llm, settings.generation_target, progress_enabled,
                 embedder=_embedder(settings, llm, cache, concurrency=graph_concurrency),
             )
             questions, topics = generator.generate(chunks, options, bundle=bundle)
@@ -1471,16 +1474,16 @@ def main(argv: list[str] | None = None) -> int:
             if args.infer_topics:
                 candidates = [q for q, _ in pairs if q.topic in {"", "premade", "לא סווג"}]
                 assignments = cache.load_question_topics(
-                    candidates, model=settings.judge_model, transport=settings.gemini_transport,
+                    candidates, model=settings.judge_target, transport=settings.gemini_transport,
                     batch_size=250, implementation_sha256=topic_inference_fingerprint(),
                     discover=lambda: infer_topics(
-                        pairs, llm, settings.judge_model, progress_enabled=progress_enabled,
+                        pairs, llm, settings.judge_target, progress_enabled=progress_enabled,
                     ),
                 )
                 for question in candidates:
                     question.topic = assignments.get(question.id, "לא סווג")
             contract = {
-                "kind": "premade", "judge_model": settings.judge_model,
+                "kind": "premade", "judge_model": settings.judge_target,
                 "transport": settings.gemini_transport,
                 "judge_implementation": judge_contract_fingerprint(), "model_identity": model_identity(settings),
                 "max_answer_chars": settings.judge_max_answer_chars,
@@ -1489,7 +1492,7 @@ def main(argv: list[str] | None = None) -> int:
             }
             records, resumed_count, checkpoint_path = _checkpointed_evaluation(
                 args, pairs, Evaluator(
-                    NeverCalledAdapter(), llm, settings.judge_model, progress_enabled,
+                    NeverCalledAdapter(), llm, settings.judge_target, progress_enabled,
                     max_answer_chars=settings.judge_max_answer_chars,
                     max_context_chars=settings.judge_max_context_chars,
                     max_concurrency=concurrency, knowledge_base=judge_kb,
@@ -1498,11 +1501,11 @@ def main(argv: list[str] | None = None) -> int:
                     claim_passages=settings.judge_claim_passages,
                     verify_false_claims=settings.judge_verify_false_claims,
                     verify_evidence_chars=settings.judge_verify_evidence_chars,
-                    second_vote=settings.second_vote,
+                    second_vote=settings.second_vote, verify_model=settings.verify_target,
                 ), premade=True, contract=contract,
             )
             insights, insights_path = _optional_insights(
-                args, records, llm, settings.judge_model, cache=cache, settings=settings,
+                args, records, llm, settings.judge_target, cache=cache, settings=settings,
             )
             details_csv, details_jsonl = write_evaluations(records, args.output)
             summary_json, report_html = write_report(
@@ -1570,7 +1573,7 @@ def main(argv: list[str] | None = None) -> int:
     ) as manifest:
         items = [(question, ChatbotResult(question_id=question.id, answer="")) for question in questions]
         contract = {
-            "kind": "live", "judge_model": settings.judge_model,
+            "kind": "live", "judge_model": settings.judge_target,
             "transport": settings.gemini_transport,
             "judge_implementation": judge_contract_fingerprint(), "model_identity": model_identity(settings),
             "max_answer_chars": settings.judge_max_answer_chars,
@@ -1592,7 +1595,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest.data["evaluation_contract"] = contract
         records, resumed_count, checkpoint_path = _checkpointed_evaluation(
             args, items, Evaluator(
-                adapter, llm, settings.judge_model, progress_enabled,
+                adapter, llm, settings.judge_target, progress_enabled,
                 max_answer_chars=settings.judge_max_answer_chars,
                 max_context_chars=settings.judge_max_context_chars,
                 max_concurrency=concurrency, knowledge_base=judge_kb,
@@ -1601,11 +1604,11 @@ def main(argv: list[str] | None = None) -> int:
                 claim_passages=settings.judge_claim_passages,
                 verify_false_claims=settings.judge_verify_false_claims,
                 verify_evidence_chars=settings.judge_verify_evidence_chars,
-                second_vote=settings.second_vote,
+                second_vote=settings.second_vote, verify_model=settings.verify_target,
             ), premade=False, contract=contract,
         )
         insights, insights_path = _optional_insights(
-            args, records, llm, settings.judge_model, cache=cache, settings=settings,
+            args, records, llm, settings.judge_target, cache=cache, settings=settings,
         )
         details_csv, details_jsonl = write_evaluations(records, args.output)
         summary_json, report_html = write_report(

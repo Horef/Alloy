@@ -11,7 +11,9 @@ the question and for the answer's specific sentences), and returns a `requires_v
 that never affects the outcome. A second structured call (`VERIFY_PROMPT`, D19) re-reads every
 contradicted claim against the passage its quote comes from; only claims still contradicted count.
 A targeted second vote (D20, `needs_second_vote`, `evaluation.second_vote`) judges uncertain rows a
-second time and keeps the more or less severe outcome (`models.OUTCOME_SEVERITY`).
+second time and keeps the more or less severe outcome (`models.OUTCOME_SEVERITY`). The D19 check and
+the D20 second vote run on `verify_model` (the judge model when it is empty, D23), and each row records
+which model made them.
 Changing `classify` or the judge inputs changes what past runs mean.
 """
 from __future__ import annotations
@@ -422,7 +424,7 @@ class Evaluator:
         max_context_chars: int = 60_000, max_concurrency: int = 1,
         knowledge_base: PassageLookup | None = None, max_evidence_chars: int = 30_000, kb_passages: int = 6,
         claim_passages: int = 4, verify_false_claims: bool = True, verify_evidence_chars: int = 4000,
-        second_vote: str = "off",
+        second_vote: str = "off", verify_model: str = "",
     ):
         if (
             min(max_answer_chars, max_context_chars, max_concurrency, max_evidence_chars, verify_evidence_chars) < 1
@@ -436,6 +438,8 @@ class Evaluator:
         self.claim_passages, self.verify_false_claims = claim_passages, verify_false_claims
         self.verify_evidence_chars = verify_evidence_chars
         self.chatbot, self.judge, self.judge_model = chatbot, judge, judge_model
+        # The model for the D19 contradiction check and the D20 second vote; the judge model when not set.
+        self.verify_model = verify_model or judge_model
         self.progress_enabled = progress_enabled
         self.max_answer_chars, self.max_context_chars = max_answer_chars, max_context_chars
         self.max_concurrency = max_concurrency
@@ -446,7 +450,10 @@ class Evaluator:
         on_record: Callable[[EvaluationRecord], None] | None = None,
     ) -> list[EvaluationRecord]:
         validate_question_set(questions)
-        logger.info("evaluation_started question_count=%d judge_model=%s", len(questions), self.judge_model)
+        logger.info(
+            "evaluation_started question_count=%d judge_model=%s verify_model=%s",
+            len(questions), self.judge_model, self.verify_model,
+        )
         if self.max_concurrency == 1:
             iterator = (self._evaluate_one(question, on_record) for question in questions)
             records = list(track(
@@ -576,11 +583,12 @@ class Evaluator:
                 passages="\n\n".join(f"[P{number}] ({label})\n{text}" for number, (label, text) in enumerate(passages, 1)),
                 claims=json.dumps(entries, ensure_ascii=False),
             )
-            response = self.judge.generate(prompt, ClaimVerificationResponse, self.judge_model)
+            response = self.judge.generate(prompt, ClaimVerificationResponse, self.verify_model)
             verdicts = {item.claim_index: item for item in response.verdicts}
             if len(response.verdicts) != len(verdicts) or set(verdicts) != set(range(1, len(entries) + 1)):
                 raise ValueError(f"claim verification must return exactly claim indexes 1..{len(entries)}; got {sorted(verdicts)}")
             scores.verification_calls += 1
+            scores.verification_model = self.verify_model
             slots = iter(range(1, len(entries) + 1))
             for position, claim in enumerate(claims):
                 if verifications[position] is None:
@@ -599,10 +607,11 @@ class Evaluator:
         return scores
 
     def _judge_pass(
-        self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]],
+        self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]], model: str,
     ) -> tuple[JudgeScores, Outcome]:
-        """One full judging vote: the judge call, the fixed-claim check, the D19 second pass, `classify`."""
-        scores = self.judge.generate(prompt, JudgeResponse, self.judge_model)
+        """One full judging vote: the judge call on ``model``, the fixed-claim check, the D19 second pass
+        (always on the verify model), `classify`."""
+        scores = self.judge.generate(prompt, JudgeResponse, model)
         if type(scores) is not JudgeScores:
             scores = JudgeScores.model_validate(scores.model_dump())
         scores = apply_fixed_claims(question, scores)
@@ -614,14 +623,17 @@ class Evaluator:
         self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]],
         first: JudgeScores, first_outcome: Outcome,
     ) -> tuple[JudgeScores, Outcome]:
-        """Targeted second vote (D20): an independent judge call, then keep the more severe outcome
-        (`harsher`) or the less severe (`lenient`); a tie keeps the first vote. A failed second vote
-        leaves the first as it was and records the error."""
+        """Targeted second vote (D20): an independent judge call on the verify model, then keep the more
+        severe outcome (`harsher`) or the less severe (`lenient`); a tie keeps the first vote. A failed
+        second vote leaves the first as it was and records the error."""
         try:
-            second, second_outcome = self._judge_pass(question, prompt + VOTE_NOTE.format(vote=2), blocks)
+            second, second_outcome = self._judge_pass(
+                question, prompt + VOTE_NOTE.format(vote=2), blocks, self.verify_model,
+            )
         except Exception as exc:
             logger.warning("second_vote_error question_id=%s error=%r", question.id, exc)
             first.second_vote_calls, first.second_vote_error = 1, str(exc)
+            first.second_vote_model = self.verify_model
             return first, first_outcome
         first_rank, second_rank = OUTCOME_SEVERITY[first_outcome], OUTCOME_SEVERITY[second_outcome]
         take_second = second_rank > first_rank if self.second_vote == "harsher" else second_rank < first_rank
@@ -629,7 +641,9 @@ class Evaluator:
         chosen.vote_outcomes = [first_outcome.value, second_outcome.value]
         chosen.votes_disagree = first_outcome != second_outcome
         chosen.second_vote_calls = 1
+        chosen.second_vote_model = self.verify_model
         chosen.verification_calls = first.verification_calls + second.verification_calls
+        chosen.verification_model = self.verify_model if chosen.verification_calls else ""
         return chosen, outcome
 
     def _judge_one(
@@ -691,7 +705,7 @@ class Evaluator:
             }.get(question.expected_behavior, ""),
         )
         try:
-            scores, outcome = self._judge_pass(question, prompt, blocks)
+            scores, outcome = self._judge_pass(question, prompt, blocks, self.judge_model)
             if self.second_vote != "off" and needs_second_vote(scores, outcome):
                 scores, outcome = self._second_vote(question, prompt, blocks, scores, outcome)
         except Exception as exc:

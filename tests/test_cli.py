@@ -485,3 +485,38 @@ def test_generate_with_plan_reuses_the_plans_theme_vocabulary(tmp_path, monkeypa
         "--output", str(tmp_path / "out"), "--plan", str(plan_path),
     ]) == 0
     assert [theme.model_dump() for theme in received["themes"].themes] == vocabulary
+
+
+def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
+    from chatbot_eval.models import JudgeScores
+
+    config = tmp_path / "config.toml"
+    config.write_text('[gemini]\nverify_model = "m-strong"\nverify_thinking_level = "high"\n', encoding="utf-8")
+    settings = load_settings(config, require_api_key=False)
+    assert cli._judge_evidence_contract(settings, None)["verify_model"] == "m-strong#thinking=high"
+    # The levels of the other roles are part of what the Evaluator and generators are called with.
+    assert settings.judge_target == "gemini-4-hydrogen#thinking=low"
+
+    from dataclasses import replace
+
+    unused = replace(settings, judge_verify_false_claims=False, second_vote="off")
+    assert cli._judge_evidence_contract(unused, None)["verify_model"] == ""
+
+    base = dict(
+        claim_assessments=[], required_points_total=0, answer_points_addressed=0, answer_points_correct=0,
+        answer_false_claims=0, answer_unsupported_claims=0, answer_extraneous_claims=0, retrieval_points_found=0,
+        retrieved_chunks_total=0, retrieved_chunks_relevant=0, retrieved_chunks_contradictory=0, answer_scope="exact",
+        incorrect_type="not_applicable", response_is_abstention=False, explanation="", missing_or_wrong="",
+        retrieval_explanation="",
+    )
+    records = [
+        EvaluationRecord(
+            question=SilverQuestion(id=f"Q{i}", topic="t", question="q", expected_answer="a"),
+            result=ChatbotResult(question_id=f"Q{i}", answer="x"), outcome=Outcome.CORRECT_ANSWER,
+            scores=JudgeScores(**base, verification_model=v, second_vote_model=s),
+        )
+        for i, (v, s) in enumerate([("m-strong#thinking=high", "m-strong#thinking=high"), ("", ""), ("m-strong#thinking=high", "")])
+    ]
+    totals = cli._second_vote_totals(records)
+    assert totals["verification_models"] == ["m-strong#thinking=high"]
+    assert totals["second_vote_models"] == ["m-strong#thinking=high"]

@@ -5,7 +5,8 @@ The rest of the package depends only on the `StructuredLLM` protocol
 so tests use fakes. `GeminiStructuredLLM` implements it over the Google GenAI SDK, directly or
 through the Apigee gateway, with JSON-schema output, retries with capped backoff for transient
 errors, and quota logging; validation errors are not retried. `CachedStructuredLLM` serves repeated
-seeded calls from an append-only JSONL store. Bump `STRUCTURED_CALL_CONTRACT` when request
+seeded calls from an append-only JSONL store. A thinking level rides in the model string
+(`models.with_thinking`); `GeminiStructuredLLM` sends it as `ThinkingConfig.thinking_level`. Bump `STRUCTURED_CALL_CONTRACT` when request
 configuration or response parsing changes what a call returns.
 """
 from __future__ import annotations
@@ -24,6 +25,7 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
+from .models import split_thinking
 from .response_errors import bounded_retry_delay
 
 T = TypeVar("T", bound=BaseModel)
@@ -53,7 +55,8 @@ class CachedStructuredLLM:
     Only used with a fixed seed: then an identical model, schema, and prompt yield the same response,
     so serving it from disk loses nothing while re-runs, partly changed plans, and re-judging the
     same answers cost no tokens for their unchanged calls. The file name carries the transport,
-    endpoint, seed, and call contract; the entry key covers model, schema, and prompt.
+    endpoint, seed, and call contract; the entry key covers model (with its thinking level), schema,
+    and prompt.
     """
 
     def __init__(self, llm, path: Path, *, read: bool = True):
@@ -243,6 +246,8 @@ class GeminiStructuredLLM:
     ) -> T:
         response_json_schema = _augment_required(schema.model_json_schema(), required_fields)
         contents = [types.Part.from_bytes(data=data, mime_type=mime) for mime, data in media] + [prompt] if media else prompt
+        model, thinking_level = split_thinking(model)
+        thinking_config = types.ThinkingConfig(thinking_level=types.ThinkingLevel(thinking_level.upper())) if thinking_level else None
 
         def call() -> T:
             response = self._client.models.generate_content(
@@ -251,6 +256,8 @@ class GeminiStructuredLLM:
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_json_schema=response_json_schema,
+                    # None keeps the provider's default reasoning effort.
+                    thinking_config=thinking_config,
                     # A fixed seed makes identical prompts return (near-)identical responses.
                     seed=getattr(self, "_seed", None),
                     # This pipeline never exposes tools to the model. Disable AFC explicitly

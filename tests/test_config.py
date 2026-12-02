@@ -258,3 +258,42 @@ def test_second_vote_setting_defaults_to_harsher_and_rejects_unknown_modes(tmp_p
     path.write_text('[evaluation]\nsecond_vote = "majority"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="evaluation.second_vote"):
         load_settings(path, require_api_key=False)
+
+
+def test_model_defaults_thinking_levels_and_verify_model(tmp_path):
+    path = tmp_path / "models.toml"
+    path.write_text("", encoding="utf-8")
+    settings = load_settings(path, require_api_key=False)
+    assert settings.generation_model == settings.judge_model == "gemini-4-hydrogen"
+    assert (settings.generation_thinking_level, settings.judge_thinking_level) == ("low", "low")
+    assert (settings.verify_model, settings.verify_thinking_level) == ("gemini-4-neon", "")
+    assert settings.generation_target == "gemini-4-hydrogen#thinking=low"
+    assert settings.judge_target == "gemini-4-hydrogen#thinking=low"
+    assert settings.verify_target == "gemini-4-neon"
+
+    path.write_text(
+        '[gemini]\njudge_thinking_level = " High "\ngeneration_thinking_level = ""\n'
+        'verify_model = "m-strong"\nverify_thinking_level = "medium"\n', encoding="utf-8",
+    )
+    settings = load_settings(path, require_api_key=False)
+    assert settings.generation_target == "gemini-4-hydrogen" and settings.judge_target == "gemini-4-hydrogen#thinking=high"
+    assert settings.verify_target == "m-strong#thinking=medium"
+
+    # An empty verify model means "use the judge model", whose own level then applies.
+    path.write_text('[gemini]\nverify_model = ""\n', encoding="utf-8")
+    assert load_settings(path, require_api_key=False).verify_target == ""
+
+
+@pytest.mark.parametrize("key", ["generation_thinking_level", "judge_thinking_level", "verify_thinking_level"])
+def test_unknown_thinking_level_is_rejected(tmp_path, key):
+    path = tmp_path / "level.toml"
+    path.write_text(f'[gemini]\n{key} = "extreme"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=f"gemini.{key}"):
+        load_settings(path, require_api_key=False)
+
+
+def test_verify_level_without_a_verify_model_is_rejected(tmp_path):
+    path = tmp_path / "level.toml"
+    path.write_text('[gemini]\nverify_model = ""\nverify_thinking_level = "high"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="verify_thinking_level needs gemini.verify_model"):
+        load_settings(path, require_api_key=False)

@@ -29,7 +29,7 @@ symbols of the repo).
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 18
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 2
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
-    - `models.py` — Pydantic data contracts shared by every component. · imported by 38
+    - `models.py` — Pydantic data contracts shared by every component. · imported by 41
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
@@ -95,7 +95,7 @@ symbols of the repo).
 
 ## Most imported modules (change with care)
 
-- `chatbot_eval.models` — imported by 38
+- `chatbot_eval.models` — imported by 41
 - `chatbot_eval.documents` — imported by 20
 - `chatbot_eval.llm` — imported by 18
 - `chatbot_eval.graph` — imported by 13

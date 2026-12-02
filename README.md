@@ -118,8 +118,8 @@ transport = "direct"
 api_key_env = "GEMINI_API_KEY"
 apigee_api_key_env = "APIGEE_API_KEY"
 apigee_base_url = "https://gateway.example.com/v1/team"
-generation_model = "gemini-3.7-flash"
-judge_model = "gemini-3.7-flash"
+generation_model = "gemini-4-hydrogen"
+judge_model = "gemini-4-hydrogen"
 
 [generation]
 max_questions = 30
@@ -181,8 +181,12 @@ log_level = "INFO"
 | `gemini.bedrock_region` | empty | AWS region for `bedrock`; empty uses the AWS default (`AWS_REGION`, profile or config). |
 | `gemini.bedrock_profile` | empty | Named AWS profile for `bedrock`; empty uses the default credential chain (environment, shared config, role, or `AWS_BEARER_TOKEN_BEDROCK`). |
 | `gemini.bedrock_max_tokens` | `4096` | Output-token ceiling for each Bedrock call. Raise it when a model allows more and large structured responses are cut off. |
-| `gemini.generation_model` | `gemini-2.5-flash` | Topic-discovery and question-generation model: a model id for the selected transport (for example a Bedrock model id or inference profile, or an OpenAI-compatible model name). The example config explicitly selects another model. |
-| `gemini.judge_model` | `gemini-2.5-flash` | Answer-judging, topic-inference, and insights model, in the same format. |
+| `gemini.generation_model` | `gemini-4-hydrogen` | Topic-discovery and question-generation model: a model id for the selected transport (for example a Bedrock model id or inference profile, or an OpenAI-compatible model name). |
+| `gemini.judge_model` | `gemini-4-hydrogen` | Answer-judging, topic-inference, and insights model, in the same format. |
+| `gemini.generation_thinking_level` | `low` | Reasoning effort of every generation call: empty (provider default), `minimal`, `low`, `medium` or `high`. Sent as the Gemini `thinking_level`; the `openai` transport sends `reasoning_effort`; `bedrock` ignores it. It is part of every call-cache key and fingerprint, so changing it re-runs the calls. Provisional: a low-vs-medium pilot will tune it (D22). |
+| `gemini.judge_thinking_level` | `low` | The same for judging, topic inference and insights. |
+| `gemini.verify_model` | `gemini-4-neon` | Model for the judge's second-pass contradiction check (D19) and second vote (D20); empty uses `judge_model` and its level. The evaluation record and run manifest name the model that made each check (D23). Set it empty on `openai` or `bedrock` unless that id exists there. |
+| `gemini.verify_thinking_level` | empty | Thinking level for `verify_model`, with the same values; needs a `verify_model`. |
 | `gemini.seed` | `7` | Fixed sampling seed for every structured call, so identical prompts give identical responses (verified through a Gemini gateway). Sent to `direct`, `apigee` and `openai`; Bedrock has no seed, so its responses are only as repeatable as the model. Use `-1` for fresh sampling. |
 | `generation.max_questions` | `30` | Maximum requested questions. This is a ceiling, not a guaranteed count. |
 | `generation.chunk_chars` | `12000` | Maximum normalized characters in one document chunk. The shipped example and corpus configs use `2000` (~500 tokens): smaller chunks give each document multiple knowledge-graph nodes (enabling `document_wide` questions and finer edges) and are easier for smaller models to process, while staying large enough to keep a typical rule intact. |
@@ -292,8 +296,8 @@ any HTTP(S) endpoint with any headers.
 transport = "apigee"
 apigee_api_key_env = "APIGEE_API_KEY"
 apigee_base_url = "https://gateway.example.com/v1/team"
-generation_model = "gemini-3.7-flash"
-judge_model = "gemini-3.7-flash"
+generation_model = "gemini-4-hydrogen"
+judge_model = "gemini-4-hydrogen"
 ```
 
 ```dotenv
@@ -317,6 +321,9 @@ openai_base_url = "https://llm.example.com/v1"
 openai_api_key_env = "OPENAI_API_KEY"
 generation_model = "your-model-name"
 judge_model = "your-model-name"
+verify_model = ""                      # the default "gemini-4-neon" exists only on Gemini transports
+generation_thinking_level = ""         # empty sends no reasoning_effort
+judge_thinking_level = ""
 ```
 
 **AWS Bedrock (`bedrock`).** Uses the Converse API: the response schema is given to the model as one
@@ -325,7 +332,7 @@ pick a Converse model id or inference profile). Install the optional client with
 `pip install -e '.[bedrock]'`. Credentials come from boto3's standard chain (environment variables,
 shared config or profile, instance role, or a Bedrock API key in `AWS_BEARER_TOKEN_BEDROCK`), never from
 `config.toml`. PDF and image attachments are sent as document and image blocks. Embeddings support
-Amazon Titan and Cohere Embed models. Bedrock has no sampling seed.
+Amazon Titan and Cohere Embed models. Bedrock has no sampling seed and ignores the thinking levels.
 
 ```toml
 [gemini]
@@ -333,6 +340,7 @@ transport = "bedrock"
 bedrock_region = "us-east-1"
 generation_model = "anthropic.claude-3-5-sonnet-20241022-v2:0"   # or an inference-profile id
 judge_model = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+verify_model = ""                                                # the default "gemini-4-neon" exists only on Gemini transports
 bedrock_max_tokens = 8192
 ```
 
@@ -1452,8 +1460,14 @@ outcome by the order hallucination > should-have-abstained > missing clarificati
 > unrelated > partial too little > partial too much > correct outcomes (a tie keeps the first vote);
 `lenient` the less severe; `off` no second call. When the two outcomes differ the row is marked
 `votes_disagree` with both outcomes stored (`vote_outcomes`, CSV column "סיווגי ההצבעות"), and the
-report and summary count them. A failed second call leaves the first vote and is recorded in
+`report` and summary count them. A failed second call leaves the first vote and is recorded in
 `second_vote_error`.
+
+**Verify model (D23).** The second-pass check and the second vote can run on a stronger model:
+`gemini.verify_model` (default `gemini-4-neon`; empty uses `judge_model`) with its own
+`gemini.verify_thinking_level`. The first vote always uses `judge_model`. Each row records the model
+that made its checks (`verification_model`, `second_vote_model` in the JSONL), and the run manifest
+lists them under `verification_models` and `second_vote_models`.
 
 Every factual-answer question stores stable, independently checkable `reference_claims`. The judge
 reports one assessment per fixed claim ID; application code validates those IDs and derives the

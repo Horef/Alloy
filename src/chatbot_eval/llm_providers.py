@@ -7,7 +7,8 @@ chat-completions and embeddings API, with a configurable auth header) or `Bedroc
 standard AWS chain). All three satisfy the `StructuredLLM` protocol plus `embed`, so the rest of the
 package is unchanged. Retries, backoff, `Retry-After` and the retry deadline behave as in `llm.py`;
 validation errors are never retried. The `openai` transport rejects file attachments and Bedrock does
-not support a sampling seed (see `docs/design/model-layer.md`).
+not support a sampling seed or a thinking level (see `docs/design/model-layer.md`); the `openai`
+transport sends the level as `reasoning_effort`.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from .llm import GeminiStructuredLLM, EmbeddingCountMismatch, Media, _augment_required
+from .models import split_thinking
 from .response_errors import bounded_retry_delay
 
 T = TypeVar("T", bound=BaseModel)
@@ -168,6 +170,7 @@ class OpenAICompatibleLLM(_RetryingLLM):
                 "use conversion.backend = local"
             )
         json_schema = _augment_required(schema.model_json_schema(), required_fields)
+        model, thinking_level = split_thinking(model)
         content = prompt
         if self._structured_output == "json_schema":
             response_format: dict[str, Any] = {
@@ -182,6 +185,8 @@ class OpenAICompatibleLLM(_RetryingLLM):
         }
         if self._seed is not None:
             payload["seed"] = self._seed
+        if thinking_level:
+            payload["reasoning_effort"] = thinking_level
 
         def call() -> T:
             data = self._post("chat/completions", payload)
@@ -244,6 +249,7 @@ class BedrockStructuredLLM(_RetryingLLM):
         if max_tokens < 1:
             raise ValueError("max_tokens must be positive")
         self._max_tokens = max_tokens
+        self._thinking_logged = False
         if client is None:
             try:
                 import boto3
@@ -297,6 +303,10 @@ class BedrockStructuredLLM(_RetryingLLM):
         *, required_fields: dict[str, int] | None = None, media: Media | None = None,
     ) -> T:
         json_schema = _augment_required(schema.model_json_schema(), required_fields)
+        model, thinking_level = split_thinking(model)
+        if thinking_level and not self._thinking_logged:
+            self._thinking_logged = True
+            logger.debug("bedrock_thinking_level_ignored level=%s", thinking_level)
         content = [*(self._media_blocks(media) if media else []), {"text": prompt}]
         request = {
             "modelId": model,

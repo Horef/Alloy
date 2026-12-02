@@ -1,5 +1,5 @@
 # 5. The model layer (`llm.py`, `llm_providers.py`)
-Status: current (verified 2026-11-01)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -43,6 +43,18 @@ provider's cached answers. Offline tests cover them with a local HTTP server and
 client; they have **not** been run against a live endpoint, so provider-specific limits (for
 example a model that rejects forced tool choice or a gateway without `json_schema`) show up
 as call errors: use `gemini.openai_structured_output = "json_object"` for the latter.
+
+**Thinking level (D22).** `gemini.generation_thinking_level`, `judge_thinking_level` and
+`verify_thinking_level` (`""`, `minimal`, `low`, `medium`, `high`) ask a model for a reasoning effort.
+`StructuredLLM.generate` keeps its signature: the level travels inside the model string
+(`models.with_thinking("gemini-4-hydrogen", "low")` is `gemini-4-hydrogen#thinking=low`;
+`Settings.generation_target`, `judge_target` and `verify_target` build them), so every cache key,
+fingerprint, log line, manifest and record that already holds the model also holds the level, with
+no new parameter to forget. Each transport calls `models.split_thinking` first: `GeminiStructuredLLM`
+sends `types.ThinkingConfig(thinking_level=types.ThinkingLevel.<LEVEL>)` as
+`GenerateContentConfig.thinking_config` (none when the level is empty); `OpenAICompatibleLLM` sends
+`reasoning_effort`; `BedrockStructuredLLM` ignores it and logs that once at debug level. Conversion
+and embedding models never carry a level.
 
 **`GeminiStructuredLLM`** uses the Google GenAI SDK with `response_mime_type=application/json` and
 the schema's JSON Schema, then parses the response with `schema.model_validate_json`. Two transports

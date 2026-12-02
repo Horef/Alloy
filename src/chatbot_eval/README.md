@@ -48,7 +48,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `cli`, `conditions`, `contracts`, `evaluator` (+14) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `cli`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
-| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `cache`, `cli` (+34) |
+| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `cache`, `cli` (+37) |
 | `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `cli`, `documents`, `test_llm`, `test_pdf_markdown` |
 | `personal_questions.py` | Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. | `cli`, `test_personal_questions` |
 | `personas.py` | Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. | `cli`, `personal_questions`, `test_conditions`, `test_personal_questions` (+1) |

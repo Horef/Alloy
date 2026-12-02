@@ -643,3 +643,99 @@ def test_second_vote_calls_are_cached_per_vote_index(tmp_path):
     # A re-run replays both votes from the cache; the second vote never returns the first vote's entry.
     again = run()
     assert calls == [False, True] and again.scores.vote_outcomes == first.scores.vote_outcomes == ["should_have_abstained", "correct_abstention"]
+
+
+def _model_log_run(verify_model, *, with_verification=False):
+    """One uncertain row judged with a second vote; returns (record, [(schema name, model), ...])."""
+    from chatbot_eval.documents import Chunk
+    from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
+    from chatbot_eval.retrieval import PassageLookup
+
+    text = "בסעיף זה נקבע כי מענק השחרור הוא 773 שקלים לחייל מסיים שירות."
+    chunk = Chunk("d.md#chunk-1", "d.md", "ל1", text)
+    item = question(False)
+    item.sources = [SourceRef(source_id="d.md#chunk-1", file="d.md", location="ל1", excerpt=text)]
+    calls = []
+
+    class Judge:
+        def generate(self, prompt, schema, model):
+            calls.append((schema.__name__, model))
+            if schema is ClaimVerificationResponse:
+                return ClaimVerificationResponse(verdicts=[ClaimVerdict(claim_index=1, verdict="contradicts", reason="סיבה")])
+            if with_verification:
+                judged = scores(required=0, addressed=0, correct=0, false_claims=1, incorrect_type="hallucination")
+                judged.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="מענק השחרור הוא 773 שקלים")]
+                return judged
+            return _flagged(False)
+
+    record = Evaluator(
+        object(), Judge(), "judge#thinking=low", knowledge_base=PassageLookup([chunk]), second_vote="harsher",
+        verify_false_claims=with_verification, verify_model=verify_model,
+    ).judge_results([(item, ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+    return record, calls
+
+
+def test_verify_model_makes_the_second_pass_and_the_second_vote_and_is_recorded():
+    record, calls = _model_log_run("verify#thinking=high", with_verification=True)
+    # First vote on the judge model, then its contradiction check, the second vote and its check on the verify model.
+    assert calls == [
+        ("JudgeResponse", "judge#thinking=low"), ("ClaimVerificationResponse", "verify#thinking=high"),
+        ("JudgeResponse", "verify#thinking=high"), ("ClaimVerificationResponse", "verify#thinking=high"),
+    ]
+    assert record.scores.verification_model == record.scores.second_vote_model == "verify#thinking=high"
+    assert record.scores.verification_calls == 2 and record.scores.second_vote_calls == 1
+
+
+def test_empty_verify_model_falls_back_to_the_judge_model_and_still_records_it():
+    record, calls = _model_log_run("", with_verification=True)
+    assert {model for _, model in calls} == {"judge#thinking=low"} and len(calls) == 4
+    assert record.scores.verification_model == record.scores.second_vote_model == "judge#thinking=low"
+
+
+def test_rows_without_a_check_record_no_verify_model():
+    record, calls = _model_log_run("verify", with_verification=False)
+    assert [model for _, model in calls] == ["judge#thinking=low", "verify"]
+    assert record.scores.verification_model == "" and record.scores.second_vote_model == "verify"
+
+
+def test_failed_second_vote_still_records_the_model_that_was_asked():
+    class Judge:
+        def generate(self, prompt, schema, model):
+            if "INDEPENDENT ASSESSMENT" in prompt:
+                raise RuntimeError("quota")
+            return _flagged(False)
+
+    record = Evaluator(object(), Judge(), "judge", second_vote="harsher", verify_model="verify").judge_results(
+        [(question(False), ChatbotResult(question_id="Q1", answer="תשובה"))],
+    )[0]
+    assert record.scores.second_vote_error == "quota" and record.scores.second_vote_model == "verify"
+
+
+def test_records_without_verify_model_fields_still_load():
+    old = scores().model_dump()
+    old.pop("verification_model"), old.pop("second_vote_model")
+    loaded = JudgeScores.model_validate(old)
+    assert (loaded.verification_model, loaded.second_vote_model) == ("", "")
+
+
+def test_verify_model_calls_are_cached_apart_from_the_judge_model(tmp_path):
+    from chatbot_eval.llm import CachedStructuredLLM
+
+    models = []
+
+    class Inner:
+        def generate(self, prompt, schema, model):
+            models.append(model)
+            return _flagged(False)
+
+    def run(verify_model):
+        return Evaluator(
+            object(), CachedStructuredLLM(Inner(), tmp_path / "calls.jsonl"), "judge", second_vote="harsher",
+            verify_false_claims=False, verify_model=verify_model,
+        ).judge_results([(question(False), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+
+    run("strong")
+    run("strong")
+    assert models == ["judge", "strong"]
+    run("")  # a different verify model never reuses the strong model's second vote
+    assert models == ["judge", "strong", "judge"]

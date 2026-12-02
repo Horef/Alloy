@@ -245,3 +245,60 @@ def test_media_attachments_are_sent_before_the_prompt():
     assert prompt == "transcribe"
     llm.generate("plain", PageMarkdown, "model")
     assert captured["contents"] == "plain"
+
+
+def _capturing_llm(captured):
+    class Models:
+        def generate_content(self, **kwargs):
+            captured.update(kwargs)
+
+            class Response:
+                text = '{"answer": "ok"}'
+
+            return Response()
+
+    class Client:
+        models = Models()
+
+    llm = object.__new__(GeminiStructuredLLM)
+    llm._client = Client()
+    llm._max_retries = 0
+    return llm
+
+
+def test_thinking_level_reaches_the_sdk_config_and_the_model_id_is_unmodified():
+    from chatbot_eval.models import ClosedBookAnswer, with_thinking
+    from google.genai import types
+
+    captured = {}
+    llm = _capturing_llm(captured)
+    llm.generate("prompt", ClosedBookAnswer, with_thinking("gemini-4-hydrogen", "low"))
+    assert captured["model"] == "gemini-4-hydrogen"
+    assert captured["config"].thinking_config.thinking_level == types.ThinkingLevel.LOW
+
+    llm.generate("prompt", ClosedBookAnswer, with_thinking("gemini-4-neon", "high"))
+    assert captured["model"] == "gemini-4-neon"
+    assert captured["config"].thinking_config.thinking_level == types.ThinkingLevel.HIGH
+
+    llm.generate("prompt", ClosedBookAnswer, "gemini-4-hydrogen")
+    assert captured["model"] == "gemini-4-hydrogen" and captured["config"].thinking_config is None
+
+
+def test_thinking_level_is_part_of_the_call_cache_key(tmp_path):
+    from chatbot_eval.llm import CachedStructuredLLM
+    from chatbot_eval.models import ClosedBookAnswer, split_thinking, with_thinking
+
+    seen = []
+
+    class Inner:
+        def generate(self, prompt, schema, model):
+            seen.append(model)
+            return ClosedBookAnswer(answer=model)
+
+    cache = CachedStructuredLLM(Inner(), tmp_path / "calls.jsonl")
+    for model in ("m", with_thinking("m", "low"), with_thinking("m", "medium"), with_thinking("m", "low")):
+        cache.generate("p", ClosedBookAnswer, model)
+    assert seen == ["m", "m#thinking=low", "m#thinking=medium"] and cache.summary()["hits"] == 1
+    assert split_thinking("m#thinking=low") == ("m", "low") and split_thinking("m") == ("m", "")
+    # An unknown level is not a level: the string stays a plain model id.
+    assert split_thinking("m#thinking=extreme") == ("m#thinking=extreme", "")

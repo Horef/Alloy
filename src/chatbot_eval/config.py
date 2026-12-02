@@ -17,7 +17,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from .models import CANONICAL_SCORING, GENERATION_MODES, SECOND_VOTE_MODES
+from .models import CANONICAL_SCORING, GENERATION_MODES, SECOND_VOTE_MODES, THINKING_LEVELS, with_thinking
 
 
 # `direct`: Google Gemini API; `apigee`: Gemini through an API gateway; `openai`: any OpenAI-compatible
@@ -132,6 +132,26 @@ class Settings:
     judge_verify_evidence_chars: int = 4000
     judge_claim_passages: int = 4
     second_vote: str = "harsher"
+    generation_thinking_level: str = "low"
+    judge_thinking_level: str = "low"
+    verify_model: str = "gemini-4-neon"
+    verify_thinking_level: str = ""
+
+    @property
+    def generation_target(self) -> str:
+        """The generation model with its thinking level: what every generation call passes as ``model``."""
+        return with_thinking(self.generation_model, self.generation_thinking_level)
+
+    @property
+    def judge_target(self) -> str:
+        """The judge model with its thinking level."""
+        return with_thinking(self.judge_model, self.judge_thinking_level)
+
+    @property
+    def verify_target(self) -> str:
+        """The model for the second-pass contradiction check and the second vote, with its thinking
+        level; empty when ``verify_model`` is empty (the evaluator then uses the judge model)."""
+        return with_thinking(self.verify_model, self.verify_thinking_level) if self.verify_model else ""
 
     def planning_parameters(self):
         from .planning import PlanningParameters
@@ -214,6 +234,15 @@ class Settings:
             errors.append("gemini.openai_auth_header must not be empty")
         if not self.generation_model.strip() or not self.judge_model.strip():
             errors.append("generation_model and judge_model must not be empty")
+        for key, value in (
+            ("generation_thinking_level", self.generation_thinking_level),
+            ("judge_thinking_level", self.judge_thinking_level),
+            ("verify_thinking_level", self.verify_thinking_level),
+        ):
+            if value and value not in THINKING_LEVELS:
+                errors.append(f"gemini.{key} must be empty or one of {', '.join(THINKING_LEVELS)}")
+        if self.verify_thinking_level and not self.verify_model.strip():
+            errors.append("gemini.verify_thinking_level needs gemini.verify_model (empty verify_model uses the judge model and its level)")
         if self.max_questions < 1:
             errors.append("generation.max_questions must be positive")
         if self.chunk_chars < 80:
@@ -363,8 +392,12 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         gemini_transport=transport,
         apigee_api_key=apigee_api_key,
         apigee_base_url=str(_get(data, "gemini", "apigee_base_url", "")).strip().rstrip("/"),
-        generation_model=str(_get(data, "gemini", "generation_model", "gemini-2.5-flash")),
-        judge_model=str(_get(data, "gemini", "judge_model", "gemini-2.5-flash")),
+        generation_model=str(_get(data, "gemini", "generation_model", "gemini-4-hydrogen")),
+        judge_model=str(_get(data, "gemini", "judge_model", "gemini-4-hydrogen")),
+        generation_thinking_level=str(_get(data, "gemini", "generation_thinking_level", "low")).strip().lower(),
+        judge_thinking_level=str(_get(data, "gemini", "judge_thinking_level", "low")).strip().lower(),
+        verify_model=str(_get(data, "gemini", "verify_model", "gemini-4-neon")).strip(),
+        verify_thinking_level=str(_get(data, "gemini", "verify_thinking_level", "")).strip().lower(),
         max_questions=int(_get(data, "generation", "max_questions", 30)),
         chunk_chars=int(_get(data, "generation", "chunk_chars", 12000)),
         chunk_overlap_chars=int(_get(data, "generation", "chunk_overlap_chars", 800)),

@@ -1,5 +1,5 @@
 # 13. Evaluation (`adapters.py`, `results_io.py`, `evaluator.py`)
-Status: current (verified 2026-11-09)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -87,6 +87,17 @@ differ, `second_vote_calls` is 1 and `verification_calls` sums both votes. A sec
 logged, recorded in `second_vote_error` and leaves the first vote. In the study about 42 of 842 rows were
 uncertain (about 0.55M tokens). The setting is part of the evaluation contract, so changing it makes an
 older checkpoint non-resumable; records written before D20 load with the new fields at their defaults.
+
+**Verify model (D23).** The D19 contradiction check and the whole D20 second vote (its judge call and
+its own D19 check) run on `gemini.verify_model` (default `gemini-4-neon`, thinking level
+`gemini.verify_thinking_level`); the first vote's judge call stays on `judge_model`. An empty
+`verify_model` makes `Evaluator.verify_model` the judge model, as before. Each row records the model
+that made its checks in `scores.verification_model` and `scores.second_vote_model` (empty when the row
+had none; old records load with empty values), the run manifest lists the distinct values as
+`verification_models` and `second_vote_models`, and the evaluation contract carries `verify_model`
+(empty when both checks are off), so a different verify model makes a checkpoint non-resumable. The
+model string includes the thinking level (`models.with_thinking`), so the call cache and the contract
+tell levels apart.
 
 The judge returns **counts and per-claim assessments, not a grade**:
 

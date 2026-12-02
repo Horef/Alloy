@@ -17,8 +17,16 @@ bedrock_region = ""
 bedrock_profile = ""
 bedrock_max_tokens = 4096
 # Model ids for the selected transport (for Bedrock a model id or inference profile).
-generation_model = "gemini-3.7-flash"
-judge_model = "gemini-3.7-flash"
+generation_model = "gemini-4-hydrogen"
+judge_model = "gemini-4-hydrogen"
+# Reasoning effort per role: "" (provider default), "minimal", "low", "medium" or "high". Sent as the Gemini
+# thinking level (openai transport: reasoning_effort; bedrock ignores it). Provisional "low", pending a low-vs-medium pilot.
+generation_thinking_level = "low"
+judge_thinking_level = "low"
+# Stronger model for the judge's second-pass contradiction check and its second vote; empty uses judge_model.
+# Needs a model your transport serves: set it to "" on openai or bedrock unless that id exists there.
+verify_model = "gemini-4-neon"
+verify_thinking_level = ""                    # only with a verify_model
 # Fixed sampling seed for every structured call, so identical prompts give identical responses and
 # the persistent call cache can serve repeats. Use -1 for fresh sampling (disables the call cache).
 seed = 7

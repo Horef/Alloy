@@ -124,6 +124,25 @@ BOUNDARY_KINDS = ("missing_detail", "false_premise", "out_of_scope")
 GENERATION_MODES = ("standard", "user_facing")
 CANONICAL_SCORING = ("gap", "include", "exclude")
 SECOND_VOTE_MODES = ("harsher", "lenient", "off")
+# Reasoning effort a model call may request; "" leaves the provider default.
+THINKING_LEVELS = ("minimal", "low", "medium", "high")
+_THINKING_MARK = "#thinking="
+
+
+def with_thinking(model: str, level: str = "") -> str:
+    """The model id with its thinking level attached (``gemini-x#thinking=low``), or ``model`` when the level is empty.
+
+    The level travels inside the model string every component already passes to ``StructuredLLM.generate``,
+    so cache keys, fingerprints, logs, manifests and records distinguish levels without new parameters.
+    Only a transport turns it back into a request (`split_thinking`).
+    """
+    return f"{model}{_THINKING_MARK}{level}" if level else model
+
+
+def split_thinking(model: str) -> tuple[str, str]:
+    """``(model id, thinking level)`` of a string made by `with_thinking`; the level is "" when absent."""
+    name, mark, level = model.rpartition(_THINKING_MARK)
+    return (name, level) if mark and level in THINKING_LEVELS else (model, "")
 
 
 class GeneratedQuestion(BaseModel):
@@ -364,6 +383,10 @@ class JudgeScores(BaseModel):
     votes_disagree: bool = False
     second_vote_calls: int = Field(default=0, ge=0)
     second_vote_error: str = ""
+    # The model (with its thinking level, see `with_thinking`) that made the D19 verification calls and the
+    # D20 second vote; empty when the row had none (and in records written before the verify model existed).
+    verification_model: str = ""
+    second_vote_model: str = ""
 
     @model_validator(mode="after")
     def validate_counts(self) -> "JudgeScores":
