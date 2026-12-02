@@ -573,3 +573,31 @@ def test_comparison_metric_populations_follow_anchor_scoring():
     assert (metric["delta"], metric["soft_denominator"], metric["soft_delta"]) == (1.0, 1, 1.0)
     included = build_comparison(current, previous, canonical_scoring="include")["metrics"]["factual_answer_success_rate"]
     assert (included["current_numerator"], included["current_denominator"]) == (2, 2)
+
+
+def test_comparison_pairs_row_position_ids_with_text_ids_by_question():
+    def record(identifier, question, outcome, parent=""):
+        return EvaluationRecord(
+            question=SilverQuestion(id=identifier, topic="נושא", question=question, expected_answer="תשובה", parent_question_id=parent),
+            result=ChatbotResult(question_id=identifier, answer="תשובה"), outcome=outcome,
+        )
+
+    previous = [
+        record("ROW00002", "שאלה אחת", Outcome.UNRELATED_ANSWER),
+        record("ROW00003", "שאלה שתיים", Outcome.CORRECT_ANSWER, parent="ROW00002"),
+        record("ROW00004", "שאלה חדשה לא קיימת", Outcome.CORRECT_ANSWER),
+    ]
+    current = [
+        record("Q-b", "שאלה שתיים", Outcome.CORRECT_ANSWER, parent="Q-a"),
+        record("Q-a", "שאלה אחת", Outcome.CORRECT_ANSWER),
+        record("Q-c", "שאלה אחרת", Outcome.CORRECT_ANSWER),
+    ]
+
+    comparison = build_comparison(current, previous)
+
+    assert comparison["matched_questions"] == 2 and comparison["matched_by_question_text"] == 2
+    assert comparison["matched_outcomes"]["improved"] == 1
+    assert comparison["id_conflicts"] == [] and comparison["previous_only_ids"] == ["ROW00004"]
+    # Ids that are not row positions are never paired by text.
+    renamed = [record("Z1", "שאלה אחת", Outcome.CORRECT_ANSWER)]
+    assert build_comparison(current[1:2], renamed)["matched_questions"] == 0

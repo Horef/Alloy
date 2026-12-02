@@ -762,6 +762,7 @@ def _checkpointed_evaluation(
         fingerprints,
         resume=args.resume,
         run_signature=run_signature,
+        rows={question.id: (question, result if premade else None) for question, result in items},
     )
     completed = checkpoint.load() if args.resume else {}
     judge_retries = []

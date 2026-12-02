@@ -1089,7 +1089,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--expected-answer-column NAME` | auto | Reference-answer column. |
 | `--answer-column NAME` | auto | Saved chatbot-answer column. |
 | `--source-column NAME` | optional/auto | Retrieved context for retrieval diagnostics. |
-| `--id-column NAME` | optional/auto | External ID retained in metadata/reviewer notes. |
+| `--id-column NAME` | optional/auto | External ID, used as the question ID when its value is unique in the file (otherwise the ID is derived from the normalized question text, never from the row position; D33). Also kept in metadata/reviewer notes. |
 | `--topic-column NAME` | optional/auto | Topic; missing values become `לא סווג`. |
 | `--answerable-column NAME` | optional/auto | true/false, 1/0, or yes/no; defaults to true. |
 | `--error-column NAME` | optional/auto | Stored error; such rows bypass judging. |
@@ -1107,7 +1107,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--strict` | off | Reject the entire import if any row is invalid instead of logging and skipping invalid rows. |
 | `--resume` | off | Reuse completed rows whose imported inputs still match. |
 | `--checkpoint PATH` | `<output>/evaluation_checkpoint.jsonl` | Append-only per-question checkpoint. |
-| `--compare-with PATH` | unset | Previous Alloy output directory or `evaluation_details.jsonl`; adds comparison to the report. |
+| `--compare-with PATH` | unset | Previous Alloy output directory or `evaluation_details.jsonl`; adds comparison to the report. Questions of a run made before D33 (ids `ROW00042`) are paired with the same question text in the new run. |
 | `--soft-compare` | off | Show approximate deltas on matched questions even when the benchmark or evaluation contract changed. Warnings still appear but are framed as informational. Requires `--compare-with`. |
 | `--retry-errors` | off | With `--resume`, retry prior judge errors while preserving imported chatbot errors and successful rows. |
 | `--max-concurrency N` | config value (`1`) | Opt-in concurrent judge workers; final row order remains stable. |
@@ -1633,6 +1633,7 @@ only a hash of the live chatbot URL.
 | `models.py` | Pydantic contracts. |
 | `io.py` | Silver/evaluation CSV and JSONL serialization. |
 | `results_io.py` | Premade file import, column resolution, stored-error detection. |
+| `question_ids.py` | Stable question ids from the normalized question text, and pairing of old row-position ids with them. |
 | `adapters.py` | Chatbot protocol and generic HTTP adapter. |
 | `llm.py` | Structured LLM protocol, Gemini implementation, persistent call cache. |
 | `llm_providers.py` | OpenAI-compatible and AWS Bedrock clients, and `build_llm`, which picks the client for `gemini.transport`. |

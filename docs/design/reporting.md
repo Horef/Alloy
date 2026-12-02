@@ -70,7 +70,10 @@ material field** agree after whitespace normalization (review status and notes a
 Aggregate deltas are shown only when both runs contain exactly the same benchmark *and* the same
 eligible population for that metric; otherwise both absolute values are shown and the delta is marked
 non-comparable. The evaluation contracts of the two runs are compared field by field (names only,
-never values).
+never values). One exception to matching by id: a question whose id has no partner and is a
+row-position id (`ROW00042`, the scheme before D33) on either side is paired with the other run's
+unmatched question of the same text, and the pair must still agree on every material field;
+`matched_by_question_text` counts these pairs.
 
 *Why so strict:* human review routinely adds, edits, and removes questions between runs, and judge
 models get upgraded. Without these rules a composition change, or a question that errored in one run

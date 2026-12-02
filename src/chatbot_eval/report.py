@@ -20,6 +20,7 @@ from .labels import (
     EXPECTED_BEHAVIOR_HEBREW, FALSE_CLAIM_VERDICT_HEBREW, FALSE_CLAIM_VERIFICATION_HEBREW, OUTCOME_COLORS, OUTCOME_HEBREW,
     QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
+from .question_ids import is_legacy_row_id, match_by_question
 from .models import EvaluationInsights, EvaluationRecord, ExpectedBehavior, Outcome, QuestionForm
 
 ANSWER_SUCCESS = {Outcome.CORRECT_ANSWER}
@@ -392,6 +393,33 @@ def build_summary(records: list[EvaluationRecord], canonical_scoring: str = "gap
     }
 
 
+def _pair_row_position_ids(
+    current: list[EvaluationRecord], previous: list[EvaluationRecord],
+) -> tuple[list[EvaluationRecord], int]:
+    """Previous records with the ids of questions that only changed id scheme (D33) renamed to the current
+    id, and how many were renamed. The question and its parent link are renamed on copies."""
+    current_ids, previous_ids = {r.question.id for r in current}, {r.question.id for r in previous}
+    only_current = {r.question.id: r.question.question for r in current if r.question.id not in previous_ids}
+    only_previous = {r.question.id: r.question.question for r in previous if r.question.id not in current_ids}
+    renames = {
+        old: new for old, new in match_by_question(only_previous, only_current).items()
+        if is_legacy_row_id(old) or is_legacy_row_id(new)
+    }
+    if not renames:
+        return previous, 0
+    renamed = []
+    for record in previous:
+        question = record.question
+        if question.id in renames or question.parent_question_id in renames:
+            question = question.model_copy(update={
+                "id": renames.get(question.id, question.id),
+                "parent_question_id": renames.get(question.parent_question_id, question.parent_question_id),
+            })
+            record = record.model_copy(update={"question": question})
+        renamed.append(record)
+    return renamed, len(renames)
+
+
 def build_comparison(
     current_records: list[EvaluationRecord],
     previous_records: list[EvaluationRecord],
@@ -401,7 +429,13 @@ def build_comparison(
     soft_compare: bool = False,
     canonical_scoring: str = "gap",
 ) -> dict:
-    """Compare whole-run KPIs and like-for-like question outcomes."""
+    """Compare whole-run KPIs and like-for-like question outcomes.
+
+    Questions are matched by id. An id that has no partner and is a row-position id (``ROW00042``, before
+    D33) on either side is paired with the other run's unmatched question of the same text, so old and new
+    premade exports compare; `matched_by_question_text` counts those pairs.
+    """
+    previous_records, paired_by_text = _pair_row_position_ids(current_records, previous_records)
     current_summary = build_summary(current_records, canonical_scoring)
     previous_summary = build_summary(previous_records, canonical_scoring)
     current_groups: dict[str, list[EvaluationRecord]] = defaultdict(list)
@@ -567,6 +601,7 @@ def build_comparison(
     contract_comparison = compare_evaluation_contracts(current_contract, previous_contract)
     return {
         "soft_compare": soft_compare,
+        "matched_by_question_text": paired_by_text,
         "evaluation_contract_compatibility": contract_comparison["status"],
         "evaluation_contract_changed_fields": contract_comparison["changed_fields"],
         "current_total": len(current_records),

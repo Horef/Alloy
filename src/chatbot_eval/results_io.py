@@ -5,6 +5,9 @@
 errors, empty answers, gateway faults and the placeholder answer become chatbot errors, and the
 retrieved-context column stays separate from gold evidence. Invalid rows are skipped or, with
 `strict`, rejected; `ImportDiagnostics` counts them. Each row's resume fingerprint covers only that row.
+Question ids come from the id column when its value is unique in the file, else from the normalized
+question text (`question_ids.question_hash_id`); never from the row position (D33). The source row
+stays in `ChatbotResult.metadata["source_row"]`.
 """
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ from openpyxl import load_workbook
 
 from .models import ChatbotResult, ExpectedBehavior, SilverQuestion, SourceRef
 from .progress import track
+from .question_ids import question_hash_id
 from .response_errors import placeholder_error
 from .validation import normalize_question_payload, parse_bool, validate_question_set
 from .io import csv_question_row, question_sources
@@ -81,6 +85,15 @@ class ResultColumns:
 
 def _normalize(value: Any) -> str:
     return " ".join(str(value or "").strip().casefold().replace("_", " ").split())
+
+
+def _unique_id(identifier: str, used: set[str]) -> str:
+    """``identifier``, or ``identifier-2``, ``-3`` ... for a repeat of the same question text in one file."""
+    candidate, number = identifier, 1
+    while candidate in used:
+        number += 1
+        candidate = f"{identifier}-{number}"
+    return candidate
 
 
 def _resolve(headers: list[str], overrides: ResultColumns) -> dict[str, str | None]:
@@ -231,8 +244,10 @@ def read_premade_results(
     results = []
     external_ids: dict[str, str] = {}
     skipped: list[str] = []
+    id_column = mapping["id"]
+    id_counts = Counter(str(row.get(id_column, "") or "").strip() for row in rows) if id_column else Counter()
+    used_ids: set[str] = set()
     for index, row in enumerate(track(rows, enabled=progress_enabled, description="Reading premade results", total=len(rows)), 2):
-        question_id = f"ROW{index:05d}"
         index = getattr(row, "source_row", index)
         try:
             if None in row and any(value not in (None, "") for value in (row.get(None) or [])):
@@ -245,6 +260,8 @@ def read_premade_results(
             if not question_text or not expected:
                 raise ValueError("missing question or reference answer")
             external_id = str(row.get(mapping["id"], "") or "").strip() if mapping["id"] else ""
+            usable_id = bool(external_id) and id_counts[external_id] == 1
+            question_id = _unique_id(external_id if usable_id else question_hash_id(question_text), used_ids)
             source = str(row.get(mapping["source"], "") or "").strip() if mapping["source"] else ""
             explicit_error = str(row.get(mapping["error"], "") or "").strip() if mapping["error"] else ""
             topic = str(row.get(mapping["topic"], "") or "לא סווג").strip() if mapping["topic"] else "לא סווג"
@@ -267,22 +284,21 @@ def read_premade_results(
                 payload["sources"] = question_sources(row)
             question = SilverQuestion.model_validate(normalize_question_payload(payload))
             validate_question_set([question])
-            if external_id and external_id in external_ids:
-                raise ValueError("duplicate external question ID")
         except ValueError as exc:
             reason = f"row {index}: {exc}"
             skipped.append(reason)
             diagnostics.errors.append({"row": index, "reason": str(exc).split("\n", 1)[0]})
             logger.warning("premade_row_skipped row=%d reason=%s", index, exc)
             continue
-        question_id = question.id
-        if external_id:
+        used_ids.add(question_id)
+        if usable_id:
             external_ids[external_id] = question_id
         if external_id and not question.reviewer_notes:
             question.reviewer_notes = f"Original ID: {external_id}"
         result = ChatbotResult(
             question_id=question_id, answer=answer, retrieved_context=source,
             metadata={"source_file": str(path), "source_sheet": source_name, "source_row": index, "original_id": external_id,
+                      "id_source": "input_id" if usable_id else "question_text",
                       "reference_evidence_origin": "explicit_reference" if question.sources else "none"},
             error=_looks_like_error(answer, explicit_error),
         )

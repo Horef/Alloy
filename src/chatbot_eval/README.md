@@ -58,6 +58,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `progress.py` | Progress bars (`track`) that show elapsed time and can be switched off with `--no-progress`. | `cli`, `documents`, `evaluator`, `generator` (+3) |
 | `prompt_generator.py` | Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. | `cli`, `test_contracts`, `test_prompt_generator` |
 | `prompt_policy.py` | Versioned, model-independent behavioral guidance assembled outside the LLM. | `cache`, `cli`, `prompt_generator`, `test_cache` (+1) |
+| `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `report`, `results_io` |
 | `report.py` | Evaluation metrics, run comparison, and the Hebrew HTML report. | `cli`, `insights`, `prompt_generator`, `test_evaluator` (+2) |
 | `response_errors.py` | Shared helpers for answer errors: the known placeholder answer and bounded retry delays. | `adapters`, `evaluator`, `llm`, `llm_providers` (+3) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `cli`, `test_results_io` |

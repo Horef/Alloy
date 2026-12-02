@@ -179,3 +179,48 @@ def test_journal_recovers_only_unterminated_bad_json(tmp_path, kind):
             with pytest.raises(ValueError):
                 load()
             assert path.read_text() == tail
+
+
+def _premade_pair(identifier, question="כמה ימים?", answer="שלושה", source_row=2, parent=""):
+    item = SilverQuestion(
+        id=identifier, topic="נושא", question=question, expected_answer="תשובה", reference_claims=["תשובה"],
+        parent_question_id=parent,
+    )
+    return item, ChatbotResult(question_id=identifier, answer=answer, metadata={"source_row": source_row})
+
+
+def test_fingerprint_ignores_the_source_row_of_a_premade_answer():
+    question, result = _premade_pair("Q-a", source_row=2)
+    moved_question, moved = _premade_pair("Q-a", source_row=9)
+    assert evaluation_fingerprint(question, result) == evaluation_fingerprint(moved_question, moved)
+    assert evaluation_fingerprint(question, result) != evaluation_fingerprint(*_premade_pair("Q-a", answer="אחר"))
+
+
+def test_resume_of_a_row_position_checkpoint_matches_rows_by_question_text(tmp_path):
+    path = tmp_path / "checkpoint.jsonl"
+    old_question, old_result = _premade_pair("ROW00002")
+    EvaluationCheckpoint(path, {"ROW00002": evaluation_fingerprint(old_question, old_result)}, resume=False, run_signature="s").append(
+        EvaluationRecord(question=old_question, result=old_result, outcome=Outcome.CORRECT_ANSWER),
+    )
+    new_question, new_result = _premade_pair("Q-abc", source_row=7)
+    other_question, other_result = _premade_pair("Q-def", question="שאלה אחרת", source_row=2)
+    items = {item.id: (item, result) for item, result in ((new_question, new_result), (other_question, other_result))}
+    checkpoint = EvaluationCheckpoint(
+        path, {key: evaluation_fingerprint(*pair) for key, pair in items.items()}, resume=True, run_signature="s", rows=items,
+    )
+    loaded = checkpoint.load()
+    assert list(loaded) == ["Q-abc"]
+    record = loaded["Q-abc"]
+    assert record.question.id == record.result.question_id == "Q-abc" and record.result.metadata["source_row"] == 7
+
+    # A changed chatbot answer is a different row: the old judgement is not reused.
+    changed = {"Q-abc": _premade_pair("Q-abc", answer="חמישה")}
+    with pytest.raises(ValueError, match="not in the current input"):
+        EvaluationCheckpoint(
+            path, {"Q-abc": evaluation_fingerprint(*changed["Q-abc"])}, resume=True, run_signature="s", rows=changed,
+        ).load()
+    # A contract change still rejects the old entries.
+    with pytest.raises(ValueError, match="contract mismatch"):
+        EvaluationCheckpoint(
+            path, {key: evaluation_fingerprint(*pair) for key, pair in items.items()}, resume=True, run_signature="t", rows=items,
+        ).load()

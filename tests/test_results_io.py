@@ -235,3 +235,49 @@ def test_fixing_one_row_does_not_change_other_rows_resume_fingerprints(tmp_path)
 
     # The second row is skipped (no question) and then fixed; the first row's identity is unaffected.
     assert fingerprint_of_first_row("") == fingerprint_of_first_row("מה הנוהל?")
+
+
+def _csv(tmp_path, name, header, rows):
+    path = tmp_path / name
+    path.write_text(header + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    return path
+
+
+def test_ids_without_an_id_column_come_from_the_question_text_not_the_row_position(tmp_path):
+    first = read_premade_results(_csv(tmp_path, "a.csv", "question,expected_answer,answer", [
+        "כמה ימים?,שלושה,ג", "מה הנוהל?,טופס,ט",
+    ]))
+    # A row added on top and the others reordered: every question keeps its id; the source row follows the position.
+    second = read_premade_results(_csv(tmp_path, "b.csv", "question,expected_answer,answer", [
+        "שאלה חדשה,א,ב", "מה  הנוהל,טופס,ט", "כמה ימים,שלושה,ג",
+    ]))
+    ids = {question.question: question.id for question, _ in first}
+    assert ids["כמה ימים?"] == second[2][0].id and ids["מה הנוהל?"] == second[1][0].id
+    assert len({question.id for question, _ in second}) == 3 and not any(q.id.startswith("ROW") for q, _ in second)
+    assert [result.metadata["source_row"] for _, result in second] == [2, 3, 4]
+
+
+def test_identical_question_texts_get_distinct_stable_ids(tmp_path):
+    pairs = read_premade_results(_csv(tmp_path, "a.csv", "question,expected_answer,answer", [
+        "כמה ימים?,שלושה,ג", "כמה ימים,שלושה,ד",
+    ]))
+    first, second = pairs[0][0].id, pairs[1][0].id
+    assert first != second and second == first + "-2"
+
+
+def test_unique_id_column_values_are_the_question_ids_and_duplicates_fall_back_to_the_text(tmp_path):
+    pairs = read_premade_results(_csv(tmp_path, "a.csv", "id,question,expected_answer,answer", [
+        "m1,שאלה אחת,א,ב", ",שאלה שתיים,א,ב", "m3,שאלה שלוש,א,ב", "m3,שאלה ארבע,א,ב",
+    ]))
+    assert pairs[0][0].id == "m1" and pairs[0][1].metadata["original_id"] == "m1"
+    assert pairs[1][0].id.startswith("Q-") and pairs[1][1].metadata["id_source"] == "question_text"
+    # A repeated id is not a usable key: both rows are kept and named from their text.
+    assert [q.id.startswith("Q-") for q, _ in pairs[2:]] == [True, True] and pairs[2][0].id != pairs[3][0].id
+    assert pairs[0][1].metadata["id_source"] == "input_id"
+
+
+def test_parent_links_resolve_to_the_new_ids(tmp_path):
+    pairs = read_premade_results(_csv(tmp_path, "a.csv", "id,question,expected_answer,answer,parent_id", [
+        "p1,שאלה אחת,א,ב,", "c1,שאלה שתיים,א,ב,p1",
+    ]))
+    assert pairs[1][0].parent_question_id == "p1"

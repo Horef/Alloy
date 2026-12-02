@@ -2,7 +2,9 @@
 
 - `atomic_write_text` writes a same-directory temporary file, fsyncs it and renames it into place.
 - `EvaluationCheckpoint` journals judged records with a per-question input fingerprint and a run
-  signature; loading refuses entries from other inputs or another evaluation contract.
+  signature; loading refuses entries from other inputs or another evaluation contract. A premade
+  row's fingerprint ignores its position in the file (`source_row`), and a checkpoint written with
+  row-position ids (`ROW00042`, before D33) is matched to the current rows by question text.
 - `StructuredCallCheckpoint` journals structured model calls and replays them in order, so
   `generate --resume` continues where an interrupted run stopped.
 - `RunManifest` (a context manager) writes `run_manifest.json` (`report_manifest.json` for
@@ -31,6 +33,7 @@ from typing import Any
 from . import __version__
 from .config import Settings
 from .models import ChatbotResult, EvaluationRecord, SilverQuestion
+from .question_ids import is_legacy_row_id, normalize_question_text
 
 
 def _now() -> str:
@@ -72,7 +75,10 @@ def evaluation_fingerprint(
 ) -> str:
     value: dict[str, Any] = {"question": question.model_dump(mode="json")}
     if result is not None:
-        value["premade_result"] = result.model_dump(mode="json")
+        premade = result.model_dump(mode="json")
+        # The row's position moves when rows are added above it; it is not part of the row's identity.
+        premade["metadata"] = {key: item for key, item in premade["metadata"].items() if key != "source_row"}
+        value["premade_result"] = premade
     if contract is not None:
         value["evaluation_contract"] = contract
     return _json_hash(value)
@@ -126,13 +132,30 @@ def _append_journal(path: Path, item: dict[str, Any]) -> None:
         os.fsync(handle.fileno())
 
 
+def _row_identity(question: SilverQuestion, result: ChatbotResult | None) -> str:
+    """What makes a premade row the same row under another id: everything about the question except its
+    id, parent link and topic, and the chatbot's answer and context."""
+    value: dict[str, Any] = {"question": {
+        key: item for key, item in question.model_dump(mode="json").items()
+        if key not in {"id", "parent_question_id", "topic"}
+    }}
+    if result is not None:
+        value["answer"], value["retrieved_context"] = result.answer, result.retrieved_context
+    return _json_hash(value)
+
+
 class EvaluationCheckpoint:
     def __init__(
         self, path: Path, fingerprints: dict[str, str], *, resume: bool, run_signature: str = "",
+        rows: dict[str, tuple[SilverQuestion, ChatbotResult | None]] | None = None,
     ):
+        """``rows`` (current id -> question and premade answer) lets `load` recognise records saved with
+        row-position ids (``ROW00042``): they are re-attached to the current row with the same
+        question text, answer and fields, and to no other."""
         self.path = path
         self.fingerprints = fingerprints
         self.run_signature = run_signature
+        self._rows = rows or {}
         self._write_lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not resume:
@@ -150,16 +173,40 @@ class EvaluationCheckpoint:
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise ValueError(f"Invalid checkpoint entry at line {line_number}: {exc}") from exc
             identifier = record.question.id
-            if identifier not in self.fingerprints:
+            legacy = None if identifier in self.fingerprints else self._legacy_row(record)
+            if identifier not in self.fingerprints and legacy is None:
                 raise ValueError(f"Checkpoint contains question {identifier!r}, which is not in the current input")
-            if fingerprint != self.fingerprints[identifier]:
+            if legacy is None and fingerprint != self.fingerprints[identifier]:
                 raise ValueError(f"Checkpoint input mismatch for question {identifier!r}; start a new run")
             if saved_signature != self.run_signature:
                 raise ValueError(
                     "Checkpoint evaluation contract mismatch; the model, prompt, endpoint, or relevant settings changed"
                 )
+            if legacy is not None:
+                identifier = self._rebind(record, legacy)
             completed[identifier] = record
         return completed
+
+    def _legacy_row(self, record: EvaluationRecord) -> str | None:
+        """The current id of the row a ``ROWnnnnn`` record was judged for, or None."""
+        if not is_legacy_row_id(record.question.id):
+            return None
+        text = normalize_question_text(record.question.question)
+        candidates = [
+            identifier for identifier, (question, _) in self._rows.items() if normalize_question_text(question.question) == text
+        ]
+        if len(candidates) != 1:
+            return None
+        question, result = self._rows[candidates[0]]
+        return candidates[0] if _row_identity(question, result) == _row_identity(record.question, record.result) else None
+
+    def _rebind(self, record: EvaluationRecord, identifier: str) -> str:
+        question, result = self._rows[identifier]
+        record.question.id = record.result.question_id = identifier
+        record.question.parent_question_id = question.parent_question_id
+        if result is not None:
+            record.result.metadata.update(result.metadata)
+        return identifier
 
     def append(self, record: EvaluationRecord) -> None:
         item = {

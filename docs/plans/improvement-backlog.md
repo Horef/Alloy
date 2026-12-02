@@ -163,7 +163,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 - **E9 (P2, S). Intervals missing on headlines and too narrow where present**: only
   `factual_answer_success` and per-topic rates have Wilson intervals; variants share a parent, so rows
   are clustered. Intervals on every headline rate; cluster bootstrap over `parent_question_id`.
-- **E10 (P1, S). FIX: premade question ids are row positions.** `question_id = f"ROW{index:05d}"`
+- **E10 (P1, S) - done on `fix/evaluation-backlog` (D33). FIX: premade question ids are row positions.** `question_id = f"ROW{index:05d}"`
   (results_io.py ~235) is set before `index` is replaced by `source_row`, and the external id goes only
   to notes. Comparing two exports with a row added or reordered mismatches every later row. Use the
   id column when present and unique, else a hash of the normalized question.

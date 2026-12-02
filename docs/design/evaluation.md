@@ -1,4 +1,4 @@
-# 13. Evaluation (`adapters.py`, `results_io.py`, `evaluator.py`)
+# 13. Evaluation (`adapters.py`, `results_io.py`, `question_ids.py`, `evaluator.py`)
 Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
@@ -16,6 +16,17 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
   silent choice. Stored errors, empty answers, gateway fault payloads, and throttling messages become
   `chatbot_error`. The retrieved-context column is kept strictly separate from gold reference
   evidence.
+- **Question ids of saved answers (D33).** The id column is the question id when its value is unique
+  in the file; otherwise (no column, an empty cell, a repeated value) the id is `Q-` plus 12 hex digits
+  of a hash of the normalized question text (`question_ids.question_hash_id`: case, niqqud,
+  punctuation and spacing ignored), so a row added or reordered in a re-export keeps every other row's
+  id. Identical question texts in one file get `-2`, `-3`... in file order. The file position stays in
+  `result.metadata["source_row"]` (and `original_id`, `id_source` say where the id came from), and a
+  premade row's resume fingerprint ignores `source_row`. Before D33 ids were `ROW<position>`:
+  `--resume` re-attaches such checkpoint records to the current row with the same question text,
+  answer and fields (and to no other), and `--compare-with` pairs an unmatched `ROW...` id with the
+  other run's unmatched question of the same text (`comparison.matched_by_question_text`). The
+  contract check still applies to both.
 
 ## 13.2 Input-boundary validation (`validation.py`)
 
