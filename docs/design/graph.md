@@ -1,5 +1,5 @@
 # 7. The corpus knowledge graph (`graph_build.py`, `graph.py`)
-Status: current (verified 2026-10-23)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -102,9 +102,14 @@ documents are re-extracted and re-tagged.
 ## 7.6 Labels and importance
 
 One call names all clusters from their most frequent entities and keyphrases (and dominant theme),
-asking for broad Hebrew names a user would recognize. Duplicate names are disambiguated in code
-because topic names key quotas and diagnostics. If labeling fails, names fall back to the top
-entities. Each topic also gets a 1-5 `importance` from its share of the corpus (log-spaced
+asking for broad Hebrew names a user would recognize. Each label carries the cluster number it
+names, and labels are matched by that number; without numbers they are applied by position only
+when there is exactly one per cluster, so a skipped label can no longer shift the names after it.
+Duplicate names are disambiguated in code because topic names key quotas and diagnostics. A
+cluster without a label (call failed, label missing, count mismatch) falls back to its top
+entities, and the graph is then *incomplete*: `label_topics` raises `IncompleteGraph` carrying the
+usable bundle, and `CorpusAnalysisCache.load_graph` returns it without caching it (event
+`incomplete_not_cached`), so the next run labels again instead of freezing fallback names. Each topic also gets a 1-5 `importance` from its share of the corpus (log-spaced
 thresholds); it orders topics for the prompt generator but no longer drives quotas (section 11.2).
 
 ## 7.7 Evidence walks

@@ -19,7 +19,7 @@ from typing import Any, Callable
 from .artifacts import atomic_write_text, file_sha256
 from .contracts import closure_fingerprint
 from .documents import Chunk, corpus_files, load_chunks
-from .graph import GraphBundle, IncompleteExtraction
+from .graph import GraphBundle, IncompleteExtraction, IncompleteGraph
 from .models import (
     EvaluationInsights,
     EvaluationRecord,
@@ -428,7 +428,12 @@ class CorpusAnalysisCache:
                 except (KeyError, TypeError, ValueError) as exc:
                     logger.warning("cache_invalid kind=graph path=%s error=%s", path, exc)
 
-        bundle = build()
+        try:
+            bundle = build()
+        except IncompleteGraph as exc:
+            logger.warning("graph_incomplete_not_cached key=%s missing_labels=%d", key[:12], exc.missing_labels)
+            self.events["graph"] = "incomplete_not_cached"
+            return exc.bundle
         self.events["graph"] = "refresh" if self.enabled and self.refresh else "miss"
         if self.enabled:
             atomic_write_text(path, json.dumps({

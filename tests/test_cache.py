@@ -409,6 +409,30 @@ def test_graph_is_cached_and_rebuilt_when_signals_change(tmp_path):
     assert builds["n"] == 2
 
 
+def test_an_incomplete_graph_is_returned_but_not_cached(tmp_path):
+    from chatbot_eval.documents import Chunk
+    from chatbot_eval.graph import GraphBundle, IncompleteGraph, KnowledgeGraph
+    from chatbot_eval.models import NodeSignals
+
+    chunks = [Chunk("a#1", "a.md", "d", "alpha")]
+    signals = {"a#1": NodeSignals(chunk_id="a#1", entities=["x"])}
+    builds = {"n": 0}
+
+    def build():
+        builds["n"] += 1
+        raise IncompleteGraph(GraphBundle(KnowledgeGraph(nodes=[], edges=[]), []), missing_labels=1)
+
+    kwargs = dict(
+        model="m", transport="direct", keyphrase_overlap_threshold=0.3,
+        max_topics=12, min_cluster_nodes=1, implementation_sha256="impl1", build=build,
+    )
+    cache = CorpusAnalysisCache(tmp_path, enabled=True)
+    assert cache.load_graph(chunks, signals, **kwargs).topics == []
+    assert cache.events["graph"] == "incomplete_not_cached"
+    CorpusAnalysisCache(tmp_path, enabled=True).load_graph(chunks, signals, **kwargs)
+    assert builds["n"] == 2  # nothing was stored, so the next run labels again
+
+
 def test_theme_vocabulary_is_reused_until_corpus_or_ceiling_changes(tmp_path):
     from chatbot_eval.documents import Chunk
     from chatbot_eval.models import GraphTopicLabel, ThemeVocabulary

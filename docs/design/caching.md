@@ -58,7 +58,8 @@ Transports strip the marker before the request (`models.split_thinking`).
   imports (for example `models.py`) re-keys that stage; that is intended.
 - **Per-document signals make rebuilds incremental.** Adding or editing one document re-extracts
   only that document. The graph itself is cheap to rebuild from cached signals (deterministic edges
-  plus one labeling call).
+  plus one labeling call). A graph whose labeling failed or came back partial is returned for the
+  run but not stored (`IncompleteGraph`, event `incomplete_not_cached`), like partial node signals.
 - **Theme tagging is keyed on the base signals,** so a re-extracted document is re-tagged.
 
 ## 9.3 Pruning

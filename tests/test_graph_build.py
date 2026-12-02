@@ -1,10 +1,13 @@
 """Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels."""
 import re
 
+import pytest
+
 from chatbot_eval.documents import Chunk
-from chatbot_eval.graph import derive_topic_clusters
+from chatbot_eval.graph import IncompleteGraph, derive_topic_clusters
 from chatbot_eval.graph_build import GraphBuilder, group_chunks_by_document
 from chatbot_eval.models import (
+    ClusterLabel,
     GraphTopicLabel,
     GraphTopicLabelBatch,
     NodeSignals,
@@ -25,7 +28,10 @@ class SignalLLM:
                 for i in _ids(prompt)
             ])
         if schema is GraphTopicLabelBatch:
-            return GraphTopicLabelBatch(labels=[GraphTopicLabel(name="שכר", description="שאלות שכר")])
+            numbers = [int(n) for n in re.findall(r"CLUSTER (\d+)", prompt)]
+            return GraphTopicLabelBatch(labels=[
+                ClusterLabel(cluster=n, name=f"שכר {n}" if n > 1 else "שכר", description="שאלות שכר") for n in numbers
+            ])
         raise AssertionError(schema)
 
 
@@ -66,7 +72,7 @@ def test_assemble_and_label_produces_prevalence_weighted_topics():
     assert all(1 <= t.importance <= 5 for t in topics)
 
 
-def test_label_topics_falls_back_when_labeling_fails():
+def test_label_topics_falls_back_when_labeling_fails_and_flags_the_graph_incomplete():
     class NoLabelLLM:
         def generate(self, prompt, schema, model):
             if schema is NodeSignalsBatch:
@@ -80,9 +86,50 @@ def test_label_topics_falls_back_when_labeling_fails():
     builder = GraphBuilder(NoLabelLLM(), "m")
     signals = {s.chunk_id: s for s in builder.extract_document_signals("a.md", chunks, batch_chunks=8)}
     graph = builder.assemble_graph(chunks, signals, keyphrase_overlap_threshold=0.3)
-    topics = builder.label_topics(graph, derive_topic_clusters(graph))
-    # Deterministic fallback name derived from the cluster signature, never a crash.
-    assert topics and topics[0].name
+    with pytest.raises(IncompleteGraph) as raised:
+        builder.label_topics(graph, derive_topic_clusters(graph))
+    # Deterministic fallback name derived from the cluster signature, usable but never cached.
+    assert raised.value.bundle.topics and raised.value.bundle.topics[0].name
+    assert raised.value.missing_labels == 1
+
+
+def _three_cluster_graph():
+    from chatbot_eval.graph import GraphNode, KnowledgeGraph
+
+    return KnowledgeGraph([
+        GraphNode("a#1", "a.md", "d", "x", entities=["דירוג"]),
+        GraphNode("b#1", "b.md", "d", "x", entities=["מענק"]),
+        GraphNode("c#1", "c.md", "d", "x", entities=["חופשה"]),
+    ], []), [["a#1"], ["b#1"], ["c#1"]]
+
+
+def test_topic_labels_are_matched_by_cluster_number_so_a_skipped_label_does_not_shift_names():
+    class SkippingLLM:
+        def generate(self, prompt, schema, model):
+            return GraphTopicLabelBatch(labels=[
+                ClusterLabel(cluster=2, name="מענקים", description="d"),
+                ClusterLabel(cluster=3, name="חופשות", description="d"),
+            ])
+
+    graph, clusters = _three_cluster_graph()
+    with pytest.raises(IncompleteGraph) as raised:
+        GraphBuilder(SkippingLLM(), "m").label_topics(graph, clusters)
+    topics = {t.node_ids[0]: t.name for t in raised.value.bundle.topics}
+    assert topics["b#1"] == "מענקים" and topics["c#1"] == "חופשות"
+    assert topics["a#1"] == "דירוג"  # the unlabeled cluster keeps its deterministic name
+    assert raised.value.missing_labels == 1
+
+
+def test_unnumbered_labels_with_a_count_mismatch_are_not_applied_by_position():
+    class ShortLLM:
+        def generate(self, prompt, schema, model):
+            return GraphTopicLabelBatch(labels=[GraphTopicLabel(name="שם שגוי", description="d")])
+
+    graph, clusters = _three_cluster_graph()
+    with pytest.raises(IncompleteGraph) as raised:
+        GraphBuilder(ShortLLM(), "m").label_topics(graph, clusters)
+    assert "שם שגוי" not in [t.name for t in raised.value.bundle.topics]
+    assert raised.value.missing_labels == 3
 
 
 # --- theme layer (opt-in) -----------------------------------------------------------------------

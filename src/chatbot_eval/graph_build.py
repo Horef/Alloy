@@ -17,6 +17,8 @@ from collections import Counter, defaultdict
 from .contracts import closure_fingerprint
 from .documents import Chunk
 from .graph import (
+    GraphBundle,
+    IncompleteGraph,
     GraphNode,
     GraphTopic,
     IncompleteExtraction,
@@ -29,7 +31,7 @@ from .graph import (
 )
 from .llm import StructuredLLM
 from .models import (
-    GraphTopicLabel,
+    ClusterLabel,
     GraphTopicLabelBatch,
     NodeSignals,
     NodeSignalsBatch,
@@ -101,12 +103,27 @@ CHUNKS:
 {chunks}
 """
 
+def _labels_by_cluster(labels: list[ClusterLabel], count: int) -> dict[int, ClusterLabel]:
+    """Labels by 0-based cluster index, from the cluster numbers the model returned.
+
+    Without any usable number, labels are applied by position only when there is exactly one per
+    cluster; a different count cannot be aligned, so no label is applied (never shifted).
+    """
+    numbered = [label for label in labels if 1 <= label.cluster <= count]
+    if numbered:
+        result: dict[int, ClusterLabel] = {}
+        for label in numbered:
+            result.setdefault(label.cluster - 1, label)
+        return result
+    return dict(enumerate(labels)) if len(labels) == count else {}
+
+
 TOPIC_LABEL_PROMPT = """You are naming the main topics of an internal knowledge base. Each CLUSTER
 below is a group of related document chunks, described by its most frequent entities and keyphrases.
 For each cluster, in order, produce a short, broad, user-facing topic name and a one-sentence
 description of what user questions about this topic would cover. Prefer names a normal user would
 recognize. Do not invent topics beyond the supplied clusters, and return exactly one label per
-cluster in the same order. When a cluster lists a theme, name it within that theme; if several
+cluster in the same order, setting `cluster` to the cluster's number as shown. When a cluster lists a theme, name it within that theme; if several
 clusters share a theme, make their names distinguish them. All names and descriptions must be in
 clear Hebrew.
 
@@ -304,19 +321,23 @@ class GraphBuilder:
             + f"entities={signature['entities']}; keyphrases={signature['keyphrases']}"
             for index, (node_ids, signature, theme_counts) in enumerate(zip(clusters, signatures, themes))
         )
-        labels: list[GraphTopicLabel] = []
+        labels: list[ClusterLabel] = []
         try:
             batch = self.llm.generate(TOPIC_LABEL_PROMPT.format(clusters=rendered), GraphTopicLabelBatch, self.model)
             labels = list(batch.labels)
         except Exception:
             logger.exception("graph_topic_labeling_failed cluster_count=%d", len(clusters))
+        by_cluster = _labels_by_cluster(labels, len(clusters))
         topics: list[GraphTopic] = []
         used_names: set[str] = set()
+        missing = 0
         for index, node_ids in enumerate(clusters):
             signature = signatures[index]
-            if index < len(labels) and labels[index].name.strip():
-                name, description = labels[index].name.strip(), labels[index].description.strip()
+            label = by_cluster.get(index)
+            if label is not None and label.name.strip():
+                name, description = label.name.strip(), label.description.strip()
             else:
+                missing += 1
                 fallback = signature["entities"][:2] or signature["keyphrases"][:2] or [f"נושא {index + 1}"]
                 name, description = " / ".join(fallback), ""
             # Topic names key quotas and diagnostics, so two clusters must never share one.
@@ -334,6 +355,9 @@ class GraphBuilder:
                 importance=cluster_importance(len(node_ids), total_nodes),
                 node_ids=list(node_ids),
             ))
+        if missing:
+            logger.warning("graph_topic_labels_missing missing=%d clusters=%d", missing, len(clusters))
+            raise IncompleteGraph(GraphBundle(graph, topics), missing)
         return topics
 
     def assemble_graph(

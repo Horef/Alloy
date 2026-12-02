@@ -12,7 +12,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SourceRef(BaseModel):
@@ -104,8 +104,20 @@ class ThemeVocabulary(BaseModel):
     themes: list[GraphTopicLabel]
 
 
+class ClusterLabel(GraphTopicLabel):
+    """A topic label tied to its cluster by the 1-based number the prompt shows, so a skipped or
+    reordered label cannot shift the names of the clusters after it. ``0`` means the model gave none."""
+
+    cluster: int = 0
+
+
 class GraphTopicLabelBatch(BaseModel):
-    labels: list[GraphTopicLabel]
+    labels: list[ClusterLabel]
+
+    @field_validator("labels", mode="before")
+    @classmethod
+    def _plain_labels(cls, value):
+        return [item.model_dump() if isinstance(item, BaseModel) else item for item in value]
 
 
 class ThemeAssignment(BaseModel):

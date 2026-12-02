@@ -52,6 +52,16 @@ class IncompleteExtraction(Exception):
         self.failed_batches = failed_batches
 
 
+class IncompleteGraph(Exception):
+    """A graph whose topic labels are partly missing: ``bundle`` is usable (unlabeled clusters have
+    deterministic names) but must not be cached, so the next run labels again."""
+
+    def __init__(self, bundle: "GraphBundle", missing_labels: int):
+        super().__init__(f"{missing_labels} topic label(s) missing")
+        self.bundle = bundle
+        self.missing_labels = missing_labels
+
+
 def normalize_entity(surface: str) -> str:
     """Canonicalize an entity/keyphrase surface form losslessly for tolerant matching.
 
