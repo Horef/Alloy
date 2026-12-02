@@ -385,6 +385,35 @@ def test_second_vote_counts_are_summarized_exported_and_shown(tmp_path):
     assert '"votes_disagree":true' in jsonl_path.read_text(encoding="utf-8")
 
 
+def test_misinformation_band_recomputes_the_rate_under_both_vote_modes(tmp_path):
+    from chatbot_eval.io import write_evaluations
+
+    def row(identifier, kept, votes=()):
+        judged = _judged()
+        judged.vote_outcomes = list(votes)
+        return EvaluationRecord(
+            question=SilverQuestion(id=identifier, topic="x", question="q", expected_answer="a"),
+            result=ChatbotResult(question_id=identifier, answer="a"), scores=judged, outcome=Outcome(kept),
+        )
+
+    records = [
+        row("1", "misleading_hallucination", ["correct_answer", "misleading_hallucination"]),  # harsher kept the second
+        row("2", "correct_answer", ["correct_answer", "misleading_hallucination"]),  # a lenient run kept the first
+        row("3", "misleading_hallucination", ["misleading_hallucination", "misleading_hallucination"]),
+        row("4", "misleading_hallucination"),  # no second vote
+        row("5", "correct_answer"),
+    ]
+    band = build_summary(records)["misinformation_band"]
+    assert band["uncertain_rows"] == 3
+    assert (band["harsher_count"], band["lenient_count"], band["denominator"]) == (4, 2, 5)
+    assert (band["harsher_rate"], band["lenient_rate"]) == (0.8, 0.4)
+    assert build_summary(records[3:])["misinformation_band"]["harsher_count"] == 1
+    _, report_path = write_report(records, tmp_path)
+    assert "טווח אי-ודאות של השופט" in report_path.read_text(encoding="utf-8")
+    csv_path, _ = write_evaluations(records, tmp_path)
+    assert "הצבעות השופט לא תאמו" in csv_path.read_text(encoding="utf-8-sig").splitlines()[0]
+
+
 def test_all_task_false_claims_remain_visible():
     judged = JudgeScores(claim_assessments=[], required_points_total=0, answer_points_addressed=0, answer_points_correct=0,
         answer_false_claims=1, answer_unsupported_claims=2, answer_extraneous_claims=0,

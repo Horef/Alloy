@@ -99,7 +99,8 @@ vote. The severity order, most severe first, is `misleading_hallucination`, `sho
 `correct_clarification`) sharing one rank. It agrees with `report.RISKY` (the first three) and
 `BEHAVIOR_FAILURE_OUTCOMES` (the first four, with hallucination outside it). The kept vote's scores
 become the record's scores; `vote_outcomes` holds both outcomes, `votes_disagree` is true when they
-differ, `second_vote_calls` is 1 and `verification_calls` sums both votes. A second vote that raises is
+differ, `votes` keeps both votes' false-claim details and verifications (E3, D34: the vote that was not
+kept is no longer lost), `second_vote_calls` is 1 and `verification_calls` sums both votes. A second vote that raises is
 logged, recorded in `second_vote_error` and leaves the first vote. In the study about 42 of 842 rows were
 uncertain (about 0.55M tokens). The setting is part of the evaluation contract, so changing it makes an
 older checkpoint non-resumable; records written before D20 load with the new fields at their defaults.

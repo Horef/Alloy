@@ -30,7 +30,7 @@ from .graph import normalize_entity
 from .llm import StructuredLLM
 from .models import (
     ChatbotResult, ClaimVerification, ClaimVerificationResponse, EvaluationRecord, ExpectedBehavior, JudgeResponse,
-    JudgeScores, OUTCOME_SEVERITY, Outcome, QuestionForm, SECOND_VOTE_MODES, SilverQuestion,
+    JudgeScores, OUTCOME_SEVERITY, Outcome, QuestionForm, SECOND_VOTE_MODES, SilverQuestion, VoteDetail,
 )
 from .progress import track
 from .response_errors import placeholder_error
@@ -268,6 +268,14 @@ VOTE_NOTE = """
 INDEPENDENT ASSESSMENT (vote {vote}): assess this answer from scratch. Another judge may have assessed
 the same answer; do not assume what it concluded. Check every claim against the evidence yourself.
 """
+
+
+def _vote_detail(scores: JudgeScores, outcome: Outcome) -> VoteDetail:
+    return VoteDetail(
+        outcome=outcome.value, answer_false_claims=scores.answer_false_claims,
+        false_claim_details=scores.false_claim_details, false_claim_verifications=scores.false_claim_verifications,
+        demoted_false_claims=scores.demoted_false_claims,
+    )
 
 
 def needs_second_vote(scores: JudgeScores, outcome: Outcome) -> bool:
@@ -655,6 +663,7 @@ class Evaluator:
         take_second = second_rank > first_rank if self.second_vote == "harsher" else second_rank < first_rank
         chosen, outcome = (second, second_outcome) if take_second else (first, first_outcome)
         chosen.vote_outcomes = [first_outcome.value, second_outcome.value]
+        chosen.votes = [_vote_detail(first, first_outcome), _vote_detail(second, second_outcome)]
         chosen.votes_disagree = first_outcome != second_outcome
         chosen.second_vote_calls = 1
         chosen.second_vote_model = self.verify_model

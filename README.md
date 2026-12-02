@@ -1466,8 +1466,10 @@ outcome by the order hallucination > should-have-abstained > missing clarificati
 > unrelated > partial too little > partial too much > correct outcomes (a tie keeps the first vote);
 `lenient` the less severe; `off` no second call. When the two outcomes differ the row is marked
 `votes_disagree` with both outcomes stored (`vote_outcomes`, CSV column "סיווגי ההצבעות"), and the
-`report` and summary count them. A failed second call leaves the first vote and is recorded in
-`second_vote_error`.
+`report` and summary count them. Both votes' false-claim details are kept (`votes` in the JSONL, CSV
+column "טענות שגויות לפי הצבעה"), so the vote that was not kept stays on the record, and the summary's
+`misinformation_band` gives the misinformation rate under both modes (D34). A failed second call leaves the
+first vote and is recorded in `second_vote_error`.
 
 **Verify model (D23).** The second-pass check and the second vote can run on a stronger model:
 `gemini.verify_model` (default `gemini-4-neon`; empty uses `judge_model`) with its own
@@ -1530,9 +1532,9 @@ Both evaluation workflows write:
 
 | File | Contents |
 |---|---|
-| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` (the second vote, D20). |
+| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34). |
 | `evaluation_details.jsonl` | Lossless `EvaluationRecord` objects. With `--documents`, each result's `metadata.judge_evidence` lists how many source chunks were read in full and which knowledge-base passages the judge saw. |
-| `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), and pipeline diagnostics. |
+| `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), `misinformation_band` (the misinformation rate if the second-vote rows kept the harsher or the more lenient vote, with their count and the rows judged twice, D34; also a card in the report), and pipeline diagnostics. |
 | `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned. |
 | `evaluation_insights.json` | Written only when optional insights succeed. |
 | `evaluation_insights_status.json` | Always written; records whether insights were disabled, generated, or failed and the evaluation-record fingerprint. |

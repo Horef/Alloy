@@ -571,6 +571,21 @@ def test_second_vote_modes_keep_the_more_or_less_severe_outcome_and_flag_disagre
     assert len(prompts) == 1 and off.outcome == Outcome.SHOULD_HAVE_ABSTAINED and off.scores.vote_outcomes == []
 
 
+def test_second_vote_keeps_both_votes_false_claim_details_whichever_is_chosen():
+    claim = FalseClaim(claim="הטענה", contradicting_evidence="ציטוט", explanation="סותר")
+    flagged = _plain(False)
+    flagged.false_claim_details, flagged.answer_false_claims = [claim], 1
+    for mode, chosen_outcome in (("harsher", Outcome.MISLEADING_HALLUCINATION), ("lenient", Outcome.CORRECT_ABSTENTION)):
+        record, _ = _vote_run(mode, flagged, _plain(True))
+        assert record.outcome == chosen_outcome
+        first, second = record.scores.votes
+        assert (first.outcome, second.outcome) == ("misleading_hallucination", "correct_abstention")
+        assert [item.claim for item in first.false_claim_details] == ["הטענה"] and first.answer_false_claims == 1
+        assert second.false_claim_details == [] and second.answer_false_claims == 0
+    plain, _ = _vote_run("harsher", _plain(False))
+    assert plain.scores.votes == []
+
+
 def test_second_vote_failure_keeps_the_first_vote_and_is_recorded():
     record, _ = _vote_run("harsher", _flagged(False), RuntimeError("quota"))
     assert record.outcome == Outcome.SHOULD_HAVE_ABSTAINED

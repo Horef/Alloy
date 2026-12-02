@@ -136,7 +136,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   judge samples propose contradicted claims, code takes the union (dedupe by located quote span), one
   verification call checks the union, `classify` runs once. Would supersede D20; decide after the
   live v5 run with E3 in place.
-- **E3 (P1, S). The discarded vote is lost.** `_second_vote` keeps one vote's scores and only the
+- **E3 (P1, S) - done on `fix/evaluation-backlog` (D34). The discarded vote is lost.** `_second_vote` keeps one vote's scores and only the
   other's outcome (~628). Store both votes' false-claim details; `build_summary` reports the
   misinformation rate under both `harsher` and `lenient` as a judge-uncertainty band, so the mode
   stops being baked into records.

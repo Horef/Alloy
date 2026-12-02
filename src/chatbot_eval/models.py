@@ -354,6 +354,16 @@ class ClaimVerification(BaseModel):
     reason: str = ""
 
 
+class VoteDetail(BaseModel):
+    """What one judge vote concluded about false claims (E3). A row with a second vote keeps both, so the
+    vote that was not kept is still on the record."""
+    outcome: str
+    answer_false_claims: int = Field(default=0, ge=0)
+    false_claim_details: list[FalseClaim] = Field(default_factory=list)
+    false_claim_verifications: list[ClaimVerification] = Field(default_factory=list)
+    demoted_false_claims: int = Field(default=0, ge=0)
+
+
 class JudgeScores(BaseModel):
     claim_assessments: list[ClaimAssessment]
     required_points_total: int = Field(ge=0)
@@ -390,6 +400,9 @@ class JudgeScores(BaseModel):
     # votes are summed in `verification_calls`), and why a failed second vote was ignored.
     vote_outcomes: list[str] = Field(default_factory=list)
     votes_disagree: bool = False
+    # Both votes' false-claim details in vote order, empty without a second vote and in records written
+    # before E3 (their `vote_outcomes` still give the outcomes).
+    votes: list[VoteDetail] = Field(default_factory=list)
     second_vote_calls: int = Field(default=0, ge=0)
     second_vote_error: str = ""
     # The model (with its thinking level, see `with_thinking`) that made the D19 verification calls and the

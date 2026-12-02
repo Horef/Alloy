@@ -38,8 +38,12 @@ over rows, and the hallucination metrics already use the post-verification outco
 The second vote (D20) adds `second_vote_rows` (rows judged twice), `second_vote_calls`,
 `second_vote_errors`, `votes_disagree_count` and `votes_disagree_question_ids`, shown as a card
 ("הצבעות שופט שלא תאמו", only when some row had a second vote). A row's details list both outcomes, and
-`evaluation_details.csv` has the columns "הצבעות השופט לא תאמו" and "סיווגי ההצבעות". Outcome metrics use
-the kept vote's outcome; `review-export` does not export evaluation rows, so it carries no vote data.
+`evaluation_details.csv` has the columns "הצבעות השופט לא תאמו", "סיווגי ההצבעות" and "טענות שגויות
+לפי הצבעה" (both votes' false claims). Outcome metrics use the kept vote's outcome, so the mode that ran
+would otherwise decide the headline: `misinformation_band` (D34) recomputes the misinformation rate with
+every second-vote row kept at its harsher and at its more lenient vote (`harsher_*`, `lenient_*`,
+`uncertain_rows`, `denominator`; from `vote_outcomes`, so records from before D34 count too), and the
+card "טווח אי-ודאות של השופט" shows the range; `review-export` does not export evaluation rows, so it carries no vote data.
 
 ## 14.2 Diagnosing the pipeline
 
