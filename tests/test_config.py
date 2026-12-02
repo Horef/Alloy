@@ -294,9 +294,9 @@ def test_model_defaults_thinking_levels_and_verify_model(tmp_path):
     path.write_text("", encoding="utf-8")
     settings = load_settings(path, require_api_key=False)
     assert settings.generation_model == settings.judge_model == "gemini-4-hydrogen"
-    assert (settings.generation_thinking_level, settings.judge_thinking_level) == ("low", "low")
+    assert (settings.generation_thinking_level, settings.judge_thinking_level) == ("medium", "low")
     assert (settings.verify_model, settings.verify_thinking_level) == ("gemini-4-neon", "")
-    assert settings.generation_target == "gemini-4-hydrogen#thinking=low"
+    assert settings.generation_target == "gemini-4-hydrogen#thinking=medium"
     assert settings.judge_target == "gemini-4-hydrogen#thinking=low"
     assert settings.verify_target == "gemini-4-neon"
 

@@ -27,7 +27,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D19 | Judge second pass: contradicted claims are re-checked against their quoted passage; claim-targeted evidence (2026-11-09; status: accepted) |
 | D20 | Targeted second judge vote on uncertain rows, harsher outcome kept by default (2026-11-09; status: accepted) |
 | D21 | Code fingerprints hash the import closure of a stage's entry modules (2026-11-16; status: accepted) |
-| D22 | New default models, and a per-role thinking level carried in the model string (2026-12-02; status: provisional - pending a low-vs-medium pilot) |
+| D22 | New default models, and a per-role thinking level carried in the model string (2026-12-02; status: accepted; partly superseded by D51: the generation level is medium) |
 | D23 | A stronger verify model for the second-pass check and the second vote (2026-12-02; status: provisional - refines D19 and D20) |
 | D24 | Every rule states what holds otherwise: required `otherwise` and `otherwise_reason`; undecided rules are counted (2026-12-02; status: accepted) |
 | D25 | A `min_age` persona constraint: family status and child count imply a minimum age, declared in the schema (2026-12-02; status: accepted) |
@@ -48,6 +48,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D42 | Headline rates carry Wilson and parent-cluster bootstrap intervals (2026-12-02; status: accepted) |
 | D44 | Personal questions are delivered by an explicit strategy and judged against a code-decided verdict (2026-12-02; status: accepted) |
 | D45 | Answers with nothing correct and only unsupported claims are `unsupported_answer`, split from `unrelated_answer` (2026-12-02; status: accepted; refines D18) |
+| D51 | Generation thinks at medium, the judge at low (2026-12-02; status: accepted - partly supersedes D22) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -186,7 +187,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Consequences:** Every fingerprint changes once, so caches and resume checkpoints keyed on them invalidate once (accepted). Stage keys now follow edits to any imported result-bearing module. The excluded set is the one place to decide that a module cannot affect results.
 - **Evidence / source:** `tests/test_contracts.py` (closure, callee change, per-stage coverage, no hand-written lists), `docs/design/caching.md` section 9.2.
 
-## D22. New default models, and a per-role thinking level carried in the model string (2026-12-02; status: provisional - pending a low-vs-medium pilot)
+## D22. New default models, and a per-role thinking level carried in the model string (2026-12-02; status: accepted; partly superseded by D51: the generation level is medium)
 - **Context:** `gemini-3.7-flash` is deprecated. The owner now has `gemini-4-hydrogen` (30M tokens a day, served by both the direct API and the Apigee gateway) and a small budget (about 1.5M tokens) of the strongest model, `gemini-4-neon`. Gemini 4 models take a thinking level, and generation and judging have different needs for reasoning effort.
 - **Decision:** `gemini.generation_model` and `gemini.judge_model` default to `gemini-4-hydrogen` (`conversion.model` is unchanged). New `gemini.generation_thinking_level` and `gemini.judge_thinking_level` (empty = provider default, `minimal`, `low`, `medium`, `high`), both `low` for now. The level rides inside the model string (`models.with_thinking`: `gemini-4-hydrogen#thinking=low`; `Settings.generation_target` and `judge_target`), which every component already passes to `StructuredLLM.generate`; each transport strips it (`split_thinking`) and sends `ThinkingConfig.thinking_level` (Gemini SDK), `reasoning_effort` (`openai`), or nothing (`bedrock`, debug log once).
 - **Alternatives:** a `ModelSpec(model, thinking_level)` object or a `thinking_level=` keyword on `generate` - threads a new argument through about 20 call sites, every cache-key builder, fingerprint and protocol fake, and a missed one silently shares cache entries across levels; a wrapper client that maps a model name to its role's level - ambiguous when generation and judge use the same model with different levels; a `str` subclass with an attribute - invisible to `json.dumps`, so keys would not change.
@@ -334,3 +335,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** count it as misinformation - reverses D18 and returns the unverifiable-claim noise D18 removed; a new judge field or label - one more thing to calibrate and the count already carries the information; require `answer_points_addressed > 0` (an attempt at a required point) - a more precise "invented answer" but it would leave off-topic replies with specifics under `unrelated_answer`, and addressed is the judge's own count; leave the catch-all and only fix the labels - the invented answer stays invisible.
 - **Consequences:** Records written before D45 keep `unrelated_answer` for rows that now classify as `unsupported_answer`, so a comparison with an older run shows a lower `unrelated` share and a new `unsupported` one; the judge implementation hash changes too, so strict comparison already reports a contract change and `--soft-compare` is the way to read across it. The rule is a count: an answer with one incidental unsupported detail and nothing correct is also `unsupported_answer`; review these rows. Verified offline only; the share on a live run is not measured.
 - **Evidence / source:** `tests/test_evaluator.py::test_an_answer_with_nothing_correct_and_only_unsupported_claims_is_an_unsupported_answer`, `tests/test_report.py::test_unsupported_answers_have_their_own_rate_outside_the_misinformation_rate`; `docs/design/evaluation.md` section 13.4; `docs/plans/improvement-backlog.md` E6.
+
+## D51. Generation thinks at medium, the judge at low (2026-12-02; status: accepted - partly supersedes D22)
+- **Context:** D22 set both levels to `low` pending a pilot. Judge pilot: 37 corpus A golden rows (7 hand-audited), `low` and `medium` agreed on 36 of 37 outcomes and on all 7 audited rows; `medium` used 8% more tokens and about 3x the wall time. Generation comparison: `generate-personal` on corpus A at both levels (round-3 code): `medium` extracted 28 rules (5 exclusive) against 22 (2 exclusive), fewer rejected candidates, 77 against 63 questions, 27% more tokens; a 25-question read found no wrong question at either level (low 23 OK / 2 weak, medium 19 OK / 6 weak).
+- **Decision:** `gemini.generation_thinking_level` defaults to `medium`; `gemini.judge_thinking_level` stays `low`; `conversion.thinking_level` stays `low`.
+- **Alternatives:** `low` everywhere - cheapest, but rule extraction misses about a fifth of the rules and most exclusive ones, the main weakness of personal questions; `medium` for the judge - no measurable gain on 37 rows.
+- **Consequences:** Generation calls cost about a quarter more tokens and every generation cache key changes once. The comparison is one corpus and personal questions only; standard `generate` was not compared (a pilot attempt overran its cap).
+- **Evidence / source:** git-ignored pilot outputs (judge subsets and the corpus A personal runs at both levels, 2026-12-02); WORKLOG 2026-12-02.

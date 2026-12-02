@@ -139,7 +139,7 @@ class Settings:
     second_vote: str = "harsher"
     second_vote_numbers: bool = True
     too_much_extraneous_claims: int = 3
-    generation_thinking_level: str = "low"
+    generation_thinking_level: str = "medium"
     judge_thinking_level: str = "low"
     verify_model: str = "gemini-4-neon"
     verify_thinking_level: str = ""
@@ -415,7 +415,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         apigee_base_url=str(_get(data, "gemini", "apigee_base_url", "")).strip().rstrip("/"),
         generation_model=str(_get(data, "gemini", "generation_model", "gemini-4-hydrogen")),
         judge_model=str(_get(data, "gemini", "judge_model", "gemini-4-hydrogen")),
-        generation_thinking_level=str(_get(data, "gemini", "generation_thinking_level", "low")).strip().lower(),
+        generation_thinking_level=str(_get(data, "gemini", "generation_thinking_level", "medium")).strip().lower(),
         judge_thinking_level=str(_get(data, "gemini", "judge_thinking_level", "low")).strip().lower(),
         verify_model=str(_get(data, "gemini", "verify_model", "gemini-4-neon")).strip(),
         verify_thinking_level=str(_get(data, "gemini", "verify_thinking_level", "")).strip().lower(),

@@ -21,7 +21,7 @@ generation_model = "gemini-4-hydrogen"
 judge_model = "gemini-4-hydrogen"
 # Reasoning effort per role: "" (provider default), "minimal", "low", "medium" or "high". Sent as the Gemini
 # thinking level (openai transport: reasoning_effort; bedrock ignores it). Provisional "low", pending a low-vs-medium pilot.
-generation_thinking_level = "low"
+generation_thinking_level = "medium"
 judge_thinking_level = "low"
 # Stronger model for the judge's second-pass contradiction check and its second vote; empty uses judge_model.
 # Needs a model your transport serves: set it to "" on openai or bedrock unless that id exists there.
