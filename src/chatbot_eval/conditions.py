@@ -22,7 +22,7 @@ neither are counted (`rules_otherwise_undecided`) and kept non-exclusive. A rule
 condition (`condition_not_in_quote`): the field label or a value for enums, the number for numbers
 and derived fields, the year for dates, the label for booleans. The same rule found in several chunks
 (equal `normalized_conditions`, the same outcome) is kept once: `other_sources` and `other_quotes` list where
-else it was found and the copy that decided exclusivity supplies `exclusive` and `otherwise` (D52).
+else it was found and the copy that decided exclusivity supplies `exclusive` and `otherwise` (D52, D56).
 `max_rules` picks rules round-robin across files.
 
 Contracts: values in predicates are strings parsed by field type (dates as ISO `YYYY-MM-DD`,
@@ -556,6 +556,8 @@ def validate_candidate(
 
 SAME_CONSEQUENCE = 0.6
 SAME_QUOTE_CONSEQUENCE = 0.3  # a lower bar when two chunks quote the same sentence
+SAME_OUTCOME = 0.35  # consequence plus the closing band's `otherwise`, when both copies state one
+SAME_OUTCOME_FLOOR = 0.25  # the consequences alone must still share this much, so a shared closing band never merges two rights
 def consequence_similarity(first: str, second: str) -> float:
     """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers."""
     a, b = dedup_tokens(first), dedup_tokens(second)
@@ -606,7 +608,10 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
     The outcome is the same when the consequences are equal or similar (`SAME_CONSEQUENCE`), or, for
     a copy from another chunk quoting the same sentence (overlapping chunks), when they are at least
     `SAME_QUOTE_CONSEQUENCE` similar: one sentence can state several rights, so a shared quote alone
-    never merges. The most similar candidate wins; a tie goes to the first.
+    never merges. Two copies that both state what holds outside the band (`otherwise`) also merge when
+    their consequences plus those texts are `SAME_OUTCOME` similar, if the consequences alone are at
+    least `SAME_OUTCOME_FLOOR`: two documents that give the same table row in other words describe the
+    band above it in matching words too (D56). The most similar candidate wins; a tie goes to the first.
     """
     when = normalized_conditions(schema, rule.when)
     best, best_score = None, 0.0
@@ -620,6 +625,9 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
             score >= SAME_QUOTE_CONSEQUENCE and other.source_id != rule.source_id
             and _quotes_overlap(rule.quote, other.quote)
         )
+        if not enough and score >= SAME_OUTCOME_FLOOR and rule.otherwise.strip() and other.otherwise.strip():
+            joint = consequence_similarity(f"{rule.consequence} {rule.otherwise}", f"{other.consequence} {other.otherwise}")
+            enough, score = joint >= SAME_OUTCOME, max(score, joint)
         if enough and score > best_score:
             best, best_score = other, score
     return best

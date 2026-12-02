@@ -53,6 +53,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D53 | An `absent_when` persona constraint, and a birth-to-recruitment `date_gap` in the schema (2026-12-02; status: accepted; extends D25) |
 | D54 | A rule whose passage states a condition no profile field can express is kept, flagged and skipped for questions (2026-12-02; status: accepted; refines D24) |
 | D55 | Clarify questions name the decision the missing fields settle (2026-12-02; status: accepted; refines D44) |
+| D56 | Duplicate rules also merge when the closing band corroborates a differently worded consequence (2026-12-02; status: accepted; refines D52) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -374,3 +375,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** a second model call for the follow-up text - one more call per rule for a sentence; a per-field reason from the model - claims about each field that nothing checks; reduce the share of clarify questions - the share follows from the personas the rule needs (a rule on an unlisted field yields only clarify), and a smaller share would not make them more specific.
 - **Consequences:** Past `personal_integration` sets keep the old clarify text; reruns re-draft every rule (cache key). Whether the judge treats the more specific expected answer differently is not measured. The share of clarify questions is unchanged.
 - **Evidence / source:** `tests/test_personal_questions.py::test_the_clarification_names_the_decision_and_a_draft_without_one_is_counted`, `::test_the_clarification_asks_for_exactly_the_missing_fields`.
+
+## D56. Duplicate rules also merge when the closing band corroborates a differently worded consequence (2026-12-02; status: accepted; refines D52)
+- **Context:** Round 4 live (corpus B): two documents gave the same table row (`child_age lte 2`, training duty) in different words; consequence similarity was 0.28, below both bars of D52, so both rules produced questions. Both copies carried an `otherwise` that described the neighbouring bands of the same table in matching words.
+- **Decision:** `_same_rule` merges two rules with equal normalized conditions that both have an `otherwise` text when the Jaccard similarity of consequence plus `otherwise` reaches `SAME_OUTCOME` (0.35) and the consequences alone reach `SAME_OUTCOME_FLOOR` (0.25). The digit-token rule still applies (different numbers score 0).
+- **Alternatives:** lower `SAME_CONSEQUENCE` - merges different rights under broad conditions such as `service_type = קבע` (103 rules in corpus B share it); overlap coefficient - a short generic consequence ("entitled to a pay supplement") is contained in many long ones; merge on `otherwise` alone - two different rights each followed by "above 30: not entitled" would merge, which the floor prevents; an embedding or model judge - paid calls for a check that runs on every read.
+- **Consequences:** Replaying the 76 and 255 round 4 rules through the merge: corpus A unchanged, corpus B 255 -> 252 (the training pair, a car-allowance pair and a pair on the settlement component under the old rules versus the new model, the last two with unexpressed conditions, so no questions). The last pair may be two different rights; the quotes stay in `other_quotes`. Merging runs on read, so no cache key changes. Rules with no `otherwise` (the majority) are unaffected. Not re-run live.
+- **Evidence / source:** `tests/test_conditions.py::test_a_right_worded_differently_in_two_documents_merges_when_the_closing_band_corroborates_it`, `::test_two_rights_with_the_same_closing_band_wording_stay_apart`.

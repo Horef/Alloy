@@ -174,7 +174,11 @@ the other chunks in `other_sources` and their quotes in `other_quotes` (`rules_m
 Conditions compare as a set of (field, operator, values): `in` with one value is `eq`, and an integer bound on a
 derived field has one form (`lt 31` is `lte 30`). A copy from another chunk that quotes the same sentence
 (overlapping chunks) also merges at `SAME_QUOTE_CONSEQUENCE` 0.3, since the model words the outcome
-differently each time; one sentence can state several rights, so a shared quote alone never merges. The copy
+differently each time; one sentence can state several rights, so a shared quote alone never merges. Two
+copies that both state what holds outside the band (`otherwise`) also merge when their consequences plus
+those texts reach `SAME_OUTCOME` 0.35, provided the consequences alone reach `SAME_OUTCOME_FLOOR` 0.25: two
+documents giving the same table row in other words describe the neighbouring band in matching words too
+(D56), while the floor keeps two rights that merely share a "above 30: not entitled" sentence apart. The copy
 that decided exclusivity (`exclusive` or an `otherwise` text) supplies `exclusive`, `otherwise` and
 `otherwise_reason` (D52); round 3 had kept the first copy's `exclusive=false` although its reason named the
 band the other passage covered. Similarity (`consequence_similarity`) is the larger of the plain token

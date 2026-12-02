@@ -472,6 +472,39 @@ def test_different_rules_that_share_a_condition_stay_apart():
     assert len(result.rules) == 3 and result.diagnostics["rules_merged_duplicates"] == 0
 
 
+def test_a_right_worded_differently_in_two_documents_merges_when_the_closing_band_corroborates_it():
+    # Round 4 live: two documents gave the same table row (`child_age lte 2`) in different words, each
+    # with the band above it as `otherwise`. The consequences alone were too far apart to merge.
+    first = _candidate(
+        values=("30",), op="lte", quote="חייל עד גיל 30 פטור מדמי השתתפות בקורס",
+        consequence="זכאי לפטור מתשלום דמי השתתפות בקורס ההכשרה ואינו מחויב להשלים אותו, אלא אם הסכים לכך מרצונו",
+        otherwise="מי שמעל גיל 30 חייב בתשלום דמי השתתפות ובהשלמת הקורס בהתאם לסוג הקורס",
+    )
+    second = _candidate(
+        values=("30",), op="lte", quote="עד גיל 30 אין חובה להשתתף בקורס",
+        consequence="אין חובה להשתתף בקורס ההכשרה והחייל פטור מדמי השתתפות. מי שהסכים להשתתף ישלים את הקורס",
+        otherwise="חייל מעל גיל 30 חייב בהשתתפות בקורס ובתשלום דמי השתתפות בהתאם לסוג הקורס",
+    )
+    assert consequence_similarity(first.consequence, second.consequence) < 0.3
+    chunks = [_chunk("a.md", "חייל עד גיל 30 פטור מדמי השתתפות בקורס."), _chunk("b.md", "עד גיל 30 אין חובה להשתתף בקורס.")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
+    assert len(result.rules) == 1 and result.rules[0].other_sources == ["b.md#chunk-1"]
+
+
+def test_two_rights_with_the_same_closing_band_wording_stay_apart():
+    # Both `otherwise` texts name the band above 30 in the same words, but the rights differ.
+    grant = _candidate(
+        values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור", otherwise="מי שמעל גיל 30 אינו זכאי למענק דיור",
+    )
+    escort = _candidate(
+        values=("30",), op="lte", quote="חייל עד גיל 30 מקבל ליווי אישי", consequence="מקבל ליווי אישי מקצין הרווחה",
+        otherwise="מי שמעל גיל 30 אינו מקבל ליווי אישי",
+    )
+    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", "חייל עד גיל 30 מקבל ליווי אישי.")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [grant], "b.md#chunk-1": [escort]}), "m")
+    assert len(result.rules) == 2 and result.diagnostics["rules_merged_duplicates"] == 0
+
+
 COUPLES = "חייל עד גיל 30 זכאי למענק דיור, לזוגות בלבד"
 
 
