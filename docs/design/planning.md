@@ -1,5 +1,5 @@
 # 10. Automatic sizing (`planning.py`)
-Status: current (verified 2026-10-23)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -35,6 +35,14 @@ the planner picks the largest canonical total whose user-visible set (natural + 
 total up from one per topic, and redistributes it over topics in proportion to their content quotas
 (largest remainder, at least one per topic). Boundary and variation budgets then follow from the
 scaled canonical total as usual. The "every chunk is represented" rule no longer holds in that case.
+A target above what the content supports does not inflate quotas: no topic is scaled past its
+ceiling (`max_topic_coverage` of its statements at `claims_per_question` each), the plan's total is
+capped at the sum of the ceilings, and a rationale line says the set is smaller than the target.
+
+`estimated_model_calls` counts generation, the three verification calls per canonical question,
+variations, boundary questions and, when broad questions are on, one call for the corpus-level
+questions, one per topic and one grounding check per broad question (an upper bound, like the
+broad total).
 
 **Binding.** The plan stores a fingerprint of the topic partition (names plus node IDs) and the graph
 settings that produced it. `generate --plan` re-applies those settings, rebuilds the graph, and

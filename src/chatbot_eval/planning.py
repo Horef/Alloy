@@ -129,6 +129,22 @@ def _precision_floor(margin: float) -> int:
     return math.ceil(1.96 ** 2 * 0.25 / margin ** 2) if margin > 0 else 0
 
 
+def _largest_remainder_capped(
+    weights: dict[str, float], total: int, minimum: int, caps: dict[str, int],
+) -> dict[str, int]:
+    """``_largest_remainder`` where no name exceeds its cap; the excess goes to the uncapped names."""
+    capped: dict[str, int] = {}
+    free = dict(weights)
+    while free:
+        shares = _largest_remainder(free, total - sum(capped.values()), minimum)
+        over = {name: caps[name] for name in free if shares[name] > caps[name]}
+        if not over:
+            return {**capped, **shares}
+        capped.update(over)
+        free = {name: weight for name, weight in free.items() if name not in over}
+    return capped
+
+
 def _largest_remainder(weights: dict[str, float], total: int, minimum: int) -> dict[str, int]:
     names = list(weights)
     base = {name: minimum for name in names}
@@ -153,12 +169,14 @@ def build_plan(
     files = {chunk.file for chunk in chunks}
     floor = _precision_floor(parameters.margin_of_error)
     topic_plans: list[TopicPlan] = []
+    ceilings: dict[str, int] = {}
     for topic in topics:
         topic_units = [units.get(node_id, 0) for node_id in topic.node_ids]
         content = sum(
             max(1, round(u * parameters.coverage_target / parameters.claims_per_question)) for u in topic_units if u
         )
         ceiling = max(1, math.floor(sum(topic_units) * parameters.max_topic_coverage / parameters.claims_per_question))
+        ceilings[topic.name] = ceiling
         floored = min(floor, ceiling)
         canonical, reason = (floored, "per-topic precision floor") if floored > content else (
             content, "content: every chunk represented, denser chunks covered more")
@@ -166,9 +184,15 @@ def build_plan(
             name=topic.name, chunks=len(topic.node_ids), information_units=sum(topic_units),
             canonical=canonical, boundary=0, reason=reason,
         ))
+    capped_at: int | None = None
     if parameters.user_facing_target > 0 and topic_plans:
         canonical_target = _canonical_for_target(parameters, len(topic_plans))
-        scaled = _largest_remainder({plan.name: float(plan.canonical) for plan in topic_plans}, canonical_target, 1)
+        # A target above the content must not push a topic past what its statements support.
+        if canonical_target > sum(ceilings.values()):
+            canonical_target, capped_at = sum(ceilings.values()), sum(ceilings.values())
+        scaled = _largest_remainder_capped(
+            {plan.name: float(plan.canonical) for plan in topic_plans}, canonical_target, 1, ceilings,
+        )
         for plan in topic_plans:
             plan.canonical = scaled[plan.name]
             plan.reason += f"; scaled to user_facing_target {parameters.user_facing_target}"
@@ -196,7 +220,9 @@ def build_plan(
             "canonical": canonical_total, "variations": variations, "natural_user": natural,
             "ambiguous": ambiguous, "boundary": boundary, "broad_max": broad, "total": total,
             "user_facing": user_facing_total,
-            "estimated_model_calls": _estimated_calls(canonical_total, natural + ambiguous, boundary, parameters),
+            "estimated_model_calls": _estimated_calls(
+                canonical_total, natural + ambiguous, boundary, parameters, broad, len(topic_plans),
+            ),
         },
         topics=topic_plans,
         topics_fingerprint=topics_fingerprint(topics),
@@ -216,7 +242,11 @@ def build_plan(
         ] if user_facing else []) + ([
             f"user_facing_target {parameters.user_facing_target}: canonical quotas were scaled together "
             f"(ratios kept, at least one per topic) so the user-visible set has about that many questions.",
-        ] if parameters.user_facing_target > 0 else []),
+        ] if parameters.user_facing_target > 0 else []) + ([
+            f"user_facing_target {parameters.user_facing_target} is above what the content supports: canonical "
+            f"questions are capped at {capped_at} ({parameters.max_topic_coverage:.0%} of each topic's statements), "
+            f"so the set is smaller than the target.",
+        ] if capped_at is not None else []),
     )
 
 
@@ -251,10 +281,14 @@ def _canonical_for_target(parameters: PlanningParameters, topics: int) -> int:
     return best
 
 
-def _estimated_calls(canonical: int, variations: int, boundary: int, parameters: PlanningParameters) -> int:
+def _estimated_calls(
+    canonical: int, variations: int, boundary: int, parameters: PlanningParameters, broad: int = 0, topics: int = 0,
+) -> int:
     generation = math.ceil(1.3 * canonical / parameters.questions_per_call)
     verification = round(1.3 * canonical * 3)
-    return generation + verification + math.ceil(variations / 10) + math.ceil(1.3 * boundary * 1.2)
+    # Broad questions: one call for the corpus-level ones and one per topic, then one grounding check each.
+    broad_calls = (1 if parameters.broad_estimate > 0 else 0) + topics + broad if broad else 0
+    return generation + verification + math.ceil(variations / 10) + math.ceil(1.3 * boundary * 1.2) + broad_calls
 
 
 def plan_quotas(plan: GenerationPlan, topics) -> tuple[tuple[int, int, int], tuple, tuple]:

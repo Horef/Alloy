@@ -63,6 +63,35 @@ def test_user_facing_target_scales_canonical_quotas_keeping_ratios():
     assert "user_facing_target" in plan.topics[0].reason
 
 
+def test_user_facing_target_above_the_content_ceiling_is_capped_and_says_so():
+    chunks = [_chunk("a.md#1", 40), _chunk("b.md#1", 8)]
+    topics = [GraphTopic("big", "", 1, ["a.md#1"]), GraphTopic("small", "", 1, ["b.md#1"])]
+    parameters = PlanningParameters(margin_of_error=0, mode="user_facing", user_facing_target=500)
+    plan = build_plan(chunks, topics, parameters, graph={})
+    # 40 and 8 statements support at most floor(n * 0.6 / 3.2) = 7 and 1 questions.
+    assert {topic.name: topic.canonical for topic in plan.topics} == {"big": 7, "small": 1}
+    assert any("above what the content supports" in line and "8" in line for line in plan.rationale)
+    assert plan.totals["user_facing"] < 500
+
+
+def test_a_target_within_the_content_is_not_reported_as_capped():
+    chunks = [_chunk("a.md#1", 60), _chunk("b.md#1", 60)]
+    topics = [GraphTopic("A", "", 1, ["a.md#1"]), GraphTopic("B", "", 1, ["b.md#1"])]
+    plan = build_plan(chunks, topics, PlanningParameters(
+        margin_of_error=0, mode="user_facing", user_facing_target=10, coverage_target=1.0,
+    ), graph={})
+    assert not any("above what the content supports" in line for line in plan.rationale)
+
+
+def test_estimated_calls_include_the_broad_question_calls():
+    chunks = [_chunk("a.md#1", 20), _chunk("b.md#1", 20)]
+    topics = [GraphTopic("A", "", 1, ["a.md#1"]), GraphTopic("B", "", 1, ["b.md#1"])]
+    without = build_plan(chunks, topics, PlanningParameters(margin_of_error=0), graph={}).totals
+    with_broad = build_plan(chunks, topics, PlanningParameters(margin_of_error=0, broad_estimate=10), graph={}).totals
+    # One corpus-level call and one call per topic to write them, then one grounding call per question (10 + 2).
+    assert with_broad["estimated_model_calls"] - without["estimated_model_calls"] == (1 + 2) + (10 + 2)
+
+
 def test_precision_floor_is_capped_by_what_the_content_supports():
     chunks = [_chunk("a.md#1", 50), _chunk("a.md#2", 50), _chunk("a.md#3", 50), _chunk("b.md#1", 40)]
     topics = [
