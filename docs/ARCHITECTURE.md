@@ -27,8 +27,10 @@ Enforced by `python tools/docmap.py check` (`[[tool.docmap.forbid]]` in `pyproje
 
 Enforced by tests:
 
-- **Model output is a proposal; code decides.** Questions are accepted only if their quotes occur
-  verbatim in the cited chunks (`generator.validate_candidate`); judge totals are recomputed from
+- **Model output is a proposal; code decides.** Canonical and boundary questions are accepted only
+  if their quotes occur verbatim in the cited chunks (`generator.validate_candidate`); broad
+  questions carry no quotes, and each key point is instead checked against the text of the cited
+  documents' chunks (`generator.generate_broad`); judge totals are recomputed from
   per-claim assessments (`evaluator.apply_fixed_claims`) and outcomes come from `classify`; prompt
   packages pass `validate_prompt_package`. Every rejection is counted under a named reason
   (`tests/test_generator.py`, `test_evaluator.py`, `test_prompt_generator.py`).

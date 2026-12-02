@@ -2038,7 +2038,7 @@ class SilverSetGenerator:
                         if claims is None:
                             rejected["invalid_kept_claims"] += 1
                             continue
-                    # Variants paraphrase their parent by design, so only other variants are the pool.
+                    # Variants paraphrase their parent by design, so the semantic pool is only other variants.
                     if self._semantic_duplicate(
                         variation.question, kept_texts + [q.question for q in accepted], semantic_duplicate_threshold,
                     ):

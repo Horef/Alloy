@@ -195,8 +195,13 @@ Canonical questions are clean and explicit; real users are not. Variants measure
     covering all of them is as good as clarifying. This is the AmbigQA view, where the right
     response to an ambiguous question enumerates its readings [R8].
 
-Variants are generated in batches of `variation_batch_size` parents and deduplicated only against
-other variants, since paraphrasing the parent is the point.
+Variants are generated in batches of `variation_batch_size` parents. The two duplicate checks use
+different pools: the *lexical* check (`duplicate_variation`) runs against the already accepted
+variants, every canonical question and the excluded (previously reviewed) questions, so a variant
+that merely restates any canonical question is rejected; the *semantic* check (embedder, only when
+configured) runs against other variants only, since paraphrasing the parent is the point. This
+was documented as "only against variants" until 2026-12-02; the code was kept as it was (D1 in
+the improvement backlog).
 
 **`user_facing` mode** gives *every* canonical and boundary question exactly one natural phrasing. The
 canonical question becomes its **anchor** (`anchor=true`): it keeps the grounded intent and

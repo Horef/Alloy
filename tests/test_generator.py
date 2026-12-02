@@ -1280,6 +1280,31 @@ def test_variations_are_generated_in_parent_batches():
     assert [v.parent_question_id for v in variations] == ["Q1", "Q3"]
 
 
+def test_a_variant_that_repeats_a_canonical_or_excluded_question_is_a_lexical_duplicate():
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            return VariationBatch(variations=[
+                GeneratedVariation(
+                    source_question_id="Q1", question="כמה ימי חופש מגיעים לעובד חדש בשנה הראשונה?",
+                    question_form="natural_user", rationale="r",
+                ),
+                GeneratedVariation(
+                    source_question_id="Q1", question="מהם תנאי הפטור מתורנות בסוף השבוע?",
+                    question_form="natural_user", rationale="r",
+                ),
+            ])
+
+    parents = [SilverQuestion(
+        id="Q1", topic="t", question="כמה ימי חופש מגיעים לעובד חדש בשנה?", expected_answer="תשובה",
+    )]
+    rejected: Counter = Counter()
+    variations = SilverSetGenerator(FakeLLM(), "m").generate_variations(
+        parents, variation_budget=2, ambiguous_variation_share=0, max_candidate_rounds=1,
+        excluded_questions=("מהם תנאי הפטור מתורנות בסוף השבוע",), rejected=rejected,
+    )
+    assert variations == [] and rejected["duplicate_variation"] == 2
+
+
 def test_semantic_duplicates_are_rejected_when_an_embedder_is_configured():
     class FakeLLM:
         def generate(self, prompt, schema, model):
