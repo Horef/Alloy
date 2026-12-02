@@ -86,10 +86,17 @@ knowledge base.
 **Targeted second vote (D20).** The noise study (the same v4 judge run twice on the corpus B set) showed
 the first judge's own variance: real hallucinations losing their false claim, rows swapping between
 `correct_answer` and `partial_too_much`. `Evaluator._judge_pass` is one complete vote (judge call,
-`apply_fixed_claims`, the D19 pass, `classify`). After the first vote, `needs_second_vote` selects
-uncertain rows: `answer_false_claims > 0`, `demoted_false_claims > 0`, a verification verdict other than
-`contradicts`, a `requires_verification` item, or the outcome `misleading_hallucination` or
-`unrelated_answer`. For those, `Evaluator._second_vote` runs `_judge_pass` again with `VOTE_NOTE` (vote
+`apply_fixed_claims`, the D19 pass, `classify`). After the first vote, `second_vote_triggers` selects
+uncertain rows and names why (`scores.second_vote_triggers`): `answer_false_claims > 0` (`false_claim`),
+`demoted_false_claims > 0` (`demoted_claim`), a verification verdict other than `contradicts`
+(`overturned_claim`), a `requires_verification` item (`value_to_verify`), the outcome
+`misleading_hallucination` or `unrelated_answer` (`risky_outcome`), and, from code and not from the judge's
+output (E4, D35, `evaluation.second_vote_numbers`), a number in the answer that no evidence text contains
+(`number_not_in_evidence`: `unsupported_numbers` compares the answer's numbers, thousands separators and
+leading zeros normalized, list markers ignored, with those of the question, reference answer, sources and
+knowledge-base passages). Under `harsher` a row already judged `misleading_hallucination` gets no vote: it
+is the top of the severity order and a tie keeps the first vote, so the call could not change it (the
+`misinformation_band` therefore holds such rows at hallucination at both ends). For the other rows, `Evaluator._second_vote` runs `_judge_pass` again with `VOTE_NOTE` (vote
 index 2, "assess from scratch") appended to the prompt, so the call-cache key differs from the first
 vote's. `evaluation.second_vote` decides: `harsher` keeps the outcome with the higher
 `models.OUTCOME_SEVERITY` rank, `lenient` the lower, `off` skips the call; equal rank keeps the first

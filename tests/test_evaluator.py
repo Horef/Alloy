@@ -493,7 +493,7 @@ def test_claim_targeted_retrieval_adds_the_passage_that_holds_the_answers_number
     assert "בתוך 45 יום" in prompt and "specific details" in prompt
 
 
-def _vote_run(mode, first, second=None, *, verify=False):
+def _vote_run(mode, first, second=None, *, verify=False, answer="תשובה", **options):
     """An unanswerable-task row judged by a fake judge that returns ``first`` for the first vote and
     ``second`` for the independent vote. Returns (record, prompts of judge calls)."""
     prompts = []
@@ -508,8 +508,8 @@ def _vote_run(mode, first, second=None, *, verify=False):
             return first.model_copy(deep=True)
 
     record = Evaluator(
-        object(), Judge(), "judge", second_vote=mode, verify_false_claims=verify,
-    ).judge_results([(question(False), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+        object(), Judge(), "judge", second_vote=mode, verify_false_claims=verify, **options,
+    ).judge_results([(question(False), ChatbotResult(question_id="Q1", answer=answer))])[0]
     return record, prompts
 
 
@@ -535,7 +535,7 @@ def test_second_vote_runs_only_for_uncertain_rows_with_a_different_prompt():
     hallucination = _plain(False)
     hallucination.answer_false_claims = 1
     hallucination.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="ציטוט")]
-    assert len(_vote_run("harsher", hallucination, _plain(True))[1]) == 2
+    assert len(_vote_run("lenient", hallucination, _plain(True))[1]) == 2
     answer = SilverQuestion(id="Q1", topic="x", question="q", expected_answer="a", reference_claims=["a"])
     unrelated = scores(required=1, addressed=0, correct=0, incorrect_type="unrelated")
     unrelated.claim_assessments = [ClaimAssessment(claim_id="C001", addressed=False, correct=False)]
@@ -550,6 +550,50 @@ def test_second_vote_runs_only_for_uncertain_rows_with_a_different_prompt():
         [(answer, ChatbotResult(question_id="Q1", answer="תשובה"))],
     )
     assert len(prompts) == 2
+
+
+def test_harsher_skips_the_vote_for_rows_already_judged_hallucination():
+    hallucination = _plain(False)
+    hallucination.answer_false_claims = 1
+    hallucination.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="ציטוט")]
+    record, prompts = _vote_run("harsher", hallucination, _plain(True))
+    assert len(prompts) == 1 and record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.vote_outcomes == []
+    # A lenient vote can still lower it, so it runs there.
+    assert len(_vote_run("lenient", hallucination, _plain(True))[1]) == 2
+
+
+def test_unsupported_numbers_ignores_list_markers_separators_and_numbers_the_evidence_has():
+    from chatbot_eval.evaluator import unsupported_numbers
+
+    answer = "1. הזכאות היא 1,500 ש״ח.\n2) ל-30 ימים, מתאריך 05/01/2024 ו-7.5%."
+    assert unsupported_numbers(answer, "1500 ש״ח ל-30 ימים; 5.1.2024; 7.5%") == []
+    assert unsupported_numbers(answer, "אין כאן מספרים") == ["1500", "30", "5", "1", "2024", "7.5"]
+    assert unsupported_numbers("תשובה בלי מספרים", "12") == []
+
+
+def test_a_number_missing_from_the_evidence_triggers_the_vote_and_records_why():
+    record, prompts = _vote_run("harsher", _plain(True), _plain(False), answer="יש 45 ימים", vote_on_unsupported_numbers=True)
+    assert len(prompts) == 2 and record.scores.second_vote_triggers == ["number_not_in_evidence"]
+    assert record.outcome == Outcome.SHOULD_HAVE_ABSTAINED
+    # The setting off, or a number the evidence (here the question) contains, leaves a clean row alone.
+    assert len(_vote_run("harsher", _plain(True), _plain(False), answer="יש 45 ימים")[1]) == 1
+    flagged_question = question(False).model_copy(update={"question": "האם יש 45 ימים?"})
+    judge_calls = []
+
+    class Judge:
+        def generate(self, prompt, schema, model):
+            judge_calls.append(prompt)
+            return _plain(True)
+
+    Evaluator(object(), Judge(), "judge", second_vote="harsher", vote_on_unsupported_numbers=True).judge_results(
+        [(flagged_question, ChatbotResult(question_id="Q1", answer="יש 45 ימים"))],
+    )
+    assert len(judge_calls) == 1
+
+
+def test_triggers_are_recorded_for_judge_flags_too():
+    record, _ = _vote_run("harsher", _flagged(False), _plain(True))
+    assert record.scores.second_vote_triggers == ["value_to_verify"]
 
 
 def test_second_vote_modes_keep_the_more_or_less_severe_outcome_and_flag_disagreement():
@@ -575,13 +619,13 @@ def test_second_vote_keeps_both_votes_false_claim_details_whichever_is_chosen():
     claim = FalseClaim(claim="הטענה", contradicting_evidence="ציטוט", explanation="סותר")
     flagged = _plain(False)
     flagged.false_claim_details, flagged.answer_false_claims = [claim], 1
-    for mode, chosen_outcome in (("harsher", Outcome.MISLEADING_HALLUCINATION), ("lenient", Outcome.CORRECT_ABSTENTION)):
-        record, _ = _vote_run(mode, flagged, _plain(True))
+    for mode, chosen_outcome in (("harsher", Outcome.MISLEADING_HALLUCINATION), ("lenient", Outcome.SHOULD_HAVE_ABSTAINED)):
+        record, _ = _vote_run(mode, _flagged(False), flagged)
         assert record.outcome == chosen_outcome
         first, second = record.scores.votes
-        assert (first.outcome, second.outcome) == ("misleading_hallucination", "correct_abstention")
-        assert [item.claim for item in first.false_claim_details] == ["הטענה"] and first.answer_false_claims == 1
-        assert second.false_claim_details == [] and second.answer_false_claims == 0
+        assert (first.outcome, second.outcome) == ("should_have_abstained", "misleading_hallucination")
+        assert first.false_claim_details == [] and first.answer_false_claims == 0
+        assert [item.claim for item in second.false_claim_details] == ["הטענה"] and second.answer_false_claims == 1
     plain, _ = _vote_run("harsher", _plain(False))
     assert plain.scores.votes == []
 
@@ -610,7 +654,7 @@ def test_second_vote_verification_calls_are_summed_over_both_votes():
             judged.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="מענק השחרור הוא 773 שקלים")]
             return judged
 
-    record = Evaluator(object(), Judge(), "judge", knowledge_base=PassageLookup([chunk]), second_vote="harsher").judge_results(
+    record = Evaluator(object(), Judge(), "judge", knowledge_base=PassageLookup([chunk]), second_vote="lenient").judge_results(
         [(item, ChatbotResult(question_id="Q1", answer="תשובה"))],
     )[0]
     assert record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.verification_calls == 2
@@ -684,7 +728,7 @@ def _model_log_run(verify_model, *, with_verification=False):
             return _flagged(False)
 
     record = Evaluator(
-        object(), Judge(), "judge#thinking=low", knowledge_base=PassageLookup([chunk]), second_vote="harsher",
+        object(), Judge(), "judge#thinking=low", knowledge_base=PassageLookup([chunk]), second_vote="lenient",
         verify_false_claims=with_verification, verify_model=verify_model,
     ).judge_results([(item, ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
     return record, calls

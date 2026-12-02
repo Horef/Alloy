@@ -10,7 +10,7 @@ Hallucination requires a contradicted claim that cites the contradicting evidenc
 the question and for the answer's specific sentences), and returns a `requires_verification` list
 that never affects the outcome. A second structured call (`VERIFY_PROMPT`, D19) re-reads every
 contradicted claim against the passage its quote comes from; only claims still contradicted count.
-A targeted second vote (D20, `needs_second_vote`, `evaluation.second_vote`) judges uncertain rows a
+A targeted second vote (D20, `second_vote_triggers`, `evaluation.second_vote`) judges uncertain rows a
 second time and keeps the more or less severe outcome (`models.OUTCOME_SEVERITY`). The D19 check and
 the D20 second vote run on `verify_model` (the judge model when it is empty, D23), and each row records
 which model made them.
@@ -278,15 +278,46 @@ def _vote_detail(scores: JudgeScores, outcome: Outcome) -> VoteDetail:
     )
 
 
-def needs_second_vote(scores: JudgeScores, outcome: Outcome) -> bool:
-    """Whether a judged row is uncertain enough for a second vote: a contradicted claim, a claim the
-    judge flagged but code or the second pass did not confirm (demoted, overturned), a value left to
-    verify, or an outcome that rests on that kind of call (hallucination, unrelated answer)."""
-    return bool(
-        scores.answer_false_claims or scores.demoted_false_claims or scores.requires_verification
-        or any(item.verdict != "contradicts" for item in scores.false_claim_verifications)
-        or outcome in {Outcome.MISLEADING_HALLUCINATION, Outcome.UNRELATED_ANSWER}
-    )
+def second_vote_triggers(scores: JudgeScores, outcome: Outcome, numbers_missing: list[str] = ()) -> list[str]:
+    """Why a judged row is uncertain enough for a second vote (empty: no vote): a contradicted claim, a
+    claim the judge flagged but code or the second pass did not confirm (demoted, overturned), a value left
+    to verify, an outcome that rests on that kind of call (hallucination, unrelated answer), or, from code
+    rather than the judge's output (E4), numbers in the answer that no evidence text contains."""
+    triggers = []
+    if scores.answer_false_claims:
+        triggers.append("false_claim")
+    if scores.demoted_false_claims:
+        triggers.append("demoted_claim")
+    if any(item.verdict != "contradicts" for item in scores.false_claim_verifications):
+        triggers.append("overturned_claim")
+    if scores.requires_verification:
+        triggers.append("value_to_verify")
+    if outcome in {Outcome.MISLEADING_HALLUCINATION, Outcome.UNRELATED_ANSWER}:
+        triggers.append("risky_outcome")
+    if numbers_missing:
+        triggers.append("number_not_in_evidence")
+    return triggers
+
+
+def _numbers(text: str) -> list[str]:
+    """The numbers in ``text`` in order, unique and normalized (thousands separators and leading zeros
+    dropped, dates split into their parts), without the numbers of list markers (`1.`, `2)`)."""
+    text = re.sub(r"(?m)^\s*\d{1,2}[.)]\s", "", text)
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+    text = re.sub(r"(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})", r"\1 \2 \3", text)
+    found = {}
+    for token in re.findall(r"\d+(?:\.\d+)?", text):
+        whole, _, fraction = token.partition(".")
+        found[(whole.lstrip("0") or "0") + ("." + fraction if fraction else "")] = None
+    return list(found)
+
+
+def unsupported_numbers(answer: str, evidence: str) -> list[str]:
+    """E4: the numbers in the answer that appear nowhere in the evidence text (the question, the reference
+    answer, the sources and the knowledge-base passages the judge read). A deterministic trigger for a
+    second vote that does not depend on the judge having flagged anything."""
+    known = set(_numbers(evidence))
+    return [number for number in _numbers(answer) if number not in known]
 
 
 VERIFY_PROMPT = """Act as a strict second-pass reviewer. A first judge claimed that statements in a
@@ -433,7 +464,7 @@ class Evaluator:
         max_context_chars: int = 60_000, max_concurrency: int = 1,
         knowledge_base: PassageLookup | None = None, max_evidence_chars: int = 30_000, kb_passages: int = 6,
         claim_passages: int = 4, verify_false_claims: bool = True, verify_evidence_chars: int = 4000,
-        second_vote: str = "off", verify_model: str = "",
+        second_vote: str = "off", verify_model: str = "", vote_on_unsupported_numbers: bool = False,
     ):
         if (
             min(max_answer_chars, max_context_chars, max_concurrency, max_evidence_chars, verify_evidence_chars) < 1
@@ -442,7 +473,7 @@ class Evaluator:
             raise ValueError("Judge input limits and max_concurrency must be positive")
         if second_vote not in SECOND_VOTE_MODES:
             raise ValueError(f"second_vote must be one of {', '.join(SECOND_VOTE_MODES)}")
-        self.second_vote = second_vote
+        self.second_vote, self.vote_on_unsupported_numbers = second_vote, vote_on_unsupported_numbers
         self.knowledge_base, self.max_evidence_chars, self.kb_passages = knowledge_base, max_evidence_chars, kb_passages
         self.claim_passages, self.verify_false_claims = claim_passages, verify_false_claims
         self.verify_evidence_chars = verify_evidence_chars
@@ -645,7 +676,7 @@ class Evaluator:
 
     def _second_vote(
         self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]],
-        first: JudgeScores, first_outcome: Outcome,
+        first: JudgeScores, first_outcome: Outcome, triggers: list[str],
     ) -> tuple[JudgeScores, Outcome]:
         """Targeted second vote (D20): an independent judge call on the verify model, then keep the more
         severe outcome (`harsher`) or the less severe (`lenient`); a tie keeps the first vote. A failed
@@ -657,6 +688,7 @@ class Evaluator:
         except Exception as exc:
             logger.warning("second_vote_error question_id=%s error=%r", question.id, exc)
             first.second_vote_calls, first.second_vote_error = 1, str(exc)
+            first.second_vote_triggers = triggers
             first.second_vote_model = self.verify_model
             return first, first_outcome
         first_rank, second_rank = OUTCOME_SEVERITY[first_outcome], OUTCOME_SEVERITY[second_outcome]
@@ -665,6 +697,7 @@ class Evaluator:
         chosen.vote_outcomes = [first_outcome.value, second_outcome.value]
         chosen.votes = [_vote_detail(first, first_outcome), _vote_detail(second, second_outcome)]
         chosen.votes_disagree = first_outcome != second_outcome
+        chosen.second_vote_triggers = triggers
         chosen.second_vote_calls = 1
         chosen.second_vote_model = self.verify_model
         chosen.verification_calls = first.verification_calls + second.verification_calls
@@ -731,8 +764,15 @@ class Evaluator:
         )
         try:
             scores, outcome = self._judge_pass(question, prompt, blocks, self.judge_model)
-            if self.second_vote != "off" and needs_second_vote(scores, outcome):
-                scores, outcome = self._second_vote(question, prompt, blocks, scores, outcome)
+            if self.second_vote != "off" and not (
+                self.second_vote == "harsher" and outcome == Outcome.MISLEADING_HALLUCINATION
+            ):
+                missing = unsupported_numbers(
+                    result.answer, "\n".join([question.question, evidence, passages, *(text for _, text in blocks)]),
+                ) if self.vote_on_unsupported_numbers else []
+                triggers = second_vote_triggers(scores, outcome, missing)
+                if triggers:
+                    scores, outcome = self._second_vote(question, prompt, blocks, scores, outcome, triggers)
         except Exception as exc:
             logger.exception("judge_error question_id=%s", question.id)
             record = EvaluationRecord(question=question, result=result, outcome=Outcome.JUDGE_ERROR, judge_error=str(exc))

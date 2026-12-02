@@ -132,6 +132,7 @@ class Settings:
     judge_verify_evidence_chars: int = 4000
     judge_claim_passages: int = 4
     second_vote: str = "harsher"
+    second_vote_numbers: bool = True
     generation_thinking_level: str = "low"
     judge_thinking_level: str = "low"
     verify_model: str = "gemini-4-neon"
@@ -517,6 +518,9 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         judge_verify_evidence_chars=int(_get(data, "evaluation", "judge_verify_evidence_chars", 4000)),
         judge_claim_passages=int(_get(data, "evaluation", "judge_claim_passages", 4)),
         second_vote=str(_get(data, "evaluation", "second_vote", "harsher")).strip().lower(),
+        second_vote_numbers=_as_bool(
+            _get(data, "evaluation", "second_vote_numbers", True), "evaluation.second_vote_numbers",
+        ),
     ).validate()
 
 

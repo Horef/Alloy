@@ -403,6 +403,9 @@ class JudgeScores(BaseModel):
     # Both votes' false-claim details in vote order, empty without a second vote and in records written
     # before E3 (their `vote_outcomes` still give the outcomes).
     votes: list[VoteDetail] = Field(default_factory=list)
+    # Which triggers selected the row for its second vote (E4): `false_claim`, `demoted_claim`,
+    # `overturned_claim`, `value_to_verify`, `risky_outcome`, `number_not_in_evidence`.
+    second_vote_triggers: list[str] = Field(default_factory=list)
     second_vote_calls: int = Field(default=0, ge=0)
     second_vote_error: str = ""
     # The model (with its thinking level, see `with_thinking`) that made the D19 verification calls and the

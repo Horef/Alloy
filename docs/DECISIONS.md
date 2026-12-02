@@ -35,6 +35,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D32 | An overturned contradiction marks its reference claim correct again (2026-12-02; status: accepted - refines D19) |
 | D33 | Saved-answer question ids come from the input id or the question text, not the row position (2026-12-02; status: accepted) |
 | D34 | The second vote keeps both votes' false-claim details and the summary reports a judge-uncertainty band (2026-12-02; status: accepted - refines D20) |
+| D35 | The second vote skips rows a harsher vote cannot change and adds a number trigger from code (2026-12-02; status: accepted - refines D20) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -230,3 +231,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** store the full second `JudgeScores` - doubles record size for one view of two fields; recompute the band by re-running the judge in the other mode - a paid call per uncertain row.
 - **Consequences:** The headline `misinformation_rate` is unchanged (the kept vote). The band only covers rows that had a second vote; rows no trigger selected are counted once at their recorded outcome. `models.py` and `evaluator.py` changed, so the judge fingerprint changes and older checkpoints and judge caches are not reused.
 - **Evidence / source:** `tests/test_evaluator.py::test_second_vote_keeps_both_votes_false_claim_details_whichever_is_chosen`, `tests/test_report.py::test_misinformation_band_recomputes_the_rate_under_both_vote_modes`; `docs/design/evaluation.md` section 13.3 and `reporting.md` 14.1.
+
+## D35. The second vote skips rows a harsher vote cannot change and adds a number trigger from code (2026-12-02; status: accepted - refines D20)
+- **Context:** Under `harsher`, a vote on a row already judged hallucination (the top severity, a tie keeps the first vote) cannot change it, yet it cost a judge call, while the failure D20 targets, vote 1 dropping a false claim entirely, was never selected unless the judge flagged something (backlog E4).
+- **Decision:** `harsher` makes no second vote for a row whose first outcome is `misleading_hallucination`. `second_vote_triggers` replaces `needs_second_vote`, returns the names of the triggers that fired and `scores.second_vote_triggers` records them. A new trigger, `number_not_in_evidence`, selects a row whose answer has a number (`evaluator.unsupported_numbers`) that no evidence text contains; `evaluation.second_vote_numbers` (default `true`) turns it off and is part of the evaluation contract.
+- **Alternatives:** keep the vote on hallucination rows and only flag it - the call is the cost; skip them in every mode - under `lenient` the second vote can lower a hallucination; a trigger on any number in the answer - most answers quote the question or evidence and would all be voted on.
+- **Consequences:** Cost per run changes: fewer votes on hallucination rows, more on rows with a number the evidence lacks. The trigger is a *suspected* value (the backlog asks to measure it on v5): it also fires on numbers the chatbot derived (a sum, a count) or took from a source the judge was not shown, and rows with a premade answer and no reference evidence are compared with the reference answer only. Under `harsher` the `misinformation_band` holds skipped rows at hallucination at both ends, so its lenient end is an upper bound. Not run live.
+- **Evidence / source:** `tests/test_evaluator.py` (`test_harsher_skips_the_vote_for_rows_already_judged_hallucination`, `test_unsupported_numbers_*`, `test_a_number_missing_from_the_evidence_*`), `tests/test_config.py`; `docs/design/evaluation.md` section 13.3.

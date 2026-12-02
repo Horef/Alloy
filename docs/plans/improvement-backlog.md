@@ -140,7 +140,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   other's outcome (~628). Store both votes' false-claim details; `build_summary` reports the
   misinformation rate under both `harsher` and `lenient` as a judge-uncertainty band, so the mode
   stops being baked into records.
-- **E4 (P2, S). Under `harsher`, a second vote on a row already judged hallucination cannot change it**
+- **E4 (P2, S) - done on `fix/evaluation-backlog` (D35; number trigger unmeasured live). Under `harsher`, a second vote on a row already judged hallucination cannot change it**
   (`needs_second_vote` ~270), while the failure D20 targets (vote 1 drops the false claim entirely) is
   never selected. Skip those rows or keep only the flag; add a trigger independent of judge output
   (e.g. numbers in the answer that are absent from the evidence; *suspected* value, measure on v5).

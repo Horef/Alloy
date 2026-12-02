@@ -259,6 +259,7 @@ log_level = "INFO"
 | `evaluation.judge_verify_false_claims` | `true` | Second-pass check of contradicted claims (D19): one extra judge call per answer that has any, re-reading each claim against the passage its quote comes from. `false` keeps the first judge's claims as they are. |
 | `evaluation.judge_verify_evidence_chars` | `4000` | Maximum characters of the passage around the quote given to that second-pass call. |
 | `evaluation.second_vote` | `"harsher"` | Targeted second judge vote (D20) for uncertain rows only: a contradicted, demoted or overturned false claim, a `requires_verification` value, or a hallucination or unrelated outcome. `harsher` keeps the more severe of the two outcomes, `lenient` the less severe, `off` makes no second call. Rows where the votes differ are flagged `votes_disagree`. One extra judge call (plus its second-pass check) per uncertain row. Override per run with `--second-vote`. |
+| `evaluation.second_vote_numbers` | `true` | Also give a second vote (D20) to rows whose answer has a number that no evidence text (question, reference answer, sources, knowledge-base passages) contains, a trigger from code that does not depend on the judge flagging anything (E4, D35). `false` turns it off. Needs `evaluation.second_vote` other than `off`. Under `harsher`, rows already judged hallucination get no second vote. |
 | `evaluation.insights_max_prompt_chars` | `80000` | Approximate total character budget for optional insight evidence. Risky and failed results are prioritized. |
 | `evaluation.gemini_request_timeout_seconds` | `120` | Per-call timeout for model requests on every transport (the name is historical). |
 | `evaluation.retry_deadline_seconds` | `0` | Optional limit on retrying one Gemini or chatbot call: no retry starts later than this many seconds after the first attempt, so a call takes at most this plus one request timeout. `0` disables the limit. Part of the live evaluation contract. |
@@ -1457,8 +1458,10 @@ summary counts the calls, confirmed and overturned claims. `evaluation.judge_ver
 **Targeted second vote (D20).** The judge's own run-to-run noise (a claim lost or a hallucination
 flipping to a partial answer between two identical runs) is larger than the second pass can repair.
 After the first pass and its verification, a row is *uncertain* if it has a contradicted claim, a
-demoted or overturned false claim, a `requires_verification` value, or the outcome
-`misleading_hallucination` or `unrelated_answer`. Only those rows (about 5% in the noise study) get a
+demoted or overturned false claim, a `requires_verification` value, the outcome
+`misleading_hallucination` or `unrelated_answer`, or (`evaluation.second_vote_numbers`, D35) a number in the
+answer that no evidence text contains; the row records which trigger fired (`second_vote_triggers`). Under
+`harsher`, rows already judged hallucination are not voted on (the harsher vote could not change them). Only those rows (about 5% in the noise study) get a
 second, independent judge call (the prompt carries the vote index, so the call cache never returns the
 first answer), followed by the same second-pass check and `classify`. `evaluation.second_vote`
 (`--second-vote`) chooses what to keep: `harsher` (default, owner's choice in D20) the more severe

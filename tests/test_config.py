@@ -260,6 +260,14 @@ def test_second_vote_setting_defaults_to_harsher_and_rejects_unknown_modes(tmp_p
         load_settings(path, require_api_key=False)
 
 
+def test_second_vote_numbers_trigger_defaults_on_and_can_be_turned_off(tmp_path):
+    path = tmp_path / "numbers.toml"
+    path.write_text("", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).second_vote_numbers is True
+    path.write_text("[evaluation]\nsecond_vote_numbers = false\n", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).second_vote_numbers is False
+
+
 def test_model_defaults_thinking_levels_and_verify_model(tmp_path):
     path = tmp_path / "models.toml"
     path.write_text("", encoding="utf-8")
