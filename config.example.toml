@@ -58,7 +58,7 @@ max_cluster_size = 40               # oversized clusters are split by weakest-ed
 # when its chunks share few entities — topic coverage self-organizes (create-and-read). "entity"
 # clusters chunks by shared entities instead, which can fragment sparse corpora and bury thin
 # themes. Theme mode costs one extra vocabulary call plus a one-time re-extraction of node signals;
-# themes are a separate layer from entities and never create edges. See docs/theme-layer-ab-results.md.
+# themes are a separate layer from entities and never create edges. See docs/archive/theme-layer-ab-results.md.
 topic_mode = "theme"                # "theme" (default) or "entity"
 extract_themes = false              # tag chunks with a theme without switching clustering (implied by theme mode)
 max_theme_vocabulary = 20           # ceiling on the controlled theme vocabulary size

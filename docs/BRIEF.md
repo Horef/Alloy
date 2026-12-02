@@ -33,7 +33,7 @@ bootstrap a chatbot's Hebrew system prompt from the same documents.
 - Gemini quota and cost: optional cost-adding checks are off by default.
 
 ## Open questions (for the owner)
-- [ ] `docs/theme-layer-ab-results.md` quotes Hebrew topic titles derived from the corpus A/B corpora. Acceptable in the GitHub repo, or redact?
+- [ ] `docs/archive/theme-layer-ab-results.md` quotes Hebrew topic titles derived from the corpus A/B corpora. Acceptable in the GitHub repo, or redact?
 - [x] Two interpreters were documented for the project conda env (one in AGENTS.md, a Homebrew-miniforge one in README). Which is right? - resolved 2026-10-23 from evidence: the README one no longer exists on the maintainer's machine; tracked files now name neither, and the interpreter is the `python` key in the git-ignored `AGENTS.local.md`.
 - [x] Personalized questions from profile fields (`docs/plans/personalized-questions.md`): approved by the owner 2026-10-27 (D16); the plan's remaining open questions are the endpoint's profile input and a synthetic sample of the profile JSON.
 - [ ] Next priorities after user-facing mode (README lists incremental regeneration, a second-pass quality grader, judge calibration, persistent review workflows).

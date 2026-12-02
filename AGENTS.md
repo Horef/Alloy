@@ -96,7 +96,7 @@ against this table before committing, and update docs in the same commit as the 
 | Find that this scaffolding itself (a template rule, the docs layout, a `docmap.py` check or command) misleads you, is missing something or costs too much | Nothing here: send it to the skill that installed it, `python3 "$(cat ~/.config/strange-loop/genome)/plugins/strange-loop/skills/strange-loop/scripts/loop.py" note project-foundations <kind> "<what happened, what would have helped>" --context Alloy` (if that fails and the person takes part in improving their skills, an `Observations for project-foundations` block in your reply) |
 | Reach a milestone (a result merged, a phase closed) | A docs audit: `python tools/docmap.py docs`; re-read the oldest or affected docs against code, DECISIONS and RESULTS, fix them and re-date their Status lines |
 
-`docs/archive/` and `docs/theme-layer-ab-results.md` are dated records. Do not rewrite them; record
+`docs/archive/` and `docs/archive/theme-layer-ab-results.md` are dated records. Do not rewrite them; record
 the current state in `docs/design/`. Never describe planned or partial work as done; say how it was
 verified (offline tests use fake LLMs and do not prove live Gemini behavior).
 

@@ -84,7 +84,7 @@ so dense clusters do not stall).
 
 *Why themes:* entity clustering fragments sparse corpora and buries thin, cross-cutting subjects. The
 motivating case was pay (שכר), which is mentioned in many documents but rarely shares two entities
-across them. The A/B probe in [theme-layer-ab-results.md](../theme-layer-ab-results.md) found, on one
+across them. The A/B probe in [theme-layer-ab-results.md](../archive/theme-layer-ab-results.md) found, on one
 corpus, 40 entity-mode topics (28 of them single-chunk) against 10 balanced theme-mode topics with pay
 as a first-class topic. The two-step "propose a topic list, then assign documents to it" design is the
 same pattern TopicGPT validated for LLM topic modeling [R15]. Themes never create edges, so they
