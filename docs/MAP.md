@@ -19,10 +19,10 @@ symbols of the repo).
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 13
     - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 20
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 3
-    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. · imported by 6
-    - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 13
+    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. · imported by 5
+    - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 10
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 4
-    - `hebrew_numbers.py` — Hebrew number words: find the numbers a text states, as digits or as words, with their token positions. · imported by 2
+    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 13
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 2
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 8
@@ -43,7 +43,7 @@ symbols of the repo).
     - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 6
     - `response_errors.py` — Shared helpers for answer errors: the known placeholder answer and bounded retry delays. · imported by 7
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 2
-    - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
+    - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 6
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 3
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
@@ -61,7 +61,7 @@ symbols of the repo).
   - `test_generator.py` — Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants.
   - `test_graph.py` — Tests for graph: Hebrew entity normalization, edges, entity and theme clustering, evidence walks.
   - `test_graph_build.py` — Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels.
-  - `test_hebrew_numbers.py` — Tests of the Hebrew number-word helper: single words, prefixes, dual forms and compound numbers.
+  - `test_hebrew_text.py` — Tests of hebrew_text: normalization, prefix stems, similarity, stems and number words.
   - `test_history.py` — Tests for history loaders: output directories, legacy records, insights status and run contracts.
   - `test_insights.py` — Tests for insights: evidence validation, the prompt budget, and embedding insights in the report.
   - `test_io.py` — Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing.
@@ -101,11 +101,11 @@ symbols of the repo).
 - `chatbot_eval.models` — imported by 41
 - `chatbot_eval.documents` — imported by 20
 - `chatbot_eval.llm` — imported by 18
-- `chatbot_eval.graph` — imported by 13
+- `chatbot_eval.hebrew_text` — imported by 13
 - `chatbot_eval.contracts` — imported by 13
 - `docmap.ctx` — imported by 12
 - `chatbot_eval.artifacts` — imported by 11
-- `chatbot_eval.retrieval` — imported by 8
+- `chatbot_eval.graph` — imported by 10
 - `chatbot_eval.profiles` — imported by 8
 - `chatbot_eval.io` — imported by 8
 

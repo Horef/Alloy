@@ -27,8 +27,8 @@ from .graph import (
     cluster_importance,
     cluster_signature,
     derive_topic_clusters,
-    normalize_entity,
 )
+from .hebrew_text import normalize_entity
 from .llm import StructuredLLM
 from .models import (
     ClusterLabel,

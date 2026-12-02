@@ -66,7 +66,7 @@ By convention (reviewed, not tested):
 5. [The model layer (`llm.py`, `llm_providers.py`)](design/model-layer.md)
 6. [Ingestion and chunking (`documents.py`, `pdf_markdown.py`)](design/ingestion.md)
 7. [The corpus knowledge graph (`graph_build.py`, `graph.py`)](design/graph.md)
-8. [Retrieval (`retrieval.py`)](design/retrieval.md)
+8. [Retrieval and Hebrew text rules (`retrieval.py`, `hebrew_text.py`)](design/retrieval.md)
 9. [Caching, identity, and invalidation (`cache.py`, `contracts.py`)](design/caching.md)
 10. [Automatic sizing (`planning.py`)](design/planning.md)
 11. [Question generation (`generator.py`)](design/generation.md)

@@ -33,7 +33,7 @@ permanent signals.
 
 ## 7.3 Hebrew-tolerant entity matching
 
-`normalize_entity` canonicalizes a surface form (NFKC, remove niqqud and gershayim/geresh/quotes,
+`normalize_entity` (in `hebrew_text.py`, [section 8](retrieval.md#82-hebrew-text-rules-hebrew_textpy)) canonicalizes a surface form (NFKC, remove niqqud and gershayim/geresh/quotes,
 casefold, collapse punctuation to spaces). `entity_match_keys` then adds a prefix-stripped variant,
 but **only** for acronym-like entities (the original contained a gershayim mark) or multi-word
 entities, and only for the first token: one prefix letter from ו/ה/ב/ל/כ/מ/ש is removed from a token of

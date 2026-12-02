@@ -23,32 +23,17 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 from .documents import Chunk
-from .graph import _HEBREW_PREFIXES, normalize_entity
+from .hebrew_text import normalize_entity, prefix_stems
 from .llm import EmbeddingCountMismatch
 
 logger = logging.getLogger(__name__)
 
-_HEBREW_START = re.compile(r"[\u05d0-\u05ea]")
 _RRF_K = 60
 _EMBED_MAX_CHARS = 8000
 _EMBED_ATTEMPTS = 3
 _EMBED_RETRY_DELAY = 1.0
 # Index-term marker for "a document token whose prefix-stripped stem is this word".
 _STEM_MARK = "~"
-
-
-def prefix_stems(token: str) -> list[str]:
-    """``token`` with one, then two, attached Hebrew prefixes removed (longest first); may be empty.
-
-    These are only candidates: a stem is trusted when the other side of a comparison contains it as
-    a word of its own, never because two different words happen to share a remainder.
-    """
-    if not _HEBREW_START.match(token) or len(token) < 4 or token[0] not in _HEBREW_PREFIXES:
-        return []
-    stems = [token[1:]]
-    if len(token) >= 5 and token[1] in _HEBREW_PREFIXES:
-        stems.append(token[2:])
-    return stems
 
 
 def index_terms(text: str) -> list[str]:
@@ -67,24 +52,6 @@ def query_terms(text: str) -> list[str]:
     for token in normalize_entity(text).split():
         terms.extend((token, _STEM_MARK + token, *prefix_stems(token)))
     return terms
-
-
-def dedup_tokens(text: str) -> set[str]:
-    """Canonical tokens of ``text`` for near-duplicate comparison with :func:`token_similarity`."""
-    return set(normalize_entity(text).split())
-
-
-def token_similarity(first: set[str], second: set[str]) -> float:
-    """Jaccard similarity of two token sets, equating a prefixed word with a bare word present in
-    either set (``השכר`` equals ``שכר``) without merging words that only share a stem."""
-    vocabulary = first | second
-
-    def canonical(token: str) -> str:
-        return next((stem for stem in prefix_stems(token) if stem in vocabulary), token)
-
-    a, b = {canonical(token) for token in first}, {canonical(token) for token in second}
-    union = a | b
-    return len(a & b) / len(union) if union else 0.0
 
 
 class BM25:

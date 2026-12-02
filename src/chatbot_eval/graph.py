@@ -21,26 +21,16 @@ original surface form is preserved for display and provenance.
 from __future__ import annotations
 
 import math
-import re
-import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Literal
 
 from .documents import Chunk
+from .hebrew_text import GERSHAYIM, HEBREW_PREFIXES, normalize_entity
 
 # Relationship edge types. ``same_document`` guarantees no node is evidence-starved even when a
 # corpus is entity-sparse; the other two capture semantic relatedness across chunk boundaries.
 EdgeType = Literal["shared_entity", "keyphrase_overlap", "same_document"]
-
-# Hebrew attached prefixes that are frequently glued to a following word. Stripping a single
-# leading prefix lets "ולמע\"מ" match "מע\"מ". We strip conservatively (one prefix, and only when
-# a reasonable stem remains) to avoid over-merging distinct words.
-_HEBREW_PREFIXES = ("ו", "ה", "ב", "ל", "כ", "מ", "ש")
-_HEBREW_LETTER = re.compile(r"[\u0590-\u05FF]")
-_NIQQUD = re.compile(r"[\u0591-\u05C7]")
-_GERSHAYIM = re.compile(r"[\"'\u05F3\u05F4\u2018\u2019\u201C\u201D`]")
-_NON_WORD = re.compile(r"[^\w\u0590-\u05FF]+", re.UNICODE)
 
 
 class IncompleteExtraction(Exception):
@@ -62,24 +52,6 @@ class IncompleteGraph(Exception):
         self.missing_labels = missing_labels
 
 
-def normalize_entity(surface: str) -> str:
-    """Canonicalize an entity/keyphrase surface form losslessly for tolerant matching.
-
-    The canonical form is unicode-normalized (NFKC), niqqud- and gershayim-stripped, lower-cased,
-    and whitespace-collapsed. It deliberately does NOT strip Hebrew prefixes, because many base
-    words legitimately begin with a prefix letter (e.g. שכר, מעטפת) and blind stripping corrupts
-    them or causes false merges. Prefix tolerance is handled separately by :func:`entity_match_keys`,
-    which only removes an attached prefix from multi-token phrases or gershayim acronyms where it is
-    safe. Returns an empty string when nothing meaningful remains (callers must skip empties).
-    """
-    text = unicodedata.normalize("NFKC", surface)
-    text = _NIQQUD.sub("", text)
-    text = _GERSHAYIM.sub("", text)
-    text = text.casefold().strip()
-    text = _NON_WORD.sub(" ", text).strip()
-    return text
-
-
 def _strip_one_prefix(token: str) -> str | None:
     """Return ``token`` with a single leading Hebrew prefix removed, or None if not safely strippable.
 
@@ -89,11 +61,11 @@ def _strip_one_prefix(token: str) -> str | None:
     the first token of acronym-like or multi-token entities, so ordinary base words such as שכר or
     מעטפת, whose leading letter is part of the word, are left untouched.
     """
-    if len(token) < 4 or token[0] not in _HEBREW_PREFIXES:
+    if len(token) < 4 or token[0] not in HEBREW_PREFIXES:
         return None
     remainder = token[1:]
     # Peel a second stacked prefix (e.g. ו+ל) so "ולמעמ" -> "מעמ".
-    if len(remainder) >= 4 and remainder[0] in _HEBREW_PREFIXES:
+    if len(remainder) >= 4 and remainder[0] in HEBREW_PREFIXES:
         remainder = remainder[1:]
     return remainder if len(remainder) >= 2 else None
 
@@ -113,7 +85,7 @@ def entity_match_keys(surface: str) -> set[str]:
     tokens = canonical.split()
     # Only attempt prefix stripping on the leading token, and only for acronym-like or multi-token
     # entities where an attached prefix is the likely explanation for a mismatch.
-    is_acronym_like = bool(_GERSHAYIM.search(surface))
+    is_acronym_like = bool(GERSHAYIM.search(surface))
     if is_acronym_like or len(tokens) > 1:
         stripped = _strip_one_prefix(tokens[0])
         if stripped:

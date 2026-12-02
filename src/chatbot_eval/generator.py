@@ -17,7 +17,6 @@ import math
 import logging
 import re
 import threading
-import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
@@ -33,8 +32,8 @@ from .graph import (
     KnowledgeGraph,
     cluster_evidence_ids,
     entity_match_keys,
-    normalize_entity,
 )
+from .hebrew_text import dedup_tokens, normalize_entity, normalize_text, quote_normalized, token_similarity, word_set
 from .llm import StructuredLLM
 from .models import (
     BOUNDARY_KINDS,
@@ -57,7 +56,7 @@ from .models import (
 )
 from .progress import track
 from .planning import information_units
-from .retrieval import ChunkRetriever, Embedder, cosine, dedup_tokens, embed_with_retry, token_similarity
+from .retrieval import ChunkRetriever, Embedder, cosine, embed_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -377,12 +376,12 @@ def _front_matter(text: str, name: str) -> str:
 def _hinted_chunks(hint: str, chunks: list[Chunk], retriever: ChunkRetriever, query: str, per_document: int = 4) -> list[Chunk]:
     """Chunks a reviewer's hint points to: passages it quotes, then the best chunks of documents it
     names by file name, link, front-matter id, or title."""
-    text = _quote_normalized(unquote(hint))
+    text = quote_normalized(unquote(hint))
     passages = [
         normalized for line in re.split(r"\n+|[“”\"]", hint)
-        if len(normalized := _quote_normalized(line)) >= 20
+        if len(normalized := quote_normalized(line)) >= 20
     ]
-    found = [chunk for chunk in chunks if any(passage in _quote_normalized(chunk.text) for passage in passages)]
+    found = [chunk for chunk in chunks if any(passage in quote_normalized(chunk.text) for passage in passages)]
     first_chunk: dict[str, Chunk] = {}
     for chunk in chunks:
         first_chunk.setdefault(chunk.file, chunk)
@@ -390,7 +389,7 @@ def _hinted_chunks(hint: str, chunks: list[Chunk], retriever: ChunkRetriever, qu
     for file, head in first_chunk.items():
         stem = Path(file).stem
         names = {stem, stem.replace("-", " "), _front_matter(head.text, "id"), _front_matter(head.text, "title")}
-        if any(len(name) >= 4 and _quote_normalized(name) in text for name in names if name):
+        if any(len(name) >= 4 and quote_normalized(name) in text for name in names if name):
             named.add(file)
     ranked = retriever.rank(f"{query}\n{hint}", len(chunks))
     for file in sorted(named):
@@ -529,10 +528,6 @@ def _render_chunks(chunks: list[Chunk], max_chars: int = 90000) -> str:
     return "".join(_render_chunk(chunk) for chunk in _renderable_chunks(chunks, max_chars))
 
 
-def _tokens(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.casefold()))
-
-
 def _relevant_chunks(
     topic: TopicCandidate, chunks: list[Chunk], limit: int = 10, retriever: ChunkRetriever | None = None,
 ) -> list[Chunk]:
@@ -593,13 +588,13 @@ def _nodes_matching_topic(graph: GraphBundle | KnowledgeGraph, topic_term: str, 
     an arbitrary slice of the corpus. Uses the same tolerant Hebrew normalization as edge matching.
     """
     kg = graph.graph if isinstance(graph, GraphBundle) else graph
-    term_keys = entity_match_keys(topic_term) | set(_tokens(topic_term))
+    term_keys = entity_match_keys(topic_term) | set(word_set(topic_term))
     if not term_keys:
         return []
     scored: list[tuple[int, str]] = []
     for node in kg.nodes:
         haystack = " ".join(node.entities + node.keyphrases + [node.summary, node.text])
-        node_keys = set(_tokens(haystack)) | node.entity_keys
+        node_keys = set(word_set(haystack)) | node.entity_keys
         overlap = len(term_keys & node_keys)
         # Also count a raw substring hit so multi-word or unsplit terms still match.
         normalized_term = normalize_entity(topic_term)
@@ -755,31 +750,10 @@ def _is_duplicate(
     )
 
 
-def _normalized(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
 def _is_simpler(variant: str, parent: str, ratio: float = 0.85, floor: int = 40) -> bool:
     """A natural-user rewrite of a non-trivial question must be noticeably shorter than it."""
-    parent_length = len(_normalized(parent))
-    return parent_length < floor or len(_normalized(variant)) <= ratio * parent_length
-
-
-# Formatting the model routinely drops or rewrites when it copies a quote: Markdown emphasis and
-# heading markers, invisible bidi/zero-width marks, and Hebrew/typographic quote variants.
-_QUOTE_FORMATTING = re.compile(r"\*\*|__|~~|`|(?:(?<=\s)|^)#{1,6}(?=\s)|[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
-_QUOTE_CHARACTERS = str.maketrans({
-    "\u05f4": '"', "\u201c": '"', "\u201d": '"', "\u201e": '"',
-    "\u05f3": "'", "\u2018": "'", "\u2019": "'", "\u05be": "-",
-})
-_NIQQUD = re.compile(r"[\u0591-\u05c7]")
-
-
-def _quote_normalized(text: str) -> str:
-    """Normalize text for quote provenance checks without accepting reworded content."""
-    text = unicodedata.normalize("NFKC", text).translate(_QUOTE_CHARACTERS)
-    text = _NIQQUD.sub("", _QUOTE_FORMATTING.sub("", text))
-    return _normalized(text)
+    parent_length = len(normalize_text(parent))
+    return parent_length < floor or len(normalize_text(variant)) <= ratio * parent_length
 
 
 # Attribution phrases the canonical prompt forbids in an answer ("the document says ..."). Only phrases
@@ -796,7 +770,7 @@ DOCUMENT_REFERENCE_PHRASES = (
 
 def refers_to_document(answer: str) -> bool:
     """True when ``answer`` cites "the document", "the sources" or "the evidence" instead of stating the fact."""
-    text = _quote_normalized(answer.replace("־", " "))
+    text = quote_normalized(answer.replace("־", " "))
     return any(phrase in text for phrase in DOCUMENT_REFERENCE_PHRASES)
 
 
@@ -872,12 +846,12 @@ def _assign_stable_ids(questions: list[SilverQuestion], reserved: set[str] | fro
         )
         identity = json.dumps(
             {
-                "question": _normalized(question.question),
-                "expected_answer": _normalized(question.expected_answer),
+                "question": normalize_text(question.question),
+                "expected_answer": normalize_text(question.expected_answer),
                 "question_type": question.question_type.value,
                 "question_form": question.question_form.value,
                 "source_ids": sorted(source.source_id for source in question.sources),
-                "reference_claims": [_normalized(claim) for claim in question.reference_claims],
+                "reference_claims": [normalize_text(claim) for claim in question.reference_claims],
                 **({"persona_id": question.persona_id} if question.persona_id else {}),
             },
             ensure_ascii=False,
@@ -997,8 +971,8 @@ def validate_candidate(
         source = chunk_by_id.get(evidence.source_id)
         if evidence.source_id not in cited or source is None:
             return [], "quote_source_mismatch"
-        quote = _quote_normalized(evidence.quote)
-        if len(quote) < 3 or quote not in _quote_normalized(source.text):
+        quote = quote_normalized(evidence.quote)
+        if len(quote) < 3 or quote not in quote_normalized(source.text):
             return [], "quote_not_verbatim"
         if len(quote.split()) < min_quote_words:
             return [], "quote_too_short"
@@ -2000,7 +1974,7 @@ class SilverSetGenerator:
                     continue
                 for variation in variation_batch.variations:
                     parent = by_id.get(variation.source_question_id)
-                    if not parent or _normalized(variation.question) == _normalized(parent.question):
+                    if not parent or normalize_text(variation.question) == normalize_text(parent.question):
                         rejected["invalid_variation_parent_or_copy"] += 1
                         continue
                     if _is_duplicate(variation.question, accepted, existing):

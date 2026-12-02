@@ -26,7 +26,7 @@ from collections.abc import Callable
 
 from .adapters import ChatbotAdapter
 from .contracts import closure_fingerprint
-from .graph import normalize_entity
+from .hebrew_text import normalize_entity
 from .llm import StructuredLLM
 from .models import (
     ChatbotResult, ClaimVerification, ClaimVerificationResponse, EvaluationRecord, ExpectedBehavior, JudgeResponse,

@@ -36,7 +36,8 @@ from pydantic import BaseModel, Field
 
 from .conditions import ProfileRule, decisive_fields, evaluate_rule
 from .documents import Chunk
-from .generator import _assign_stable_ids, _quote_normalized
+from .generator import _assign_stable_ids
+from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
@@ -148,10 +149,10 @@ def draft_error(draft: PersonalDraft, schema: ProfileSchema, rule: ProfileRule) 
         return "missing_claims"
     if not draft.general_rule_claim.strip():
         return "missing_general_claim"
-    text = _quote_normalized(draft.question)
+    text = quote_normalized(draft.question)
     numbers = set(re.findall(r"\d+", text))
     for value in _restated_values(schema, rule):
-        normalized = _quote_normalized(value)
+        normalized = quote_normalized(value)
         if (normalized in numbers) if normalized.isdigit() else (normalized in text):
             return "question_restates_condition"
     return None
@@ -326,7 +327,7 @@ def build_personal_questions(
                 continue
             raw = profile_value(used[persona_id].profile, key)
             value = _display(raw)
-            if not isinstance(raw, bool) and _quote_normalized(value) in _quote_normalized(text):
+            if not isinstance(raw, bool) and quote_normalized(value) in quote_normalized(text):
                 rejected["basic_question_restates_value"] += 1
                 continue
             questions.append(_basic_question(schema, key, text, used[persona_id]))

@@ -8,8 +8,8 @@ from chatbot_eval.graph import (
     derive_theme_clusters,
     derive_topic_clusters,
     entity_match_keys,
-    normalize_entity,
 )
+from chatbot_eval.hebrew_text import normalize_entity
 
 
 def test_normalization_is_lossless_and_does_not_corrupt_base_words():

@@ -1,7 +1,67 @@
-"""Tests of the Hebrew number-word helper: single words, prefixes, dual forms and compound numbers."""
+"""Tests of hebrew_text: normalization, prefix stems, similarity, stems and number words."""
+import ast
+from pathlib import Path
+
 import pytest
 
-from chatbot_eval.hebrew_numbers import find_numbers, parse_number_word, tokenize
+import chatbot_eval.hebrew_text as hebrew_text
+from chatbot_eval.hebrew_text import (
+    digit_groups,
+    find_numbers,
+    long_words,
+    normalize_entity,
+    normalize_text,
+    parse_number_word,
+    prefix_forms,
+    prefix_stems,
+    quote_normalized,
+    quote_words,
+    rough_stem,
+    same_stem,
+    token_similarity,
+    tokenize,
+    word_set,
+)
+
+
+def test_hebrew_text_is_a_leaf_module():
+    imports = [
+        node for node in ast.walk(ast.parse(Path(hebrew_text.__file__).read_text(encoding="utf-8")))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    assert not [node for node in imports if getattr(node, "level", 0) or "chatbot_eval" in ast.dump(node)]
+
+
+def test_normalizations_differ_in_what_they_remove():
+    assert normalize_entity('מע"מ  ר\u05b7ב') == "מעמ רב"
+    assert normalize_text("  A\n b\tC ") == "a b c"
+    assert quote_normalized("**שכר** \u200fיסוד\u05be\u201cבסיס\u201d") == 'שכר יסוד-"בסיס"'
+    assert word_set("Ab, ab cd") == {"ab", "cd"}
+
+
+def test_prefix_stems_are_candidates_longest_last():
+    assert prefix_stems("ולעובד") == ["לעובד", "עובד"]
+    assert prefix_stems("שכר") == []  # too short to strip
+    assert prefix_stems("abcd") == []  # not Hebrew
+
+
+def test_token_similarity_equates_a_prefixed_word_with_a_bare_one_only():
+    assert token_similarity({"השכר", "גבוה"}, {"שכר", "גבוה"}) == 1.0
+    assert token_similarity({"הורה"}, {"מורה"}) == 0.0
+    assert token_similarity(set(), set()) == 0.0
+
+
+def test_stem_helpers_compare_prefixes_and_endings():
+    assert prefix_forms("ולילדים") == {"ולילדים", "לילדים", "ילדים"}
+    assert same_stem("ילד", "לילדים") and same_stem("נשוי", "נשואים")
+    assert not same_stem("חייל", "מורה")
+    assert rough_stem("זכאים") == rough_stem("זכאות") and rough_stem("abc") == "abc"
+
+
+def test_word_tokenizers():
+    assert long_words("אב גדול 12 של_ו") == ["גדול"]
+    assert quote_words("**גדול** וקטן") == ["גדול", "וקטן"]
+    assert digit_groups("21 ו-3.5 ו2") == ["21", "3.5", "2"]
 
 
 @pytest.mark.parametrize("word, value", [

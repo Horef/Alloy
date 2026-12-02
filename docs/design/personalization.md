@@ -105,7 +105,7 @@ the constraints forbid (age 22 with a 12-year-old child) is thus not generated, 
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
 (section 22.4); `PERSONA_VERSION` 3 marks this behavior in the cache keys.
 
-## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`, `hebrew_numbers.py`)
+## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`, `hebrew_text.py`)
 
 **Rule extraction.** `extract_rules` shows each chunk the schema's condition fields (key, label,
 type, listed values, derived fields) and asks for rules `{when: [predicate], consequence, otherwise,
@@ -136,7 +136,7 @@ question shows up in the diagnostics instead of silently producing no "does not 
 
 The quote check is a floor, not a proof, and is cheap on purpose: an enum predicate needs the field's
 distinctive label words or a listed value or alias, a boolean the label, a number or derived predicate
-the number as digits or as a Hebrew number word (`hebrew_numbers.py`: שנתיים, שש, עשרים ושלוש; for an
+the number as digits or as a Hebrew number word (`hebrew_text.py`: שנתיים, שש, עשרים ושלוש; for an
 ordered operator also its neighbour, since "מעל 24" is `gte 25`), a date the year. A threshold of 0 or
 1 must also stand within three words of a word of the field ("ילד אחד", "אין לו ילדים"; D26): the
 field word alone no longer states it, which had accepted a paragraph that merely mentions a child for

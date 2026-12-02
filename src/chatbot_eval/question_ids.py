@@ -14,7 +14,8 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping
 
-_NIQQUD = re.compile("[\u0591-\u05C7]")
+from .hebrew_text import NIQQUD
+
 _WORD = re.compile(r"\w+")
 _LEGACY_ROW_ID = re.compile(r"ROW\d{5,}")
 HASH_ID_PREFIX = "Q-"
@@ -23,7 +24,7 @@ _HASH_LENGTH = 12
 
 def normalize_question_text(text: str) -> str:
     """The question's words, lower-cased, without niqqud, punctuation or spacing differences."""
-    folded = _NIQQUD.sub("", unicodedata.normalize("NFKC", text).casefold())
+    folded = NIQQUD.sub("", unicodedata.normalize("NFKC", text).casefold())
     return " ".join(_WORD.findall(folded))
 
 

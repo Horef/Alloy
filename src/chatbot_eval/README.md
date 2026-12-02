@@ -38,10 +38,10 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `cli`, `evaluator`, `generator` (+9) |
 | `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `cache`, `conditions`, `generator`, `graph` (+16) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `cli`, `test_contracts`, `test_evaluator` |
-| `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. | `cli`, `conditions`, `personal_questions`, `test_contracts` (+2) |
-| `graph.py` | Corpus knowledge graph for grounded question generation. | `cache`, `cli`, `evaluator`, `generator` (+9) |
+| `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. | `cli`, `personal_questions`, `test_contracts`, `test_generator` (+1) |
+| `graph.py` | Corpus knowledge graph for grounded question generation. | `cache`, `cli`, `generator`, `graph_build` (+6) |
 | `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `cli`, `test_contracts`, `test_generator`, `test_graph_build` |
-| `hebrew_numbers.py` | Hebrew number words: find the numbers a text states, as digits or as words, with their token positions. | `conditions`, `test_hebrew_numbers` |
+| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `generator`, `graph` (+9) |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `cli`, `test_history` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `cli`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `cli`, `results_io`, `review`, `test_cli` (+4) |
@@ -62,7 +62,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `report.py` | Evaluation metrics, run comparison, and the Hebrew HTML report. | `cli`, `insights`, `prompt_generator`, `test_evaluator` (+2) |
 | `response_errors.py` | Shared helpers for answer errors: the known placeholder answer and bounded retry delays. | `adapters`, `evaluator`, `llm`, `llm_providers` (+3) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `cli`, `test_results_io` |
-| `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `cli`, `conditions`, `evaluator`, `generator` (+4) |
+| `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `cli`, `evaluator`, `generator`, `test_evaluator` (+2) |
 | `review.py` | Human-readable review sidecar and lossless round-trip merge. | `cli`, `test_personal_questions`, `test_review` |
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `cli`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |

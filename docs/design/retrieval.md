@@ -35,3 +35,23 @@ when that token Jaccard is ≥ 0.78 (lexical) or, with
 embeddings, cosine ≥ `semantic_duplicate_threshold` (0.92). Jaccard over token sets is the classic
 resemblance measure [R27]; removing near-duplicates matters because a benchmark that repeats one
 question in five wordings over-weights that fact [R17].
+
+## 8.2 Hebrew text rules (`hebrew_text.py`)
+
+One leaf module (it imports nothing else from `chatbot_eval`; a test enforces that) owns every rule
+about what "the same Hebrew word" means, so retrieval, the graph, generation, rule checks and the
+evaluator cannot drift apart:
+
+- **Canonical forms:** `normalize_entity` (NFKC, niqqud and gershayim removed, case-folded,
+  punctuation to spaces) is the token form for matching and BM25; `quote_normalized` also strips
+  Markdown, bidi marks and typographic quote variants and is the form quote provenance is checked in;
+  `normalize_text` only folds case and whitespace; `word_set`, `long_words`, `quote_words` and
+  `digit_groups` are the tokenizers.
+- **Prefix tolerance:** `prefix_stems` (candidate stems, trusted only against an attested bare word),
+  `dedup_tokens` and `token_similarity` (the duplicate measure above).
+- **Word stems** for the profile-rule checks: `prefix_forms`, `same_stem`, `rough_stem`.
+- **Number words:** `find_numbers`, `parse_number_word`, `tokenize` (digits and Hebrew number words
+  with token positions; see section 22.4).
+
+A rule change here changes every cache whose fingerprint covers it (`closure_fingerprint`, D21), so
+extractions and checks that depend on it are redone once.

@@ -27,7 +27,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_generator.py` | Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants. |  |
 | `test_graph.py` | Tests for graph: Hebrew entity normalization, edges, entity and theme clustering, evidence walks. |  |
 | `test_graph_build.py` | Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels. |  |
-| `test_hebrew_numbers.py` | Tests of the Hebrew number-word helper: single words, prefixes, dual forms and compound numbers. |  |
+| `test_hebrew_text.py` | Tests of hebrew_text: normalization, prefix stems, similarity, stems and number words. |  |
 | `test_history.py` | Tests for history loaders: output directories, legacy records, insights status and run contracts. |  |
 | `test_insights.py` | Tests for insights: evidence validation, the prompt budget, and embedding insights in the report. |  |
 | `test_io.py` | Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing. |  |

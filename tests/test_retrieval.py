@@ -1,9 +1,8 @@
 """Tests for retrieval: Hebrew prefix matching, BM25 weighting, dense fusion and embedding fallbacks."""
 from chatbot_eval.documents import Chunk
+from chatbot_eval.hebrew_text import dedup_tokens, token_similarity
 from chatbot_eval.llm import EmbeddingCountMismatch
-from chatbot_eval.retrieval import (
-    BM25, CachedEmbedder, ChunkRetriever, ModelEmbedder, dedup_tokens, index_terms, query_terms, token_similarity,
-)
+from chatbot_eval.retrieval import BM25, CachedEmbedder, ChunkRetriever, ModelEmbedder, index_terms, query_terms
 
 
 def test_model_embedder_falls_back_to_single_requests_for_aggregating_models():

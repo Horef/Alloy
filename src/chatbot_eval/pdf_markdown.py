@@ -36,7 +36,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from .graph import normalize_entity
+from .hebrew_text import normalize_entity
 
 logger = logging.getLogger(__name__)
 

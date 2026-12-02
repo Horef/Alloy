@@ -13,7 +13,7 @@ from chatbot_eval.conditions import (
 from chatbot_eval.documents import Chunk
 from chatbot_eval.personas import rule_personas, synthesize_personas
 from chatbot_eval.profiles import ProfileSchema, derive
-from chatbot_eval.retrieval import dedup_tokens, token_similarity
+from chatbot_eval.hebrew_text import dedup_tokens, token_similarity
 
 AS_OF = dt.date(2026, 10, 27)
 TEXT = "חייל בגיל 21 ומעלה זכאי למענק. חייל בודד זכאי לתוספת."

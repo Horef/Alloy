@@ -35,8 +35,6 @@ import datetime as dt
 import hashlib
 import json
 import logging
-import os
-import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,11 +43,22 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .documents import Chunk
-from .generator import _quote_normalized
-from .hebrew_numbers import NumberMention, find_numbers, tokenize
+from .hebrew_text import (
+    NumberMention,
+    dedup_tokens,
+    digit_groups,
+    find_numbers,
+    long_words,
+    prefix_forms,
+    quote_normalized,
+    quote_words,
+    rough_stem,
+    same_stem,
+    token_similarity,
+    tokenize,
+)
 from .llm import StructuredLLM
 from .profiles import ProfileField, ProfileSchema, derive, profile_value, schema_fingerprint
-from .retrieval import dedup_tokens, token_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -217,8 +226,8 @@ def profile_terms(schema: ProfileSchema) -> list[str]:
 
 def mentions_profile(chunk: Chunk, terms: list[str]) -> bool:
     """True when the chunk contains any term; substring matching tolerates Hebrew prefix letters."""
-    text = _quote_normalized(chunk.text)
-    return any(_quote_normalized(term) in text for term in terms)
+    text = quote_normalized(chunk.text)
+    return any(quote_normalized(term) in text for term in terms)
 
 
 def _derived(schema: ProfileSchema, key: str):
@@ -289,43 +298,18 @@ def predicate_errors(schema: ProfileSchema, predicate: RulePredicate) -> tuple[s
     return None, unlisted
 
 
-_NUMBER_TOKEN = re.compile(r"\d+(?:\.\d+)?")
-_WORD = re.compile(r"[^\W\d_]{3,}")
-_PREFIX_PAIRS = ("וה", "שה", "וב", "ול", "ומ", "וכ", "כש", "מה")
-
-
-def _forms(word: str) -> set[str]:
-    """The word and the word without one or two leading Hebrew prefix letters."""
-    forms = {word}
-    if len(word) >= 4 and word[0] in "והבכלמש":
-        forms.add(word[1:])
-    if len(word) >= 5 and word[:2] in _PREFIX_PAIRS:
-        forms.add(word[2:])
-    return forms
-
-
-def _same_stem(first: str, second: str) -> bool:
-    """Two words that agree except for prefixes and endings (נשוי ~ נשואים, ילד ~ לילדים)."""
-    for a in _forms(first):
-        for b in _forms(second):
-            shared = len(os.path.commonprefix([a, b]))
-            if shared >= max(3, min(len(a), len(b)) - 1):
-                return True
-    return False
-
-
 def _words_in(term: str, words: set[str], *, every: bool = True) -> bool:
     """Whether the words of `term` (three letters or more) match words of the text by stem."""
-    mine = _WORD.findall(_quote_normalized(term))
-    hits = [any(_same_stem(word, other) for other in words) for word in mine]
+    mine = quote_words(term)
+    hits = [any(same_stem(word, other) for other in words) for word in mine]
     return bool(hits) and (all(hits) if every else any(hits))
 
 
 def _distinctive_label_words(schema: ProfileSchema, label: str) -> str:
     """The label's words that no other field's label uses ("תאריך", "ימים" are shared; "בודד" is not)."""
     labels = [item.label for item in schema.fields] + [item.label for item in schema.derived]
-    counts = Counter(word for other in labels for word in set(_WORD.findall(_quote_normalized(other))))
-    own = _WORD.findall(_quote_normalized(label))
+    counts = Counter(word for other in labels for word in set(quote_words(other)))
+    own = quote_words(label)
     return " ".join(word for word in own if counts[word] <= 1) or label
 
 
@@ -335,7 +319,7 @@ _NEGATIONS = {"אין", "אינו", "אינה", "ללא", "בלי", "לא"}
 
 def _exact_form(token: str, word: str) -> bool:
     """Whether the token is the word itself, apart from prefix letters (חייל is not חיילת or חיילים)."""
-    return bool(_forms(token) & _forms(word))
+    return bool(prefix_forms(token) & prefix_forms(word))
 
 
 def _value_words(item: ProfileField, values: list[str]) -> dict[str, list[str]]:
@@ -351,16 +335,16 @@ def _value_named(value: str, named: dict[str, list[str]], words: set[str]) -> bo
     only when it is exactly one of that value's words; a plural or other form names none of them.
     """
     def token_names(token: str, word: str, owner: str) -> bool:
-        if not _same_stem(word, token):
+        if not same_stem(word, token):
             return False
         sharing = {
             other for other, other_words in named.items()
-            if any(_same_stem(candidate, token) for form in other_words for candidate in _WORD.findall(_quote_normalized(form)))
+            if any(same_stem(candidate, token) for form in other_words for candidate in quote_words(form))
         }
         return len(sharing - {owner}) == 0 or _exact_form(token, word)
 
     def form_named(form: str) -> bool:
-        parts = _WORD.findall(_quote_normalized(form))
+        parts = quote_words(form)
         return bool(parts) and all(any(token_names(token, part, value) for token in words) for part in parts)
 
     return any(form_named(form) for form in named.get(value, [value]))
@@ -379,7 +363,7 @@ def _number_is_stated(
     ):
         return True
     return candidate == 0 and any(
-        _forms(token) & _NEGATIONS and any(abs(index - position) <= _NEAR_TOKENS for position in label_positions)
+        prefix_forms(token) & _NEGATIONS and any(abs(index - position) <= _NEAR_TOKENS for position in label_positions)
         for index, token in enumerate(tokens)
     )
 
@@ -399,8 +383,8 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     condition, and wrongly rejects a condition the quote words with a synonym the schema does not
     list (add it to `aliases`).
     """
-    text = _quote_normalized(quote)
-    words = set(_WORD.findall(text))
+    text = quote_normalized(quote)
+    words = set(long_words(text))
     key = predicate.key.strip()
     derived = _derived(schema, key)
     item = schema.field(key)
@@ -412,10 +396,10 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     if kind == "number":
         tokens = tokenize(text)
         mentions = find_numbers(text)
-        label_words = [word for form in label_forms for word in _WORD.findall(_quote_normalized(form))]
+        label_words = [word for form in label_forms for word in quote_words(form)]
         label_positions = [
             index for index, token in enumerate(tokens)
-            if len(token) >= 3 and any(_same_stem(token, word) for word in label_words)
+            if len(token) >= 3 and any(same_stem(token, word) for word in label_words)
         ]
         for value in values:
             number = _parse_number(value)
@@ -424,7 +408,7 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
                 return True
         return False
     if kind == "date":
-        return any(value[:4] in set(_NUMBER_TOKEN.findall(text)) for value in values)
+        return any(value[:4] in set(digit_groups(text)) for value in values)
     if any(_words_in(form, words) for form in label_forms):
         return True
     if kind != "enum":
@@ -510,7 +494,7 @@ def _canonical_when(when: list[RulePredicate]) -> list[dict]:
 
 def rule_id(when: list[RulePredicate], consequence: str, source_id: str) -> str:
     payload = json.dumps(
-        {"when": _canonical_when(when), "consequence": _quote_normalized(consequence), "source": source_id},
+        {"when": _canonical_when(when), "consequence": quote_normalized(consequence), "source": source_id},
         ensure_ascii=False, sort_keys=True,
     )
     return "R-" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:10]
@@ -530,8 +514,8 @@ def validate_candidate(
         unlisted = unlisted or extra
     if not candidate.consequence.strip():
         return None, "blank_consequence", False
-    quote = _quote_normalized(candidate.quote)
-    if not quote or quote not in _quote_normalized(chunk.text):
+    quote = quote_normalized(candidate.quote)
+    if not quote or quote not in quote_normalized(chunk.text):
         return None, "quote_not_verbatim", False
     if not all(predicate_stated(schema, predicate, candidate.quote) for predicate in candidate.when):
         return None, "condition_not_in_quote", False
@@ -549,29 +533,12 @@ def validate_candidate(
 
 
 SAME_CONSEQUENCE = 0.6
-_HEBREW_WORD = re.compile(r"[א-ת]+")
-_SUFFIXES = ("ים", "ות", "ית", "ה", "ת", "י", "ו")
-
-
-def _stem(token: str) -> str:
-    """A rough Hebrew stem for comparing two phrasings: prefix letters and up to two endings dropped (זכאים ~ זכאות)."""
-    if not _HEBREW_WORD.fullmatch(token):
-        return token
-    stem = min(_forms(token), key=len)
-    for _ in range(2):
-        for suffix in _SUFFIXES:
-            if stem.endswith(suffix) and len(stem) - len(suffix) >= 3:
-                stem = stem[: -len(suffix)]
-                break
-    return stem
-
-
 def consequence_similarity(first: str, second: str) -> float:
     """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers."""
     a, b = dedup_tokens(first), dedup_tokens(second)
     if {t for t in a if any(c.isdigit() for c in t)} != {t for t in b if any(c.isdigit() for c in t)}:
         return 0.0
-    return max(token_similarity(a, b), token_similarity({_stem(t) for t in a}, {_stem(t) for t in b}))
+    return max(token_similarity(a, b), token_similarity({rough_stem(t) for t in a}, {rough_stem(t) for t in b}))
 
 
 def _same_rule(rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | None:
@@ -580,7 +547,7 @@ def _same_rule(rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | Non
     for other in rules:
         if _canonical_when(other.when) != when:
             continue
-        if _quote_normalized(other.consequence) == _quote_normalized(rule.consequence):
+        if quote_normalized(other.consequence) == quote_normalized(rule.consequence):
             return other
         if consequence_similarity(rule.consequence, other.consequence) >= SAME_CONSEQUENCE:
             return other
