@@ -1367,7 +1367,9 @@ Stages, in order (model calls in brackets):
 
 1. **Rules** (one call per chunk that survives the prefilter). Each chunk is shown the schema's
    condition fields; the model returns rules of the form "when these profile predicates hold, this
-   follows" with one verbatim quote and an `exclusive` flag (true when the text says the
+   follows" with one verbatim quote, an `otherwise` (what holds for everyone else; required, empty
+   only with an `otherwise_reason`; rules with neither are counted as `rules_otherwise_undecided`) and
+   an `exclusive` flag (true when the text says the
    consequence holds *only* for users meeting the conditions, or says what applies otherwise: "רק",
    "בלבד", a closed list of the entitled, an eligibility-criteria section, an exemptions list, bands
    that split everyone; a rule whose `otherwise` is not empty is exclusive; a plain "X is entitled" is

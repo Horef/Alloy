@@ -120,6 +120,12 @@ round 1 showed the model then under-used it: the prompt now lists the wording th
 exclusive ("רק", "בלבד", a closed list of the entitled, an eligibility-criteria section, an
 exemptions list, bands that split everyone), and `validate_candidate` treats a non-empty `otherwise`
 as exclusive, since a text that says what applies to everyone else is exclusive by definition.
+Round 2 still left corpus A at 0 of 22 exclusive rules, because the model could skip the decision
+unnoticed. D22: `otherwise` and `otherwise_reason` are now required fields of the candidate (an empty
+`otherwise` needs a reason, such as "lists who gets it, silent about others"). A rule with neither is
+kept as non-exclusive and counted (`rules_otherwise_undecided`; `rules_with_otherwise`,
+`rules_otherwise_reasoned_empty` and `rules_exclusive` complete the picture), so a model that skips the
+question shows up in the diagnostics instead of silently producing no "does not apply" questions.
 
 The quote check is a floor, not a proof, and is cheap on purpose: an enum predicate needs the field's
 distinctive label words or a listed value, a boolean the label, a number or derived predicate the

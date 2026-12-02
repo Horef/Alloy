@@ -5,7 +5,8 @@ import pytest
 
 from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.conditions import (
-    ProfileRule, RuleBatch, RuleCandidate, RulePredicate, consequence_similarity, decisive_fields, evaluate_rule,
+    ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
+    evaluate_rule,
     extract_rules, mentions_profile, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
     validate_candidate,
 )
@@ -37,7 +38,8 @@ def _schema(**override) -> ProfileSchema:
 def _candidate(key="age", op="gte", values=("21",), quote="חייל בגיל 21 ומעלה זכאי למענק", **kw) -> RuleCandidate:
     return RuleCandidate(
         when=[RulePredicate(key=key, op=op, values=list(values))],
-        consequence=kw.get("consequence", "זכאי למענק"), otherwise="", quote=quote,
+        consequence=kw.get("consequence", "זכאי למענק"), otherwise=kw.get("otherwise", ""),
+        otherwise_reason=kw.get("otherwise_reason", "the text names who gets it and says nothing of others"), quote=quote,
     )
 
 
@@ -70,7 +72,7 @@ def test_a_valid_candidate_becomes_a_rule_with_a_content_id():
     (_candidate(key="age", op="gte", values=["twenty"]), "invalid_value"),
     (_candidate(key="birth", op="lt", values=["01/01/2000"]), "invalid_value"),
     (_candidate(key="kind", op="eq", values=["חובה", "קבע"]), "invalid_value"),
-    (RuleCandidate(when=[], consequence="c", quote="חייל בגיל 21"), "empty_predicates"),
+    (RuleCandidate(when=[], consequence="c", otherwise="", otherwise_reason="r", quote="חייל בגיל 21"), "empty_predicates"),
     (_candidate(consequence="  "), "blank_consequence"),
     (_candidate(quote="משפט שאינו במסמך"), "quote_not_verbatim"),
 ])
@@ -254,7 +256,7 @@ def test_max_rules_takes_rules_round_robin_across_files_and_is_deterministic():
             return RuleBatch(rules=[
                 RuleCandidate(
                     when=[RulePredicate(key=key, op=op, values=[value])], consequence=f"{name} {key} {value} תוצאה ייחודית",
-                    quote=quote,
+                    otherwise="", otherwise_reason="r", quote=quote,
                 )
                 for key, op, value, quote in per_file[name]
             ])
@@ -312,7 +314,7 @@ def test_gender_rule_naming_men_and_women_is_checked_against_aliases_and_not_exc
     chunk = Chunk("a.md#chunk-1", "a.md", "document", "כל הגברים וכן נשים בתפקיד מסוים זכאים לתוספת.")
     men = RuleCandidate(
         when=[RulePredicate(key="sex", op="eq", values=["זכר"])], consequence="זכאים לתוספת",
-        quote="כל הגברים וכן נשים בתפקיד מסוים זכאים לתוספת",
+        otherwise="", otherwise_reason="r", quote="כל הגברים וכן נשים בתפקיד מסוים זכאים לתוספת",
     )
     rule, reason, _ = validate_candidate(men, chunk, schema, "fp")
     assert reason is None and rule.exclusive is False  # the model's default; nothing says "only"
@@ -326,6 +328,27 @@ def test_a_non_empty_otherwise_makes_the_rule_exclusive():
     assert not silent.exclusive
     flagged, _, _ = validate_candidate(_candidate().model_copy(update={"exclusive": True}), CHUNK, _schema(), "fp")
     assert flagged.exclusive
+
+
+def test_the_model_must_decide_otherwise_for_every_rule_and_explain_an_empty_one():
+    # Round 2 live: the model left exclusive false on 22 of 22 rules, so no "does not apply" question existed.
+    required = RuleBatch.model_json_schema()["$defs"]["RuleCandidate"]["required"]
+    assert {"otherwise", "otherwise_reason"} <= set(required)
+    assert "otherwise_reason" in build_prompt(_schema(), CHUNK)
+    with pytest.raises(ValueError):
+        RuleCandidate.model_validate({"when": [], "consequence": "c", "quote": "q"})
+
+
+def test_rules_with_neither_otherwise_nor_reason_are_counted_in_the_diagnostics():
+    stated = _candidate(otherwise="מי שמתחת לגיל 21 אינו זכאי", otherwise_reason="")
+    reasoned = _candidate(values=("22",), otherwise="", otherwise_reason="רשימת זכאים בלבד")
+    undecided = _candidate(key="lone", op="eq", values=("true",), quote="חייל בודד זכאי לתוספת", otherwise="", otherwise_reason=" ")
+    result = extract_rules([CHUNK], _schema(), _FakeLLM([stated, reasoned, undecided]), "m")
+    assert len(result.rules) == 3
+    assert result.diagnostics["rules_with_otherwise"] == 1
+    assert result.diagnostics["rules_otherwise_reasoned_empty"] == 1
+    assert result.diagnostics["rules_otherwise_undecided"] == 1
+    assert [rule.exclusive for rule in result.rules] == [True, False, False]
 
 
 def test_hebrew_morphology_variants_of_one_consequence_are_merged_but_other_amounts_are_not():

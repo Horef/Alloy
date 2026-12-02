@@ -196,7 +196,7 @@ def test_generate_personal_command_writes_rules_personas_questions_and_manifest(
         def generate(self, prompt, schema, model, **kwargs):
             calls.append(schema.__name__)
             if schema is RuleBatch:
-                return RuleBatch(rules=[RuleCandidate(when=RULE.when, consequence=RULE.consequence, quote=RULE.quote)])
+                return RuleBatch(rules=[RuleCandidate(when=RULE.when, consequence=RULE.consequence, otherwise="", otherwise_reason="r", quote=RULE.quote)])
             return DRAFT
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")

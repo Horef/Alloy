@@ -14,7 +14,9 @@ never decides applicability; this code does, so expected behavior is reproducibl
 A rule is `exclusive` only when the evidence says the consequence holds ONLY for users meeting the
 conditions (or states what applies to everyone else). Most rules list a group that gets something and
 do not say the rest do not; those are not exclusive, so no "does not apply" answer is ever built
-from them (`personas.rule_personas`, `personal_questions`). A rule's quote must itself name every
+from them (`personas.rule_personas`, `personal_questions`). The model must decide this for every rule:
+`otherwise` and `otherwise_reason` are required and an empty `otherwise` needs a reason; rules with
+neither are counted (`rules_otherwise_undecided`) and kept non-exclusive. A rule's quote must itself name every
 condition (`condition_not_in_quote`): the field label or a value for enums, the number for numbers
 and derived fields, the year for dates, the label for booleans. The same rule found in several chunks is kept once
 (`other_sources` lists where else it was found), and `max_rules` picks rules round-robin across files.
@@ -72,7 +74,12 @@ class RulePredicate(BaseModel):
 class RuleCandidate(BaseModel):
     when: list[RulePredicate] = Field(description="Conditions that must ALL hold for the consequence to apply")
     consequence: str = Field(description="What the evidence says holds when every condition is met, in Hebrew")
-    otherwise: str = Field(default="", description="What the evidence says when they are not met; empty if it does not say")
+    otherwise: str = Field(
+        description="What the evidence says holds when the conditions are not met, in Hebrew; empty only if it says nothing about that",
+    )
+    otherwise_reason: str = Field(
+        description="When otherwise is empty: one short sentence on why the evidence does not say (for example it lists who gets it and is silent about others); else an empty string",
+    )
     exclusive: bool = Field(
         default=False,
         description="True only when the evidence says the consequence holds ONLY for users meeting the conditions, or states what applies otherwise",
@@ -92,6 +99,7 @@ class ProfileRule(BaseModel):
     when: list[RulePredicate]
     consequence: str
     otherwise: str = ""
+    otherwise_reason: str = ""
     exclusive: bool = False
     quote: str
     schema_fingerprint: str = ""
@@ -111,7 +119,14 @@ For each rule:
   false for booleans, numbers as digits, dates as YYYY-MM-DD. Use one predicate per condition; "at
   least 21" is {{key: age, op: gte, values: ["21"]}}. Use "in" for a list of alternatives.
 - consequence: what the evidence says holds when all conditions are met.
-- otherwise: what the evidence says holds when they are not, or an empty string when it does not say.
+- otherwise: DECIDE this for every rule: what the evidence says (or plainly implies) holds for users
+  who do not meet the conditions. Read for it: "only", "בלבד", a closed list of the entitled, an
+  eligibility-criteria section, a list of exemptions, bands that split everyone, a sentence that says
+  what holds for everyone else. Write it in Hebrew ("מי שאינו חייל בודד אינו זכאי לתוספת").
+  Leave it empty ONLY when the evidence says nothing about users outside the conditions.
+- otherwise_reason: required when otherwise is empty: one short sentence on why the evidence does not
+  say (for example: it names who gets the benefit and is silent about everyone else). An empty
+  otherwise with an empty otherwise_reason is an incomplete answer. Empty string when otherwise is given.
 - exclusive: true when the evidence says the consequence holds ONLY for users who meet the conditions,
   or states what applies to everyone else. Signs of exclusive wording: "only", "אך ורק", "רק",
   "בלבד"; a closed list of the people entitled ("זכאים לכך: ..."); an eligibility-criteria section
@@ -462,7 +477,8 @@ def validate_candidate(
     return ProfileRule(
         id=rule_id(when, candidate.consequence, chunk.id), source_id=chunk.id, file=chunk.file,
         location=chunk.location, when=when, consequence=candidate.consequence.strip(),
-        otherwise=candidate.otherwise.strip(), exclusive=candidate.exclusive or bool(candidate.otherwise.strip()),
+        otherwise=candidate.otherwise.strip(), otherwise_reason=candidate.otherwise_reason.strip(),
+        exclusive=candidate.exclusive or bool(candidate.otherwise.strip()),
         quote=candidate.quote.strip(),
         schema_fingerprint=fingerprint,
     ), None, unlisted
@@ -608,6 +624,10 @@ def extract_rules(
         "rules_merged_duplicates": merged,
         "rules_over_max_rules": capped,
         "rules_with_unlisted_values": unlisted,
+        "rules_with_otherwise": sum(bool(rule.otherwise) for rule in rules),
+        "rules_otherwise_reasoned_empty": sum(not rule.otherwise and bool(rule.otherwise_reason) for rule in rules),
+        "rules_otherwise_undecided": sum(not rule.otherwise and not rule.otherwise_reason for rule in rules),
+        "rules_exclusive": sum(rule.exclusive for rule in rules),
         "rejected": dict(sorted(rejected.items())),
         "prefilter": prefilter,
         "schema_fingerprint": fingerprint,

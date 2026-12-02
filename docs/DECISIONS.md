@@ -29,6 +29,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D21 | Code fingerprints hash the import closure of a stage's entry modules (2026-11-16; status: accepted) |
 | D22 | New default models, and a per-role thinking level carried in the model string (2026-12-02; status: provisional - pending a low-vs-medium pilot) |
 | D23 | A stronger verify model for the second-pass check and the second vote (2026-12-02; status: provisional - refines D19 and D20) |
+| D22 | Every rule states what holds otherwise: required `otherwise` and `otherwise_reason`; undecided rules are counted (2026-12-02; status: accepted) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -180,3 +181,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Consequences:** The default `gemini-4-neon` exists only on the Gemini transports: `openai` and `bedrock` configs must set `verify_model = ""` (the README examples do). Cost: about 5% of rows spend neon tokens, so the budget bounds how often a full evaluation can be run. A different verify model makes earlier checkpoints non-resumable; compare with `--soft-compare`. Not run live.
 - **Evidence / source:** `tests/test_evaluator.py` (verify model used for the check and the vote, recorded, empty falls back, cache keys), `tests/test_cli.py`, `tests/test_config.py`; `docs/design/evaluation.md`.
 - **Evidence / source:** `tests/test_evaluator.py` (qualification, modes, disagreement, failure, cache per vote, old records), `tests/test_report.py::test_second_vote_counts_are_summarized_exported_and_shown`, `tests/test_config.py`, `tests/test_cli.py`.
+
+## D22. Every rule states what holds otherwise: required `otherwise` and `otherwise_reason`; undecided rules are counted (2026-12-02; status: accepted)
+- **Context:** Round-2 live runs (WORKLOG 2026-11-09) left `exclusive` false for all 22 corpus A rules, so no "does not apply" question existed there, while corpus B had 10 of 44. The `exclusive` flag and `otherwise` were optional with defaults, so the model could skip the decision without it showing anywhere.
+- **Decision:** `RuleCandidate` requires `otherwise` (what holds when the conditions are not met, in Hebrew) and `otherwise_reason` (why the evidence says nothing, when `otherwise` is empty); the rule prompt tells the model to decide it for every rule and lists where to look. A non-empty `otherwise` still makes the rule exclusive; `exclusive` stays as the model's flag for "only" wording. A rule with an empty `otherwise` and an empty `otherwise_reason` is kept (non-exclusive) and counted as `rules_otherwise_undecided`; `rules_with_otherwise`, `rules_otherwise_reasoned_empty` and `rules_exclusive` are reported too. `ProfileRule.otherwise_reason` stores the reason.
+- **Alternatives:** reject undecided rules - loses rules the model got right in everything else; drop `exclusive` and derive it only from `otherwise` - the flag still marks "only" wording where nothing sensible can be written for `otherwise`; infer exclusivity in code from keywords - brittle in Hebrew.
+- **Consequences:** The rule prompt and `RuleCandidate` schema change, so cached rule candidates are not reused (the `profile_rules` key hashes the prompt); old `profile_rules.jsonl` files still load (`otherwise_reason` defaults to empty). Whether the share of exclusive rules rises is not measured: no live run yet (offline fake-LLM tests only).
+- **Evidence / source:** `tests/test_conditions.py::test_the_model_must_decide_otherwise_for_every_rule_and_explain_an_empty_one`, `::test_rules_with_neither_otherwise_nor_reason_are_counted_in_the_diagnostics`.
