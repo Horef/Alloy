@@ -1,13 +1,20 @@
 # Status
 Updated 2026-11-15. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
 
+## Workstreams
+| Workstream | Where | State | Next |
+|---|---|---|---|
+| Personalized questions (steps 1-4 built; offline-tested only) | `docs/plans/personalized-questions.md` | in progress; round 2 not re-run live; step 5 blocked on the platform upload (D17) | Next actions item 6 |
+| Architecture review backlog (2026-11-15) | `docs/plans/improvement-backlog.md` | proposed; nothing decided or built | quick wins F1, E5, E3, E10, I-fp |
+
+Done: see "Works (verified)" below; finished lines move here with a pointer to their folder or write-up.
+
 ## Works (verified)
 | Capability | How verified |
 |---|---|
 | Targeted second judge vote on uncertain rows (D20, `evaluation.second_vote`, `--second-vote`; default `harsher`) | `python -m pytest -q` → 486 passed (offline, fake judge: qualifying and non-qualifying rows, harsher/lenient/off, disagreement flag, failed second vote, call cache per vote, old records load, report/CSV/summary counts), 2026-11-09, branch `feat/judge-second-vote`, not merged. **Not run live**: the cost (about 42 of 842 rows) and the effect on noise are estimates from the noise study |
 | Judge second pass (D19): a re-check of every contradicted claim against its quoted text plus claim-targeted KB passages | `python -m pytest -q` → 454 passed (offline, fake LLMs); live `evaluate-file` v4 on the two golden sets, 2026-11-09, no judge errors: corpus A 3 claims checked, 3 confirmed; corpus B 11 checked, 9 confirmed, 2 overturned (one row, a hand-confirmed false positive; corpus A ROW00243, first hand-reviewed as a false positive, is a real error: the passage limits single rooms to lone combatants, the answer says lone soldiers); each corpus's `calibration_check.md` (v3 → v4). Not re-run for noise: unchanged rows swap between `correct_answer` and `partial_too_much`, and two hand-audited real hallucinations (corpus B) lost their false claim in the first pass. See WORKLOG |
 | Judge calibration (D18): hallucination needs a quoted contradiction; `--documents` evidence; `requires_verification` flag | `python -m pytest -q` → 366 passed (offline); live `evaluate-file` on two golden sets, 2026-11-09: hallucinations 7 → 3 and 22 → 9, 27 of 29 hand-audited rows agree (WORKLOG 2026-11-09). The quote is model output, not machine-checked |
-|---|---|
 | All CLI workflows (`convert-pdf`, `plan`, `generate`, `review-export`/`review-merge`, `reground`, `revary`, `add-broad`, `evaluate`, `evaluate-file`, `generate-prompt`, `report`) | Offline suite with fake LLMs: `python -m pytest -q` → **342 passed** in 2.2 s, 2026-11-01 (`python` from `AGENTS.local.md`, Python 3.13) |
 | Project map and doc checks (`tools/docmap.py`, skill 5.6.0; includes the `calls`, `deps` and `map` code-graph commands) | `python tools/docmap.py check` → 0 errors, 0 warnings, 2026-11-06; every doc in `docs/` has a Status line (verified dates are last-edit dates, not a fresh read) |
 | Shareable checkout: machine facts only in the git-ignored `AGENTS.local.md` | `git check-ignore -v AGENTS.local.md` → `*.local.md`; `docmap.py check` finds no home paths in AGENTS.md, shims, READMEs or code headers, 2026-10-23 |

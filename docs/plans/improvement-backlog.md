@@ -74,7 +74,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   acceptance function.
 - **S3 (P2, M). Five duplicate checks with different rules** (window, cross-topic, variants, broad,
   merge), each re-tokenizing the whole pool per candidate: one duplicate index (token sets + vectors)
-  with the policy stated per caller. Settle D1 below at the same time.
+  with the policy stated per caller. Settle DR1 below at the same time.
 - **S4 (P3, S-M). Dead options and repeated plumbing:** `generation.batch_chunks` is read by nothing
   but is in the resume signature; `cluster_evidence_ids(same_file_only, cross_file_only)` and
   `max_shared_entity_pairs` have no caller; largest-remainder allocation is written three times;
@@ -110,11 +110,11 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   hard part.
 
 ### Doc drift
-- **D1.** `generation.md` says variants are deduplicated only against variants; the lexical check also
+- **DR1.** `generation.md` says variants are deduplicated only against variants; the lexical check also
   runs against canonical and excluded questions (~1871). Decide which is intended.
-- **D2 (fixed with I-fp).** `generation.md` said the resume signature covers the implementation; it is
+- **DR2 (fixed with I-fp).** `generation.md` said the resume signature covers the implementation; it is
   `graph_build_fingerprint()` only. See I-fp.
-- **D3.** ARCHITECTURE says questions are accepted only on verbatim quotes; broad questions carry none.
+- **DR3.** ARCHITECTURE says questions are accepted only on verbatim quotes; broad questions carry none.
   `generation.md` 11.2 omits the whole-corpus fallback (F4). Its Status date predates its content.
 
 ---
