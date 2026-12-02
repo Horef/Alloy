@@ -1,6 +1,6 @@
 # 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`)
 
-Status: current (verified 2026-11-09)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 The full plan, with research and the stages still to build, is
@@ -105,7 +105,7 @@ the constraints forbid (age 22 with a 12-year-old child) is thus not generated, 
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
 (section 22.4); `PERSONA_VERSION` 3 marks this behavior in the cache keys.
 
-## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`)
+## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`, `hebrew_numbers.py`)
 
 **Rule extraction.** `extract_rules` shows each chunk the schema's condition fields (key, label,
 type, listed values, derived fields) and asks for rules `{when: [predicate], consequence, otherwise,
@@ -135,14 +135,21 @@ kept as non-exclusive and counted (`rules_otherwise_undecided`; `rules_with_othe
 question shows up in the diagnostics instead of silently producing no "does not apply" questions.
 
 The quote check is a floor, not a proof, and is cheap on purpose: an enum predicate needs the field's
-distinctive label words or a listed value, a boolean the label, a number or derived predicate the
-number (for an ordered operator also its neighbour, since "מעל 24" is `gte 25`; a threshold of 0 or
-1 may instead be stated by the label, as in "is a parent"), a date the year. Words are compared by
-stem (Hebrew prefixes and plural endings ignored). Known false rejections: a synonym the schema does
-not list (the text says "גברים", the value is `זכר`) and a table row naming the value only by a
+distinctive label words or a listed value or alias, a boolean the label, a number or derived predicate
+the number as digits or as a Hebrew number word (`hebrew_numbers.py`: שנתיים, שש, עשרים ושלוש; for an
+ordered operator also its neighbour, since "מעל 24" is `gte 25`), a date the year. A threshold of 0 or
+1 must also stand within three words of a word of the field ("ילד אחד", "אין לו ילדים"; D26): the
+field word alone no longer states it, which had accepted a paragraph that merely mentions a child for
+`numberOfChildren >= 1`. Thresholds of 2 or more may stand anywhere, since quotes like "מי שמלאו לו 18"
+do not repeat the field word. Words are compared by stem
+(Hebrew prefixes and plural endings ignored), except that a word whose stem fits the aliases of two
+values (חייל for זכר, חיילת for נקבה) names a value only as that value's exact word, so a plural
+or a gender-neutral "חיילים" names neither gender. Known false rejections: a synonym the schema does
+not list (the text says "גברים", the value is `זכר`), a number written as a fraction or an ordinal,
+and a table row naming the value only by a
 section heading. Synonyms are now covered by schema `aliases` (section 22.2). On the 44 candidates cached from the pilot (made with the older prompt, which did
 not ask for a quote naming every condition) it rejects 20 and keeps 23 plus one merged duplicate;
-the new prompt should reject fewer.
+the new prompt should reject fewer. That count predates D26 and was not re-measured.
 
 **Duplicates and the cap.** A rule found in several chunks (same canonical `when`, equal or
 similar consequence, threshold `SAME_CONSEQUENCE` 0.6) is kept once, the first in file order, with

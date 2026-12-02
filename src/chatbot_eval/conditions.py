@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field
 
 from .documents import Chunk
 from .generator import _quote_normalized
+from .hebrew_numbers import NumberMention, find_numbers, tokenize
 from .llm import StructuredLLM
 from .profiles import ProfileField, ProfileSchema, derive, profile_value, schema_fingerprint
 from .retrieval import dedup_tokens, token_similarity
@@ -328,15 +329,73 @@ def _distinctive_label_words(schema: ProfileSchema, label: str) -> str:
     return " ".join(word for word in own if counts[word] <= 1) or label
 
 
+_NEAR_TOKENS = 3  # a 0 or 1 threshold must be this close to a word of the field
+_NEGATIONS = {"אין", "אינו", "אינה", "ללא", "בלי", "לא"}
+
+
+def _exact_form(token: str, word: str) -> bool:
+    """Whether the token is the word itself, apart from prefix letters (חייל is not חיילת or חיילים)."""
+    return bool(_forms(token) & _forms(word))
+
+
+def _value_words(item: ProfileField, values: list[str]) -> dict[str, list[str]]:
+    """Every value the field can take, with the words that name it: the value and its aliases."""
+    names = dict.fromkeys([*item.values, *values])
+    return {name: [name, *item.aliases.get(name, [])] for name in names}
+
+
+def _value_named(value: str, named: dict[str, list[str]], words: set[str]) -> bool:
+    """Whether the text names `value` by one of its words, ignoring words that two values share a stem on.
+
+    A word whose stem fits the words of several values (חייל/חיילת, one for each gender) names a value
+    only when it is exactly one of that value's words; a plural or other form names none of them.
+    """
+    def token_names(token: str, word: str, owner: str) -> bool:
+        if not _same_stem(word, token):
+            return False
+        sharing = {
+            other for other, other_words in named.items()
+            if any(_same_stem(candidate, token) for form in other_words for candidate in _WORD.findall(_quote_normalized(form)))
+        }
+        return len(sharing - {owner}) == 0 or _exact_form(token, word)
+
+    def form_named(form: str) -> bool:
+        parts = _WORD.findall(_quote_normalized(form))
+        return bool(parts) and all(any(token_names(token, part, value) for token in words) for part in parts)
+
+    return any(form_named(form) for form in named.get(value, [value]))
+
+
+def _number_is_stated(
+    candidate: float, mentions: list[NumberMention], tokens: list[str], label_positions: list[int],
+) -> bool:
+    """A number the text gives: a threshold of 2 or more anywhere, 0 or 1 only beside a word of the field."""
+    hits = [mention for mention in mentions if mention.value == candidate]
+    if abs(candidate) >= 2:
+        return bool(hits)
+    if any(
+        mention.start - position <= _NEAR_TOKENS and position - (mention.end - 1) <= _NEAR_TOKENS
+        for mention in hits for position in label_positions
+    ):
+        return True
+    return candidate == 0 and any(
+        _forms(token) & _NEGATIONS and any(abs(index - position) <= _NEAR_TOKENS for position in label_positions)
+        for index, token in enumerate(tokens)
+    )
+
+
 def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str) -> bool:
     """Whether the (already valid) predicate's condition is named in `quote`, by cheap textual signs.
 
     Words are compared by stem, so Hebrew prefixes and plural endings do not matter. Enum
-    predicates need a listed value, one of its schema `aliases` or the label's distinctive words;
-    booleans the label's distinctive words or a `label_aliases` word; number and derived predicates
-    the number (an ordered operator also its neighbour: "מעל 24" may be `gte 25`), or, for a
-    threshold of 0 or 1 ("is a parent", "certificate still valid"), the label words; date predicates
-    the year. The check is a floor, not a proof: it catches a quote that never mentions the
+    predicates need a listed value, one of its schema `aliases` or the label's distinctive words; a
+    word that two values share a stem on (חייל/חיילת) names a value only as its exact word.
+    Booleans need the label's distinctive words or a `label_aliases` word. Number and derived
+    predicates need the number, as digits or as a Hebrew number word (שנתיים, שש, עשרים ושלוש; an
+    ordered operator also accepts its neighbour: "מעל 24" may be `gte 25`). A 0 or 1 ("is a parent",
+    "certificate still valid") also needs it within a few words of a word of the field, and 0 may
+    be a negation there ("אין לו ילדים"); a field word alone states no number. Date predicates
+    need the year. The check is a floor, not a proof: it catches a quote that never mentions the
     condition, and wrongly rejects a condition the quote words with a synonym the schema does not
     list (add it to `aliases`).
     """
@@ -350,23 +409,28 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     named = item or derived
     label = _distinctive_label_words(schema, named.label)
     label_forms = [label, *named.label_aliases]
-    numbers = set(_NUMBER_TOKEN.findall(text))
     if kind == "number":
+        tokens = tokenize(text)
+        mentions = find_numbers(text)
+        label_words = [word for form in label_forms for word in _WORD.findall(_quote_normalized(form))]
+        label_positions = [
+            index for index, token in enumerate(tokens)
+            if len(token) >= 3 and any(_same_stem(token, word) for word in label_words)
+        ]
         for value in values:
             number = _parse_number(value)
             near = (number - 1, number, number + 1) if predicate.op in _ORDERED else (number,)
-            if any(f"{candidate:g}" in numbers for candidate in near):
+            if any(_number_is_stated(candidate, mentions, tokens, label_positions) for candidate in near):
                 return True
-        return all(abs(_parse_number(value)) <= 1 for value in values) and any(
-            _words_in(form, words, every=False) for form in label_forms
-        )
+        return False
     if kind == "date":
-        return any(value[:4] in numbers for value in values)
+        return any(value[:4] in set(_NUMBER_TOKEN.findall(text)) for value in values)
     if any(_words_in(form, words) for form in label_forms):
         return True
-    return kind == "enum" and any(
-        _words_in(form, words) for value in values for form in [value, *item.aliases.get(value, [])]
-    )
+    if kind != "enum":
+        return False
+    words_by_value = _value_words(item, values)
+    return any(_value_named(value, words_by_value, words) for value in values)
 
 
 def _compare(op: str, actual: Any, expected: Any) -> bool:

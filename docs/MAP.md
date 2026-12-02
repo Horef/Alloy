@@ -22,6 +22,7 @@ symbols of the repo).
     - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. · imported by 6
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 13
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 4
+    - `hebrew_numbers.py` — Hebrew number words: find the numbers a text states, as digits or as words, with their token positions. · imported by 2
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 2
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 8
@@ -59,6 +60,7 @@ symbols of the repo).
   - `test_generator.py` — Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants.
   - `test_graph.py` — Tests for graph: Hebrew entity normalization, edges, entity and theme clustering, evidence walks.
   - `test_graph_build.py` — Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels.
+  - `test_hebrew_numbers.py` — Tests of the Hebrew number-word helper: single words, prefixes, dual forms and compound numbers.
   - `test_history.py` — Tests for history loaders: output directories, legacy records, insights status and run contracts.
   - `test_insights.py` — Tests for insights: evidence validation, the prompt budget, and embedding insights in the report.
   - `test_io.py` — Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing.

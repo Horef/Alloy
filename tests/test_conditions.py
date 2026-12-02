@@ -112,6 +112,55 @@ def test_every_condition_must_be_named_in_the_quote():
     assert validate_candidate(dated, year_chunk, schema, "fp")[1] is None
 
 
+def _number_schema() -> ProfileSchema:
+    return ProfileSchema.model_validate({"fields": [
+        {"key": "children", "label": "מספר ילדים", "type": "number", "label_aliases": ["הורה"]},
+        {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},
+        {"key": "valid", "label": "תעודה בתוקף", "type": "number"},
+    ], "derived": [{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since"}]})
+
+
+@pytest.mark.parametrize("key, op, value, quote, stated", [
+    ("age", "gte", "21", "מי ששירת שנתיים", False),  # 21 is not 2
+    ("age", "gte", "2", "מי ששירת שנתיים", True),  # a number word, with no field word needed
+    ("children", "gte", "6", "משפחה עם שש ילדים ומעלה", True),
+    ("children", "gte", "3", "משפחה עם שלושה ילדים", True),
+    ("children", "gte", "3", "משפחה עם ארבעה ילדים", True),  # gte 3 may be worded "more than three"
+    ("children", "gt", "2", "משפחה עם שלושה ילדים", True),  # the neighbour rule works for words too
+    ("children", "gte", "5", "משפחה עם שלושה ילדים", False),
+    ("age", "gte", "23", "מי שמלאו לו עשרים ושלוש", True),
+    ("age", "gte", "12", "שנים עשר חודשים", True),
+    ("children", "gte", "1", "מי שיש לו ילד אחד", True),  # 0/1: a number word next to the field word
+    ("children", "gte", "1", "מי שיש לו 1 ילדים", True),
+    ("children", "gte", "1", "משפחה עם ילד זכאית לתוספת", False),  # the label word alone no longer states 1
+    ("children", "gte", "1", "ילדים מעל גיל 18 זכאים. אחד מהם יקבל", False),  # a number far from the field word
+    ("children", "gte", "1", "הורה לילד זכאי", False),  # an alias alone is no threshold either
+    ("children", "gte", "1", "מי שיש לו ילד אחד בגיל 21 ומעלה זכאי", True),
+    ("children", "eq", "0", "מי שאין לו ילדים", True),  # zero is negation next to the field word
+    ("children", "eq", "0", "מי שאין לו כל כוונה", False),
+    ("valid", "gte", "1", "תעודה בתוקף", False),
+])
+def test_a_number_condition_needs_its_number_or_number_word(key, op, value, quote, stated):
+    schema = _number_schema()
+    assert predicate_stated(schema, RulePredicate(key=key, op=op, values=[value]), quote) is stated
+
+
+def test_a_gender_alias_sharing_a_stem_names_only_its_own_value():
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "sex", "label": "מין", "type": "enum", "values": ["זכר", "נקבה"],
+         "aliases": {"זכר": ["חייל"], "נקבה": ["חיילת"]}},
+    ]})
+
+    def stated(value, quote):
+        return predicate_stated(schema, RulePredicate(key="sex", op="eq", values=[value]), quote)
+
+    assert stated("זכר", "חייל בקבע זכאי") and not stated("נקבה", "חייל בקבע זכאי")
+    assert stated("נקבה", "חיילת בקבע זכאית") and not stated("זכר", "חיילת בקבע זכאית")
+    assert stated("זכר", "לחייל בקבע") and not stated("נקבה", "לחייל בקבע")  # prefixes still ignored
+    assert not stated("זכר", "חיילים בקבע זכאים") and not stated("נקבה", "חיילים בקבע זכאים")  # a plural names neither
+    assert stated("זכר", "חייל וחיילת") and stated("נקבה", "חייל וחיילת")
+
+
 def test_evaluation_is_exact_on_the_birthday_and_none_when_a_field_is_missing():
     rule = _rule(("age", "gte", ["21"]))
     on_birthday = {"birth": "27/10/2005"}  # turns 21 on AS_OF

@@ -41,6 +41,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, validation, variants. | `cli`, `conditions`, `personal_questions`, `test_contracts` (+2) |
 | `graph.py` | Corpus knowledge graph for grounded question generation. | `cache`, `cli`, `evaluator`, `generator` (+9) |
 | `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `cli`, `test_contracts`, `test_generator`, `test_graph_build` |
+| `hebrew_numbers.py` | Hebrew number words: find the numbers a text states, as digits or as words, with their token positions. | `conditions`, `test_hebrew_numbers` |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `cli`, `test_history` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `cli`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `cli`, `results_io`, `review`, `test_cli` (+4) |
