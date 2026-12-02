@@ -198,6 +198,31 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
 - **S-cfg (P3, S). Config surface:** 105 keys in `config.example.toml` across 8 sections. Audit which
   are read only to be copied (S4) or never changed from default in any run manifest, and drop or
   hide them; every removal needs the guarded README table update.
+  **Audit (2026-12-02, no removals; the owner decides).** `Settings` has 112 fields (after S4 removed
+  `batch_chunks`). Method: `dataclasses.fields(Settings)`, a word search for each name in every
+  `src/` module except `config.py`, and `load_settings(config.example.toml)` compared with each default.
+  - *Read where:* every field is read outside `config.py`, so none is dead after S4. Eleven are read
+    only inside `config.py` properties (`generation_model`, the seven `planning_*`, and the three
+    `*_thinking_level`, through `generation_target`, `judge_target`, `verify_target` and
+    `planning_parameters`).
+  - *Non-default in a tracked example:* never. 51 fields have no default (every config must set them;
+    the example sets them) and the other 61 equal their default in `config.example.toml`, the only tracked
+    config (`profile_schema.example.toml` is a different file). Run manifests and real configs are
+    git-ignored, so "never changed in any run" cannot be checked from the repository; the owner would have to
+    scan their own run manifests.
+  - *Read by one command only (candidates to hide behind a section or to fix as constants; not
+    done):*
+
+    | Group | Keys | Read in |
+    |---|---|---|
+    | Judge and chatbot limits | `chatbot_max_retries`, `chatbot_retry_base_seconds`, `chatbot_pacing_seconds`, `chatbot_max_response_bytes`, `chatbot_require_json_content_type`, `judge_max_answer_chars`, `judge_max_context_chars`, `judge_max_evidence_chars`, `judge_kb_passages`, `judge_verify_false_claims`, `judge_verify_evidence_chars`, `judge_claim_passages`, `second_vote_numbers`, `insights_max_prompt_chars` | `commands/evaluate.py` |
+    | Prompt size caps | `prompt_max_document_chars`, `prompt_max_evaluation_chars`, `prompt_max_auxiliary_chars`, `prompt_instruction_profile`, `prompt_answer_policy` | `commands/generate.py` |
+    | Graph and topics | `graph_extraction_batch_chunks`, `min_cluster_edge_weight`, `topic_mode`, `extract_themes`, `max_theme_vocabulary`, `cache_directory`, `embedding_dimensions` | `commands/common.py` |
+    | Conversion | the seven `conversion_*` keys | `commands/convert.py` |
+    | Personalization | the seven `personalization_*` keys | `commands/personal.py` |
+    | Generation internals | `min_topic_questions`, `max_topic_share`, `completeness_evidence_limit`, `broad_questions` | `generator.py` |
+    | Transport | `openai_auth_header`, `openai_structured_output`, `bedrock_max_tokens`, `gemini_request_timeout_seconds` | `llm_providers.py` |
+
 - **I-live (P2, S). ADD opt-in live smoke tests** (`pytest -m live`, skipped by default) for the
   `gemini`, `openai` and `bedrock` transports (STATUS action 4): one tiny structured call each,
   checking schema output, retries and quota logging.
