@@ -4,8 +4,8 @@ Updated 2026-12-02. Snapshot only - overwrite each session; history is in `docs/
 ## Workstreams
 | Workstream | Where | State | Next |
 |---|---|---|---|
-| Personalized questions | `docs/plans/personalized-questions.md` | round 4 run live on corpora A and B (medium); steps 5-6 built offline | owner reviews the v4 Excel files and the schema suggestions; fix duplicate merge and band-edge personas; first live evaluation with `--persona-delivery prompt_prefix` |
-| Architecture review backlog | `docs/plans/improvement-backlog.md` | all items built except E2 (waits for the live v5 judge run) | v5 judge run, then decide E2 |
+| Personalized questions | `docs/plans/personalized-questions.md` | round 5 merged (D56-D58); corpus schemas extended with cookie-database fields; round-5 live run in progress | review the v5 sets and Excel; owner confirms the approximate field mappings; first live evaluation with `--persona-delivery prompt_prefix` |
+| Architecture review backlog | `docs/plans/improvement-backlog.md` | all items built except E2; live v5 judge run done on corpus A | v5 on corpus B, then decide E2 |
 | Corpus D question set (76 PDFs, up to 800 questions) | git-ignored corpus folder | converted (converter v2); `plan` running | `generate --plan` on a fresh daily quota |
 
 Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG 2026-12-02).
@@ -13,7 +13,8 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 ## Works (verified)
 | Capability | How verified |
 |---|---|
-| Whole offline suite after waves 1-3, the refactors and D51 | `python -m pytest -q` → 738 passed, 4 live tests deselected; `python tools/docmap.py check` → 0 errors, 2026-12-02 |
+| Whole offline suite after waves 1-3, the refactors, D51 and personal rounds 4-5 | `python -m pytest -q` → 773 passed, 4 live tests deselected; `python tools/docmap.py check` → 0 errors, 2026-12-02 |
+| Live v5 judge on corpus A (Hydrogen low, Neon verify model, second vote, all checks) | 2026-12-02, 328 rows, 0 judge errors, 3.82M Hydrogen + 95k Neon tokens: all 7 audited rows agree; noise floor 3.9% on identical answers; second vote on 4 rows (1.4%); E7 then over-counted `partial_too_much` (fixed: a missed point outranks extra claims) |
 | Gemini 4 models with per-role thinking levels (D22, D51: generation `medium`, judge and conversion `low`); Neon as `verify_model` for the D19 check and D20 vote (D23) | Offline tests; live: judge pilot on 37 corpus A golden rows (low = medium on 36/37 and all 7 audited rows), personal generation on corpus A at both levels, 2026-12-02. Neon not yet used live |
 | Personalized questions rounds 3-4 (D24-D26, D52-D55): required `otherwise`, `min_age`/`date_gap`/`absent_when` persona constraints, Hebrew number words, unexpressed conditions skip a rule, clarifications name the decision | Live `generate-personal` round 4 (medium, concurrency 6), 2026-12-02: corpus A 62 questions, 25-question read 24 OK / 1 weak / 0 wrong; corpus B 179 questions, 19 OK / 6 weak / 0 wrong; no under-age recruits (round 3: 15 and 19 personas). Owner Excel files in each corpus's `outputs/personal-v4-20261202/` |
 | PDF conversion converter v2: Hebrew text layers without spaces no longer reject correct transcriptions | Corpus D (1,556 pages): local fallback 38% → 11% after re-verifying from the call cache (0.4M tokens), 2026-12-02 |
