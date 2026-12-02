@@ -644,7 +644,7 @@ Rejection counts are written to operational logs at `INFO` level and to the revi
 | `--documents DIR` | required | Root folder scanned recursively for supported documents. |
 | `--output DIR` | `outputs/questions` | Destination for the silver CSV and JSONL. |
 | `--max-questions N` | config value | Positive total question ceiling. |
-| `--topic TEXT` | unset | Give only the requested topic a non-zero quota. A discovered exact match reuses its mapped evidence. |
+| `--topic TEXT` | unset | Give only the requested topic a non-zero quota. A discovered exact match reuses its mapped evidence; otherwise the evidence is the 12 best lexical matches for the text, and a text no chunk matches is an error. The match kind is in `generation_diagnostics.json` (`requested_topic`). |
 | `--topic-count N` | total ceiling | Maximum requested questions for `--topic`, capped by `--max-questions`. No effect without `--topic`. |
 | `--unanswerable-ratio R` | config value | Per-run boundary-question ratio in `[0, 1)`. |
 | `--user-variation-ratio R` | config value | Share of the total budget used for derived user variants; `[0, 1)`. Set to `0` for canonical-only generation. |
@@ -750,7 +750,9 @@ without flattening.
 
 `generation_diagnostics.json` records the requested and accepted totals, accepted distributions,
 candidate rejection counts, unallocated capacity and its reason, topic quotas, and the source IDs
-actually rendered for each topic. The same object is embedded in `run_manifest.json`, and the
+actually rendered for each topic. `degraded` lists embedding features switched off after repeated
+failures (`dense_retrieval_disabled`, `semantic_dedup_disabled`; empty when none), because those
+change the result. The same object is embedded in `run_manifest.json`, and the
 artifact is listed in the manifest output inventory with its size and SHA-256 hash. A
 `boundary_evidence_scope` value of `cluster_excerpts` means boundary candidates were checked only
 against the excerpts rendered for their generation calls; it does not claim that every passage in

@@ -20,8 +20,11 @@ reviewer source hints.
 - **Fusion:** reciprocal rank fusion, `score = Σ 1 / (60 + rank)`, with k = 60 as in the original
   paper [R10]. RRF needs no score calibration between BM25 and cosine, which is why it is the standard
   way to combine them.
-- **Failure mode:** any embedding failure logs a warning and permanently falls back to lexical
-  ranking for that run; it never fails generation.
+- **Failure mode:** an embedding call is retried (3 attempts, growing pause) before it counts as a
+  failure; a persistent one logs a warning and falls back to lexical ranking (and lexical-only
+  duplicate checks) for the rest of the run, and never fails generation. Because the fallback changes
+  results, `generation_diagnostics.json` records it under `degraded` (`dense_retrieval_disabled`,
+  `semantic_dedup_disabled`, each with the error type), and so does the run manifest.
 
 Embeddings are cached in `<cache>/embeddings/<identity>.jsonl`, keyed by the SHA-256 of the text, in
 a file whose name encodes model, dimensions, transport, and endpoint.

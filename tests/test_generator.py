@@ -1546,3 +1546,75 @@ def test_broad_evidence_is_ranked_inside_the_cited_files_not_the_corpus_top_60()
     )
     assert questions and "מענק חודשי לעובד בודד" in questions[0].reference_claims
     assert rejected["broad_point_unsupported"] == 0
+
+
+def _topic_options(**overrides):
+    return GenerationOptions(
+        max_questions=1, batch_chunks=1, min_topic_questions=1, max_topic_share=1, unanswerable_ratio=0,
+        max_candidate_rounds=1, requested_topic="חופשת מחלה", max_cluster_nodes=2, context_nodes=0, **overrides,
+    )
+
+
+def test_requested_topic_unmatched_by_any_chunk_fails_instead_of_using_the_whole_corpus():
+    import pytest
+
+    chunks = [Chunk(f"a#{n:02d}", "a.md", "d", f"סעיף {n} על הסכמי עבודה") for n in range(1, 6)]
+
+    class NeverCalledLLM:
+        def generate(self, prompt, schema, model):
+            raise AssertionError("no call may run for a topic nothing matches")
+
+    with pytest.raises(ValueError, match="matches no document"):
+        SilverSetGenerator(NeverCalledLLM(), "m").generate(
+            chunks, _topic_options(), bundle=_bundle(chunks, [("נושא", 5, [c.id for c in chunks])]),
+        )
+
+
+def test_requested_topic_seeds_rank_rare_terms_above_common_ones():
+    prompts: list[str] = []
+
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            prompts.append(prompt)
+            return QuestionBatch(questions=[])
+
+    common = [Chunk(f"a#{n:02d}", "a.md", "d", f"חופשת קיץ מספר {n} לכל העובדים") for n in range(1, 21)]
+    rare = Chunk("z#1", "z.md", "d", "תנאי מחלה מיוחדים לעובדים")
+    chunks = common + [rare]
+    generator = SilverSetGenerator(FakeLLM(), "m")
+    generator.generate(chunks, _topic_options(), bundle=_bundle(chunks, [("נושא", 5, [c.id for c in common])]))
+    assert any("תנאי מחלה מיוחדים" in prompt for prompt in prompts)
+    assert generator.last_generation_diagnostics["requested_topic"]["match"] == "retrieval"
+
+
+def test_embedding_failure_is_retried_and_only_a_persistent_one_disables_dedup_and_is_reported(monkeypatch):
+    monkeypatch.setattr("chatbot_eval.retrieval._EMBED_RETRY_DELAY", 0.0)
+
+    class FlakyOnce:
+        calls = 0
+
+        def embed(self, texts):
+            FlakyOnce.calls += 1
+            if FlakyOnce.calls == 1:
+                raise RuntimeError("429")
+            return [[1.0, 0.0] for _ in texts]
+
+    class Broken:
+        def embed(self, texts):
+            raise RuntimeError("down")
+
+    class NoLLM:
+        pass
+
+    flaky = SilverSetGenerator(NoLLM(), "m", embedder=FlakyOnce())
+    assert flaky._semantic_duplicate("שאלה", ["שאלה אחרת"], 0.9) is True
+    assert flaky._degraded_summary() == {}
+
+    broken = SilverSetGenerator(NoLLM(), "m", embedder=Broken())
+    assert broken._semantic_duplicate("שאלה", ["שאלה אחרת"], 0.9) is False
+    assert broken._degraded_summary() == {"semantic_dedup_disabled": "RuntimeError"}
+
+    chunks = [Chunk("a#1", "a.md", "d", "מילה נדירה כאן")]
+    dense = SilverSetGenerator(NoLLM(), "m", embedder=Broken())
+    dense._retriever(chunks).rank("מילה", 1)
+    assert dense._degraded_summary() == {"dense_retrieval_disabled": "RuntimeError"}

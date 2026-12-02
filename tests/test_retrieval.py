@@ -48,7 +48,8 @@ def test_retriever_matches_prefixed_words_and_omits_unrelated_chunks():
     assert [c.id for c in ranked] == ["a#1"]
 
 
-def test_retriever_fuses_dense_ranking_and_survives_embedding_failure():
+def test_retriever_fuses_dense_ranking_and_survives_embedding_failure(monkeypatch):
+    monkeypatch.setattr("chatbot_eval.retrieval._EMBED_RETRY_DELAY", 0.0)
     chunks = [
         Chunk("a#1", "a.md", "d", "מילה נדירה כאן"),
         Chunk("b#1", "b.md", "d", "טקסט אחר לגמרי"),
@@ -90,3 +91,29 @@ def test_retriever_does_not_match_words_that_only_share_a_stem():
         Chunk("b#1", "b.md", "d", "זכויות הורה לילד"),
     ]
     assert [c.id for c in ChunkRetriever(chunks).rank("מה מגיע להורה?", 5)] == ["b#1"]
+
+
+def test_a_transient_embedding_failure_is_retried_and_a_persistent_one_is_recorded(monkeypatch):
+    monkeypatch.setattr("chatbot_eval.retrieval._EMBED_RETRY_DELAY", 0.0)
+    chunks = [Chunk("a#1", "a.md", "d", "מילה נדירה כאן"), Chunk("b#1", "b.md", "d", "טקסט אחר לגמרי")]
+
+    class FlakyOnce:
+        calls = 0
+
+        def embed(self, texts):
+            FlakyOnce.calls += 1
+            if FlakyOnce.calls == 1:
+                raise RuntimeError("429")
+            return [[1.0, 0.0] if "אחר" in text or "שאלה" in text else [0.0, 1.0] for text in texts]
+
+    retriever = ChunkRetriever(chunks, FlakyOnce())
+    assert [c.id for c in retriever.rank("שאלה בלי מילים משותפות", 2)] == ["b#1", "a#1"]
+    assert retriever.dense_disabled == ""
+
+    class Broken:
+        def embed(self, texts):
+            raise RuntimeError("down")
+
+    retriever = ChunkRetriever(chunks, Broken())
+    retriever.rank("מילה נדירה", 2)
+    assert retriever.dense_disabled == "RuntimeError"

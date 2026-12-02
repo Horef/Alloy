@@ -57,7 +57,7 @@ from .models import (
 )
 from .progress import track
 from .planning import information_units
-from .retrieval import ChunkRetriever, Embedder, cosine, dedup_tokens, token_similarity
+from .retrieval import ChunkRetriever, Embedder, cosine, dedup_tokens, embed_with_retry, token_similarity
 
 logger = logging.getLogger(__name__)
 
@@ -986,6 +986,7 @@ class SilverSetGenerator:
         # Kept as a diagnostic side channel so the existing return API remains
         # compatible while callers can inspect bounded-generation shortfalls.
         self.last_generation_diagnostics: dict = {}
+        self._degraded: dict[str, str] = {}
         self._retriever_key: tuple | None = None
         self._retriever_value: ChunkRetriever | None = None
         # Topic workers keep their own state; this only guards failure counters shared with variations.
@@ -996,8 +997,18 @@ class SilverSetGenerator:
         key = tuple((chunk.id, len(chunk.text)) for chunk in chunks)
         with self._retriever_lock:
             if self._retriever_value is None or self._retriever_key != key:
+                self._note_dense_state()
                 self._retriever_key, self._retriever_value = key, ChunkRetriever(chunks, self.embedder)
             return self._retriever_value
+
+    def _note_dense_state(self) -> None:
+        if self._retriever_value is not None and self._retriever_value.dense_disabled:
+            self._degraded.setdefault("dense_retrieval_disabled", self._retriever_value.dense_disabled)
+
+    def _degraded_summary(self) -> dict[str, str]:
+        """Embedding features that were switched off after repeated failures, with the error type."""
+        self._note_dense_state()
+        return dict(self._degraded)
 
     def _map_parallel(self, function, items: list, workers: int, description: str) -> list[tuple]:
         """``[(item, function(item))]`` in input order, computed by up to ``workers`` threads."""
@@ -1037,19 +1048,24 @@ class SilverSetGenerator:
         if self.embedder is None or not texts:
             return
         try:
-            self.embedder.embed(texts)
+            embed_with_retry(self.embedder, texts)
         except Exception as exc:
             logger.warning("semantic_dedup_failed error_type=%s; using lexical dedup only", type(exc).__name__)
+            self._disable_semantic_dedup(exc)
+
+    def _disable_semantic_dedup(self, exc: Exception) -> None:
+        with self._lock:
             self.embedder = None
+            self._degraded.setdefault("semantic_dedup_disabled", type(exc).__name__)
 
     def _semantic_duplicate(self, question: str, pool: list[str], threshold: float) -> bool:
         if self.embedder is None or not pool:
             return False
         try:
-            vectors = self.embedder.embed([question, *pool])
+            vectors = embed_with_retry(self.embedder, [question, *pool])
         except Exception as exc:
             logger.warning("semantic_dedup_failed error_type=%s; using lexical dedup only", type(exc).__name__)
-            self.embedder = None
+            self._disable_semantic_dedup(exc)
             return False
         return any(cosine(vectors[0], other) >= threshold for other in vectors[1:])
 
@@ -1154,17 +1170,30 @@ class SilverSetGenerator:
                 max(0, effective_max - unanswerable_budget - 1),
             )
             answerable_budget = max(0, effective_max - unanswerable_budget - variation_budget)
+        topic_match: dict = {}
         if options.requested_topic:
             matched = next((t for t in topics if t.name.casefold() == options.requested_topic.casefold()), None)
-            requested = matched or GraphTopic(
-                name=options.requested_topic,
-                description=f"User-requested topic: {options.requested_topic}",
-                importance=5,
-                # Seed from the nodes most relevant to the requested topic term (by entity/keyphrase/
-                # summary/text overlap) so the evidence is focused on it, rather than from all chunks.
-                node_ids=_nodes_matching_topic(graph, options.requested_topic) or [chunk.id for chunk in chunks],
-            )
-            if matched is None:
+            if matched is not None:
+                topic_match = {"name": options.requested_topic, "match": "graph_topic", "seeds": len(matched.node_ids)}
+                requested = matched
+            else:
+                # Seed with the best BM25 matches (IDF-weighted, Hebrew-aware), then the nodes whose
+                # signals overlap the term, so the evidence is about the topic and never the whole corpus.
+                seed_limit = 12
+                seeds = [chunk.id for chunk in self._retriever(chunks).rank(options.requested_topic, seed_limit)]
+                seeds += [i for i in _nodes_matching_topic(graph, options.requested_topic, seed_limit) if i not in seeds]
+                if not seeds:
+                    raise ValueError(
+                        f"The requested topic {options.requested_topic!r} matches no document in the corpus; "
+                        "use a topic name from the plan or words that occur in the documents."
+                    )
+                topic_match = {"name": options.requested_topic, "match": "retrieval", "seeds": len(seeds[:seed_limit])}
+                requested = GraphTopic(
+                    name=options.requested_topic,
+                    description=f"User-requested topic: {options.requested_topic}",
+                    importance=5,
+                    node_ids=seeds[:seed_limit],
+                )
                 topics.append(requested)
             count = options.requested_topic_count or options.max_questions
             quotas = {topic.name: 0 for topic in topics}
@@ -1305,6 +1334,7 @@ class SilverSetGenerator:
             "unallocated_reason": "topic_cap_capacity" if sum(quotas.values()) < answerable_budget else (
                 "candidate_validation_shortfall" if len(accepted) < planned else ""
             ),
+            "requested_topic": topic_match,
             "topic_quotas": dict(quotas),
             "topic_shortfalls": {topic.name: result.shortfall for topic, result in topic_results if result.shortfall},
             "boundary_quotas": boundary_quotas,
@@ -1329,6 +1359,7 @@ class SilverSetGenerator:
                 if options.verify_answer_completeness else {"enabled": False}
             ),
         }
+        self.last_generation_diagnostics["degraded"] = self._degraded_summary()
         if sum(quotas.values()) < answerable_budget:
             rejected["topic_cap_capacity"] += answerable_budget - sum(quotas.values())
             self.last_generation_diagnostics["rejected"] = dict(rejected)

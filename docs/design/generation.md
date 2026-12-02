@@ -56,7 +56,10 @@ boundary budget allows it, and no share cap. With `generate --plan`, the plan's 
 (section 10, also derived from information units) replace this allocation.
 
 `--topic` gives a single topic the whole quota; if the name is not a discovered topic, its evidence is
-seeded from the chunks whose signals and text best match the requested term.
+seeded with the 12 best BM25 matches for the requested term (`ChunkRetriever.rank`, IDF-weighted and
+Hebrew-aware), then the nodes whose signals and text overlap it. A term that no chunk matches fails
+with an error rather than falling back to the whole corpus; the diagnostics record
+`requested_topic` (`name`, `match` = `graph_topic` or `retrieval`, `seeds`).
 
 ## 11.3 Evidence windows
 
