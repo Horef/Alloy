@@ -7,17 +7,16 @@ settings, outputs): [README.md](README.md). Scaffolding: the project-foundations
 `tools/docmap.py`, `DOCMAP_VERSION`).
 
 ## Start of every session
-
 1. `git pull --rebase` and `git status`; do not discard or overwrite changes you did not make.
 2. Read `AGENTS.local.md` (git-ignored): this machine's interpreter, limits and quirks. If it is
    missing, create it from `AGENTS.local.example.md` with `python tools/docmap.py local` and the user's answers.
-3. Read `docs/STATUS.md` and skim the latest entry in `docs/WORKLOG.md`.
+3. Read `docs/STATUS.md` and skim the latest entry in `docs/WORKLOG.md`. Everything else (briefs,
+   reviews, plans, notes) only when the work touches it.
 4. Before changing a default or design choice, find the decision with `python tools/docmap.py find <topic>`
    and read it with `python tools/docmap.py get D<n>`. Never read `docs/DECISIONS.md` or the archived
    work-log months whole: they only grow.
 
 ## Finding your way
-
 1. `docs/MAP.md` (generated): every folder and module with a one-line summary.
 2. The folder's `README.md`: purpose, folder rules and a generated table of files and importers.
    **Before editing `src/chatbot_eval/` or `tests/`, read the "Rules here" section of its README.**
@@ -29,27 +28,34 @@ settings, outputs): [README.md](README.md). Scaffolding: the project-foundations
    component's file in `docs/design/`.
 
 ## Environment and commands
-
 - `python` means the interpreter named by `python` in `AGENTS.local.md` (Python 3.11 or newer with
   `pip install -e '.[dev]'`; in a fresh checkout `python -m venv .venv` then
   `.venv/bin/pip install -e '.[dev]'`); never a base conda interpreter.
-- Tests: `python -m pytest -q` (offline, fake LLMs, a few seconds). Docs: `python tools/docmap.py check`.
+- Tests: `python -m pytest -q` (offline, fake LLMs, ~6 s). Docs: `python tools/docmap.py check`.
   CI runs both on Python 3.11 and 3.13. Local runs stay within `memory_budget` (`AGENTS.local.md`).
+- Tests in tiers (`references/testing.md` in the project-foundations skill): while working, the tests the
+  change reaches: `python -m pytest $(python tools/docmap.py tests-for --base main --paths)`; before
+  committing, the default run (slow tests skipped; none yet); before merging, everything (`-m ''`).
+  A test that is slow by nature gets `@pytest.mark.slow` in the same commit.
 - PDF conversion uses `pdfplumber` (a core dependency); OCR shells out to the optional `tesseract` binary.
 
 ## Git workflow (mandatory in every session)
-
 - The repository is under git with remote `origin` = `git@github.com:Horef/Alloy.git`, branch `main`.
-- Commit after each logical, tested change. Use Conventional Commits
-  (`fix(generation): …`, `feat(retrieval): …`, `docs: …`, `test: …`, `chore: …`) with a short body
-  explaining why.
-- Before committing: `python tools/docmap.py update`; then the full test suite and
-  `python tools/docmap.py check` green, and `git diff --check` clean.
+- Commit after each logical, tested change, as a Conventional Commit (`fix(generation): …`, `feat(retrieval): …`, `docs: …`, `test: …`, `chore: …`) with a short body explaining why.
+- Before committing: `python tools/docmap.py update`; then the full test suite and `python tools/docmap.py check` green, and `git diff --check` clean.
 - After committing, push: `git push origin main`. Over SSH the key may prompt for its passphrase; run
   the push unpiped so the prompt is visible and let the user type it. Never ask for, echo, or store
   the passphrase. If the user is unavailable, leave the commits local and say so.
 - Never force-push, rewrite published history, amend pushed commits, or push the local
   `backup/*` branches (they contain purged internal files). Ask the user first for anything destructive.
+- A separate worktree (`git worktree add ../<repo>_<topic> -b <branch>`) is for parallel work only.
+  Removing it is part of the merge: right after merging, run `python tools/docmap.py worktrees --remove`
+  (removes clean merged worktrees and their branches). `docmap.py check` warns about a merged worktree
+  and fails once it has sat idle a day.
+- Helpers on a branch: reserve a numbered script prefix with `python tools/docmap.py next <dir>` and
+  report it. Never edit `docs/STATUS.md` or `docs/WORKLOG.md` on a branch; put your entry in your
+  report and the lead writes STATUS/WORKLOG at merge. If a merge conflicts in generated files, run
+  `python tools/docmap.py merge-fix`.
 
 ## Data safety
 
@@ -64,6 +70,10 @@ host names (`docmap.py check` flags home paths and the local file's paths).
 ## Conventions
 
 - **Design for what will vary next.** Before building something that will keep being used (a screen, a config schema, a file format, a function's signature, a report layout), ask what it will have to hold next: new parameters, conditions, item kinds, tests. Make it handle them from the data (iterate over fields, name values from their keys) rather than from a hand-written list of today's cases; where a special case stays, anything it does not list must still show or fail loudly, never vanish.
+- **One id, one meaning.** A bare id such as `H1` or `A3` must mean one thing across the repo. Project-wide families (D decisions, R results) are numbered once; ids local to one folder (a plan's steps, a ledger's rows, a question's hypotheses) carry that folder's short tag when cited from outside it (`NB-H1`, not `H1`). `docmap.py check` warns when a file cites an id bare that is defined in several places; `docmap.py ids` lists the families and where each is defined.
+- **General code takes its numbers from outside.** Task-scale values (thresholds, bars, sizes chosen for one task) are required arguments with no default, set in config next to the decision behind them; only the method's own constants stay in code.
+- **Surprising result: check the claims first.** Docstrings and comments are claims: before theorising, check the few on the critical path in a short run, and leave the check behind as a test or an early assert.
+- Import boundaries are enforced by `docmap.py check` (`[[tool.docmap.forbid]]` in `pyproject.toml`, listed in `docs/MAP.md`).
 
 ## When you change X, also update Y
 
@@ -85,29 +95,23 @@ against this table before committing, and update docs in the same commit as the 
 | Add an output file or manifest field | README outputs section for that workflow |
 | Add or change an import boundary | `docs/ARCHITECTURE.md` and `[[tool.docmap.forbid]]` in `pyproject.toml` |
 | Add a relative link in a doc | Make sure it resolves, with exact case: macOS ignores case, CI does not (*guarded*) |
-| Finish a unit of work | `docs/STATUS.md` (overwrite) and a new entry at the top of `docs/WORKLOG.md` with commands and results |
+| Finish a unit of work | `docs/STATUS.md` (overwrite) and a new entry at the top of `docs/WORKLOG.md` with commands and results (`python tools/docmap.py worklog "TITLE" body.md --status` inserts it dated and sets STATUS's date) |
 | Run a command whose results you report | `python tools/docmap.py runs` (updates the git-ignored local `docs/RUNS.md`); cite the run id in `docs/WORKLOG.md` |
 | Learn a fact about this machine (path, interpreter, limit, quirk) | `AGENTS.local.md` only; if every machine needs that key, add it to `AGENTS.local.example.md` |
-| Change a default or choose between alternatives | The next D entry in `docs/DECISIONS.md`; to reverse one, add an entry that supersedes it |
-| Start multi-session work | A plan in `docs/plans/` whose first line is `Status: ...`; move it to `docs/archive/` when done |
+| Change a default or choose between alternatives | The next D entry in `docs/DECISIONS.md`; to reverse one, add an entry that supersedes it; an attempt that failed goes in the **Tried** line of the decision it served |
+| Switch a model, platform or key library | `python tools/docmap.py depends WORDS` lists the decisions that depend on it: re-check each |
+| Start a new line of work (a feature, an investigation, a write-up; multi-session work) | A plan in `docs/plans/<slug>.md` whose first line is `Status: ...` and a row in STATUS's Workstreams table; results, decisions and runs still go to RESULTS, DECISIONS and RUNS |
+| Finish a line of work | Its plan's Status becomes `historical (done <today>; ...)` and the plan moves to `docs/archive/`; its STATUS row leaves the Workstreams table for the "Done" line |
 | Write or substantially revise a doc in `docs/` | Its Status line: `current (verified <today>)`, `proposal (<today>)`, `superseded by <id>` or `historical`; a decided proposal is superseded by its D entry |
 | Change a default or key number listed in `[tool.docmap.facts]` | Its source (`config.example.toml`); `docmap.py update` regenerates `docs/FACTS.md`; docs cite FACTS.md rather than copying the value |
-| Supersede a decision | The old entry's heading says `superseded by D<n>`; fix the live docs that `check` then lists |
+| Supersede a decision | Fully: the old entry's status (heading `status:` field or `Status:` line) says `superseded by D<n>`; partly: keep it accepted and add `partly superseded by D<n>: <which part>`. Fix the live docs that `check` then lists |
 | Find that this scaffolding itself (a template rule, the docs layout, a `docmap.py` check or command) misleads you, is missing something or costs too much | Nothing here: send it to the skill that installed it, `python3 "$(cat ~/.config/strange-loop/genome)/plugins/strange-loop/skills/strange-loop/scripts/loop.py" note project-foundations <kind> "<what happened, what would have helped>" --context Alloy` (if that fails and the person takes part in improving their skills, an `Observations for project-foundations` block in your reply) |
-| Reach a milestone (a result merged, a phase closed) | A docs audit: `python tools/docmap.py docs`; re-read the oldest or affected docs against code, DECISIONS and RESULTS, fix them and re-date their Status lines |
+| Reach a milestone (a result merged, a phase closed) | A docs audit: `python tools/docmap.py docs`; re-read the oldest or affected docs against code, DECISIONS and RESULTS, fix them and re-date their Status lines; then `python tools/docmap.py archive` (dry run) and `archive --apply` move retired docs to `docs/archive/` (rewrites links and exact paths: run the tests; decide the bare names it lists) |
 
-`docs/archive/` and `docs/archive/theme-layer-ab-results.md` are dated records. Do not rewrite them; record
-the current state in `docs/design/`. Never describe planned or partial work as done; say how it was
-verified (offline tests use fake LLMs and do not prove live Gemini behavior).
+- When `check` warns about old WORKLOG months, run `python tools/docmap.py rotate` on the default branch (`rotate --keep N` also moves older entries).
+- `docs/archive/` holds dated records. Do not rewrite them; record the current state in `docs/design/`. Never describe planned or partial work as done; say how it was verified (offline tests use fake LLMs and do not prove live Gemini behavior).
 
 ## Keeping these instructions accurate
-
 These instructions load into every session, so a wrong or missing line costs every future session.
-
-- When a session reveals a gap (a step you had to discover, a file you nearly missed, a convention
-  that was not written down, or an instruction that turned out wrong), fix this file or the folder
-  README in the same change and mention it in the commit body.
-- Prefer a guard to prose: a test in `tests/test_docs_consistency.py` or a `[tool.docmap]` rule
-  instead of another sentence. `docmap.py check` warns when this file exceeds 120 lines.
-- Keep entries short, specific, and checkable: a command, a path, or a rule. Folder-specific rules
-  belong in that folder's README, project knowledge in `docs/`.
+- When a session reveals a gap (a step you had to discover, a file you nearly missed, an instruction that turned out wrong), fix this file or the folder README in the same change and say so in the commit body.
+- Prefer a guard (a test in `tests/test_docs_consistency.py`, a `[tool.docmap]` rule) to another sentence; `docmap.py check` warns above 120 lines. Keep entries short and checkable; folder rules go in that folder's README, project knowledge in `docs/`.

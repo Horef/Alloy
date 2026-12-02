@@ -31,6 +31,8 @@ packages = ["src/chatbot_eval"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: integration and long tests; run before merging (-m slow)"]
+addopts = "-m 'not slow'"
 
 # tools/docmap.py: project map, code lookups and doc-health checks (see tools/README.md).
 [tool.docmap]
