@@ -1,5 +1,5 @@
 # 8. Retrieval (`retrieval.py`)
-Status: current (verified 2026-10-23)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -16,7 +16,9 @@ reviewer source hints.
 - **Dense (optional):** when `embedding_model` is set, chunks and queries are embedded and ranked by
   cosine similarity [R26]. Vectors default to 768 dimensions; Gemini embedding models are trained so
   truncated vectors keep most of their quality (Matryoshka representations [R11]), which keeps the
-  cache and similarity checks light.
+  cache and similarity checks light. Vectors are scaled to length 1 once and held as float32
+  `array('f')`, so each similarity is a plain dot product (equal to the cosine); the on-disk cache
+  keeps the raw rounded vectors.
 - **Fusion:** reciprocal rank fusion, `score = Σ 1 / (60 + rank)`, with k = 60 as in the original
   paper [R10]. RRF needs no score calibration between BM25 and cosine, which is why it is the standard
   way to combine them.

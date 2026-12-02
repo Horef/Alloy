@@ -116,3 +116,34 @@ def test_a_transient_embedding_failure_is_retried_and_a_persistent_one_is_record
     retriever = ChunkRetriever(chunks, Broken())
     retriever.rank("מילה נדירה", 2)
     assert retriever.dense_disabled == "RuntimeError"
+
+
+def test_dense_ranking_with_normalized_float32_vectors_matches_plain_cosine():
+    import math
+    import random
+    from array import array
+
+    from chatbot_eval.retrieval import dot, unit_vector
+
+    rng = random.Random(7)
+    chunks = [Chunk(f"a#{i}", "a.md", "d", f"טקסט {i}") for i in range(40)]
+    vectors = {chunk.text: [rng.uniform(-1, 1) for _ in range(16)] for chunk in chunks}
+    vectors["שאלה"] = [rng.uniform(-1, 1) for _ in range(16)]
+    vectors["טקסט 0"] = [0.0] * 16  # a zero vector scores 0 instead of failing
+
+    class Fixed:
+        def embed(self, texts):
+            return [vectors[text] for text in texts]
+
+    def cosine(a, b):
+        norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+        return sum(x * y for x, y in zip(a, b)) / norm if norm else 0.0
+
+    retriever = ChunkRetriever(chunks, Fixed())
+    order = retriever._dense_order("שאלה")
+    expected = sorted(range(len(chunks)), key=lambda i: -cosine(vectors["שאלה"], vectors[chunks[i].text]))
+    assert order == expected
+    stored = retriever._chunk_vectors[1]
+    assert isinstance(stored, array) and stored.typecode == "f"
+    assert abs(dot(stored, stored) - 1.0) < 1e-5
+    assert dot(unit_vector([0.0, 0.0]), unit_vector([1.0, 2.0])) == 0.0

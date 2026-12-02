@@ -14,9 +14,11 @@ import hashlib
 import json
 import logging
 import math
+import operator
 import re
 import threading
 import time
+from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -185,10 +187,14 @@ def embed_with_retry(embedder: Embedder, texts: list[str], attempts: int = _EMBE
     raise AssertionError("unreachable")
 
 
-def cosine(a: Sequence[float], b: Sequence[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    return dot / norm if norm else 0.0
+def unit_vector(vector: Sequence[float]) -> array:
+    """``vector`` scaled to length 1 as a compact float32 array (all zeros stays all zeros)."""
+    norm = math.sqrt(sum(x * x for x in vector))
+    return array("f", (x / norm for x in vector) if norm else (0.0 for _ in vector))
+
+
+def dot(a: Sequence[float], b: Sequence[float]) -> float:
+    return sum(map(operator.mul, a, b))
 
 
 class ChunkRetriever:
@@ -196,7 +202,7 @@ class ChunkRetriever:
         self.chunks = chunks
         self._bm25 = BM25([index_terms(chunk.text) for chunk in chunks])
         self._embedder = embedder
-        self._chunk_vectors: list[list[float]] | None = None
+        self._chunk_vectors: list[array] | None = None
         self._lock = threading.Lock()
         # Error type name once dense retrieval was switched off for this retriever, else "".
         self.dense_disabled = ""
@@ -207,16 +213,16 @@ class ChunkRetriever:
         try:
             with self._lock:
                 if self._chunk_vectors is None:
-                    self._chunk_vectors = embed_with_retry(
+                    self._chunk_vectors = [unit_vector(vector) for vector in embed_with_retry(
                         self._embedder, [chunk.text[:_EMBED_MAX_CHARS] for chunk in self.chunks],
-                    )
-            query_vector = embed_with_retry(self._embedder, [query[:_EMBED_MAX_CHARS]])[0]
+                    )]
+            query_vector = unit_vector(embed_with_retry(self._embedder, [query[:_EMBED_MAX_CHARS]])[0])
         except Exception as exc:
             logger.warning("embedding_retrieval_failed error_type=%s; using lexical ranking only", type(exc).__name__)
             self._embedder = None
             self.dense_disabled = type(exc).__name__
             return []
-        similarities = [cosine(query_vector, vector) for vector in self._chunk_vectors]
+        similarities = [dot(query_vector, vector) for vector in self._chunk_vectors]
         return sorted(range(len(self.chunks)), key=lambda index: -similarities[index])
 
     def rank(self, query: str, limit: int, files: set[str] | None = None) -> list[Chunk]:

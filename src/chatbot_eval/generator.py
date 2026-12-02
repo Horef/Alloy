@@ -62,7 +62,7 @@ from .planning import information_units
 from .question_sets import DuplicateIndex, assign_stable_ids, mark_anchors, parents_without_natural
 from .quotas import allocate_graph_quotas, allocate_type_targets, unsupported_types
 from .reground import RegroundMixin
-from .retrieval import ChunkRetriever, Embedder, cosine, embed_with_retry
+from .retrieval import ChunkRetriever, Embedder, dot, embed_with_retry, unit_vector
 from .variations import VariationsMixin
 
 logger = logging.getLogger(__name__)
@@ -313,7 +313,8 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             logger.warning("semantic_dedup_failed error_type=%s; using lexical dedup only", type(exc).__name__)
             self._disable_semantic_dedup(exc)
             return False
-        return any(cosine(vectors[0], other) >= threshold for other in vectors[1:])
+        question_vector = unit_vector(vectors[0])
+        return any(dot(question_vector, unit_vector(other)) >= threshold for other in vectors[1:])
 
     def _duplicate_reason(self, question: str, index: DuplicateIndex, semantic_threshold: float) -> str | None:
         """Lexical then semantic duplicate check against everything in ``index``."""
