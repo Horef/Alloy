@@ -698,3 +698,51 @@ def test_comparison_report_shows_the_p_value_interval_and_noise_floor(tmp_path):
     rendered = report_path.read_text(encoding="utf-8")
     assert "p=" in rendered and "מובהקות" in rendered
     assert "רעש" in rendered
+
+
+def _family(parent, outcome, variants=4):
+    """A canonical question and its phrasings, which a chatbot tends to get right or wrong together."""
+    rows = [_matched(parent, outcome)]
+    for index in range(variants):
+        record = _matched(f"{parent}-v{index}", outcome)
+        record.question.parent_question_id = parent
+        rows.append(record)
+    return rows
+
+
+def test_headline_rates_carry_wilson_and_cluster_bootstrap_intervals():
+    right, wrong = Outcome.CORRECT_ANSWER, Outcome.MISLEADING_HALLUCINATION
+    records = [row for i in range(20) for row in _family(f"P{i:02d}", right if i % 2 else wrong)]
+
+    summary = build_summary(records, bootstrap_iterations=300, bootstrap_seed=5)
+    intervals = summary["rate_intervals"]
+    success = intervals["factual_answer_success_rate"]
+    assert (success["numerator"], success["denominator"], success["rate"]) == (50, 100, 0.5)
+    assert success["wilson_95"] == summary["factual_answer_success_interval_95"]
+    assert (success["cluster_bootstrap_95"][1] - success["cluster_bootstrap_95"][0]) > (success["wilson_95"][1] - success["wilson_95"][0])
+    assert intervals["misinformation_rate"]["numerator"] == 50
+    # every headline rate in the summary is covered, from the data rather than a list of today's rates
+    assert {key for key in summary if key.endswith("_rate") and isinstance(summary[key], float)} <= set(intervals)
+    assert summary["interval_method"] == {
+        "clusters": 20, "rows": 100, "largest_cluster": 5, "bootstrap_iterations": 300, "bootstrap_seed": 5,
+    }
+    assert build_summary(records, bootstrap_iterations=300, bootstrap_seed=5)["rate_intervals"] == intervals
+
+
+def test_intervals_without_clusters_or_with_the_bootstrap_off_have_no_bootstrap_band():
+    flat = [_matched(f"Q{i}", Outcome.CORRECT_ANSWER if i % 3 else Outcome.UNRELATED_ANSWER) for i in range(30)]
+    summary = build_summary(flat, bootstrap_iterations=300, bootstrap_seed=0)
+    assert summary["rate_intervals"]["factual_answer_success_rate"]["cluster_bootstrap_95"] is None
+    assert summary["interval_method"]["largest_cluster"] == 1
+    off = build_summary(_family("P", Outcome.CORRECT_ANSWER) * 3)
+    assert off["rate_intervals"]["factual_answer_success_rate"]["cluster_bootstrap_95"] is None
+    assert off["rate_intervals"]["factual_answer_success_rate"]["wilson_95"] is not None
+    assert build_summary([])["rate_intervals"]["factual_answer_success_rate"]["wilson_95"] is None
+
+
+def test_report_cards_show_the_interval_and_the_bootstrap_band(tmp_path):
+    records = [row for i in range(12) for row in _family(f"P{i:02d}", Outcome.CORRECT_ANSWER if i % 3 else Outcome.MISLEADING_HALLUCINATION)]
+    _, report_path = write_report(records, tmp_path, bootstrap_iterations=200, bootstrap_seed=1)
+    rendered = report_path.read_text(encoding="utf-8")
+    assert "רווח סמך 95%" in rendered.split("<h2", 1)[0]
+    assert "בוטסטרפ לפי שאלות אב" in rendered

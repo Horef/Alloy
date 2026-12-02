@@ -224,6 +224,8 @@ log_level = "INFO"
 | `generation.variation_batch_size` | `30` | Canonical questions per variation-generation call; the variation budget is spread over batches. |
 | `generation.mode` | `standard` | `standard`: user variants for part of the canonical questions. `user_facing`: every canonical and boundary question gets exactly one `natural_user` phrasing and becomes its **anchor** (`anchor=true`); ambiguous variants are sized as in standard mode. The anchor keeps the grounded intent, the user phrasing is what reviewers see and what is scored. |
 | `evaluation.canonical_scoring` | `gap` | How anchors are scored. `gap`: judged, left out of headline metrics, reported as the **phrasing gap** (anchor success minus user-phrasing success on the same pairs). `include`: also counted in headline metrics. `exclude`: not sent to the chatbot. Has no effect on sets without anchors. |
+| `evaluation.bootstrap_iterations` | `1000` | Resamples for the cluster-bootstrap 95% band on each headline rate (`rate_intervals` in `evaluation_summary.json`, the KPI cards). Rows are resampled in whole parent-question clusters, so variants of one parent do not make the band look narrower than the evidence is. `0` turns it off (the Wilson interval stays). Skipped when no parent has more than one row. |
+| `evaluation.bootstrap_seed` | `0` | Seed of the bootstrap, so the same run gives the same band. |
 | `generation.broad_questions` | `false` | Add `broad` overview questions: corpus and population questions from a map of all documents (front-matter title/subtitle/category and topics), plus one per topic from its documents' chunk summaries. Each key point must cite a document and is confirmed against the text of that document's most related chunks (one check call per question). |
 | `generation.broad_corpus_questions` | `2` | Corpus-level broad questions. |
 | `generation.broad_population_limit` | `8` | Most population-level broad questions; only populations the documents explicitly address are used. |
@@ -1638,7 +1640,9 @@ The `calibration-export` command writes `calibration_sample.csv` (for the review
 sampling probabilities, for `calibration-merge`), `calibration_guide.md` and `run_manifest.json`; `calibration-merge` writes
 `calibration_report.md`, `calibration_report.json` and `run_manifest.json` (see Workflow 2b).
 
-The HTML includes KPI cards, outcome distribution, retrieval-versus-answer diagnostics, information
+The HTML includes KPI cards (each with its 95% Wilson interval and, when the set has variants, a cluster-bootstrap band
+over parent questions; `evaluation_summary.json` holds both in `rate_intervals`, with `interval_method` giving the cluster
+count and the iterations), outcome distribution, retrieval-versus-answer diagnostics, information
 metrics, topic performance as `percentage (count/denominator)` with 95% Wilson intervals and small-
 sample warnings, parent/variant robustness metrics, the phrasing gap between anchor questions and their natural phrasings
 (when both were judged), optional previous-run comparison (each metric with McNemar's p and a 95% interval for the

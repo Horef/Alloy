@@ -45,6 +45,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D50 | Incremental regeneration compares content, not ids, and stops short of relabelling topics (2026-12-02; status: accepted) |
 | D40 | Judge calibration: a stratified, double-reviewed sample scored with kappa and weighted estimates (2026-12-02; status: accepted) |
 | D41 | Run comparisons carry a paired significance test and a judge-noise floor (2026-12-02; status: accepted) |
+| D42 | Headline rates carry Wilson and parent-cluster bootstrap intervals (2026-12-02; status: accepted) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -310,3 +311,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** a paired bootstrap - slower and no better at these sizes; an unpaired two-proportion test - ignores the pairing and is far too wide for runs that mostly agree; judging the same answers twice to measure noise directly - a paid second judge pass, where the identical-answer rows give the same information free from data already in hand; a multiple-testing correction across metrics - the table is a read-out of related metrics, so the limit is stated instead.
 - **Consequences:** Pairs that share a parent are not independent, so `p` is optimistic on sets of mostly variants (stated in `reporting.md` 14.5.1; a cluster-aware version is not built). The noise floor is only as large as the share of identical answers; with a deterministic chatbot it is the judge's noise alone, with a changed judge it also holds the judge change. Nothing about outcomes or the existing deltas changed.
 - **Evidence / source:** `tests/test_stats.py` (McNemar, paired interval), `tests/test_report.py` (`test_comparison_tests_whether_matched_rates_really_moved`, `test_noise_floor_*`); `docs/design/reporting.md` 14.5.1.
+
+## D42. Headline rates carry Wilson and parent-cluster bootstrap intervals (2026-12-02; status: accepted)
+- **Context:** Headline rates were bare percentages and only topics had Wilson intervals; the one interval on a headline (`factual_answer_success_interval_95`) treats every row as independent, but phrasings of one parent question are mostly right or wrong together, so on a set of variants it is too narrow (backlog E9).
+- **Decision:** `build_summary` adds `rate_intervals` for every headline rate (numerator, denominator, rate, `wilson_95`, `cluster_bootstrap_95`) and `interval_method`. The bootstrap resamples whole clusters (`parent_question_id`, else the question id), shares the resamples across rates, and takes percentile limits; it runs only when some cluster has more than one row. New settings `evaluation.bootstrap_iterations` (1000; 0 = off) and `evaluation.bootstrap_seed` (0). KPI cards show both bands; `factual_answer_success_interval_95` is kept and equals `wilson_95`.
+- **Alternatives:** a design-effect (intra-cluster correlation) correction to Wilson - one number, but a poor fit for rates with different cluster structure; BCa or studentised bootstrap - better coverage on few clusters but more code and not needed for a warning band; scipy - a new dependency for a loop of a few lines.
+- **Consequences:** Percentile intervals are approximate with few clusters. The comparison's McNemar p (D41) is still not cluster-aware. Both defaults are guesses; the band says nothing about judge error (that is calibration, D40). Verified only on synthetic data.
+- **Evidence / source:** `tests/test_stats.py` (cluster bootstrap), `tests/test_report.py` (`test_headline_rates_carry_wilson_and_cluster_bootstrap_intervals` and two more); `docs/design/reporting.md` 14.3.

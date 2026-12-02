@@ -4,7 +4,8 @@ import math
 import pytest
 
 from chatbot_eval.stats import (
-    cohen_kappa, effective_sample_size, mcnemar_exact, paired_difference, weighted_rate, wilson_interval,
+    cluster_bootstrap_intervals, cohen_kappa, effective_sample_size, mcnemar_exact, paired_difference, weighted_rate,
+    wilson_interval,
 )
 
 
@@ -83,3 +84,28 @@ def test_paired_interval_is_narrower_when_the_runs_agree_and_covers_a_real_diffe
     nothing_changed = paired_difference(0, 0, 0, 40)
     assert nothing_changed["delta"] == 0.0 and nothing_changed["interval_95"][0] <= 0 <= nothing_changed["interval_95"][1]
     assert paired_difference(0, 30, 0, 0)["interval_95"][1] <= 1.0
+
+
+def test_cluster_bootstrap_is_seeded_and_wider_than_wilson_when_clusters_are_uniform():
+    # 20 clusters of 5 rows whose hit counts vary from 0 to 5: rows of one cluster move together
+    table = {"rate": {f"c{i}": ((i * 7) % 6, 5) for i in range(20)}}
+    first = cluster_bootstrap_intervals(table, iterations=500, seed=1)["rate"]
+    assert first == cluster_bootstrap_intervals(table, iterations=500, seed=1)["rate"]
+    assert first != cluster_bootstrap_intervals(table, iterations=500, seed=2)["rate"]
+    hits = sum(count for count, _ in table["rate"].values())
+    low, high = wilson_interval(hits, 100)
+    assert high - low < first[1] - first[0]
+    assert first[0] < hits / 100 < first[1]
+
+
+def test_cluster_bootstrap_shares_resamples_across_rates_and_skips_empty_or_disabled_ones():
+    table = {
+        "all": {"a": (1, 2), "b": (0, 2), "c": (2, 2), "d": (1, 2)},
+        "same_rows": {"a": (1, 2), "b": (0, 2), "c": (2, 2), "d": (1, 2)},
+        "never": {"a": (0, 0), "b": (0, 0)},
+    }
+    result = cluster_bootstrap_intervals(table, iterations=200, seed=0)
+    assert result["all"] == result["same_rows"]
+    assert result["never"] is None
+    assert cluster_bootstrap_intervals(table, iterations=0, seed=0) == {name: None for name in table}
+    assert cluster_bootstrap_intervals({}, iterations=10, seed=0) == {}

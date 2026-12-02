@@ -67,6 +67,16 @@ behave correctly for small samples and rates near 0 or 1 [R30]. Topics with fewe
 results are flagged as small samples. Planning's precision rule (section 10) is the same idea used in
 advance.
 
+Every headline rate also has an entry in `rate_intervals` of `evaluation_summary.json` (numerator, denominator,
+rate, `wilson_95`, `cluster_bootstrap_95`), shown on the KPI cards. Rows are not independent: a canonical question and
+its phrasings tend to be right or wrong together, so the row-level Wilson interval is too narrow on sets of variants.
+`cluster_bootstrap_95` resamples whole clusters (`parent_question_id`, else the question itself) with the
+bootstrap [R39, R40], `evaluation.bootstrap_iterations` times from `evaluation.bootstrap_seed`, with the same resamples
+for every rate, and takes the 2.5th and 97.5th percentiles. It is `null` when the bootstrap is off or every cluster is a
+single row (Wilson is then the right interval). `interval_method` records the cluster and row counts and the largest
+cluster. With few clusters (about 20 or fewer) the percentile interval is itself rough; read it as a warning that the
+Wilson band is too optimistic, not as an exact bound. The comparison's McNemar p (14.5.1) does not use clusters.
+
 ## 14.4 Variants
 
 For each variant whose parent was also judged, the pair is classified as both succeed, parent only,

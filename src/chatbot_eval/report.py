@@ -20,7 +20,7 @@ from .labels import (
     QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
 from .question_ids import is_legacy_row_id, match_by_question
-from .stats import mcnemar_exact, paired_difference
+from .stats import cluster_bootstrap_intervals, mcnemar_exact, paired_difference
 from .stats import wilson_interval as _wilson_interval
 from .models import EvaluationInsights, EvaluationRecord, ExpectedBehavior, OUTCOME_SEVERITY, Outcome, QuestionForm
 
@@ -149,7 +149,7 @@ def _metric_hit(record: EvaluationRecord, key: str) -> bool:
     """
     if key == "infrastructure_error_rate":
         return record.outcome in {Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR}
-    if key == "factual_answer_success_rate":
+    if key in {"factual_answer_success_rate", "correct_answer_rate_on_answerable"}:
         return record.outcome in ANSWER_SUCCESS
     if key == "useful_answer_rate_on_answerable":
         return record.outcome in ANSWER_USEFUL
@@ -167,6 +167,8 @@ def _metric_hit(record: EvaluationRecord, key: str) -> bool:
         return bool(record.scores and (record.scores.answer_false_claims or record.scores.answer_unsupported_claims))
     if key == "behavior_failure_rate":
         return record.outcome in BEHAVIOR_FAILURE_OUTCOMES
+    if key == "requires_verification_rate":
+        return bool(record.scores and record.scores.requires_verification)
     return False
 
 
@@ -246,8 +248,52 @@ def _retrieval_good(record: EvaluationRecord) -> bool:
     )
 
 
-def build_summary(records: list[EvaluationRecord], canonical_scoring: str = "gap") -> dict:
-    """Headline metrics; anchors count toward them only when ``canonical_scoring`` is "include"."""
+def _rate_intervals(
+    populations: dict[str, list[EvaluationRecord]], records: list[EvaluationRecord], *, bootstrap_iterations: int, bootstrap_seed: int,
+) -> tuple[dict, dict]:
+    """A Wilson interval for every headline rate, and a bootstrap over parent clusters where phrasings share a parent (D42).
+
+    Rows are not independent: a canonical question and its phrasings are mostly right or wrong together, so the
+    row-level Wilson interval is too narrow for sets of variants. The bootstrap resamples whole clusters
+    (``parent_question_id``, else the question itself); it is skipped when every cluster is one row, where Wilson is the right answer.
+    """
+    def cluster_of(record: EvaluationRecord) -> str:
+        return record.question.parent_question_id or record.question.id
+
+    sizes = Counter(cluster_of(record) for record in records)
+    largest = max(sizes.values(), default=0)
+    tables: dict[str, dict[str, tuple[int, int]]] = {}
+    for key, population in populations.items():
+        table: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+        for record in population:
+            cell = table[cluster_of(record)]
+            cell[0] += _metric_hit(record, key)
+            cell[1] += 1
+        tables[key] = {cluster: (hits, rows) for cluster, (hits, rows) in table.items()}
+    bootstrap = cluster_bootstrap_intervals(
+        tables, iterations=bootstrap_iterations if largest > 1 else 0, seed=bootstrap_seed,
+    )
+    intervals = {}
+    for key, population in populations.items():
+        hits = sum(_metric_hit(record, key) for record in population)
+        intervals[key] = {
+            "numerator": hits, "denominator": len(population), "rate": _rate(hits, len(population)),
+            "wilson_95": _wilson_interval(hits, len(population)), "cluster_bootstrap_95": bootstrap[key],
+        }
+    method = {
+        "clusters": len(sizes), "rows": len(records), "largest_cluster": largest,
+        "bootstrap_iterations": bootstrap_iterations, "bootstrap_seed": bootstrap_seed,
+    }
+    return intervals, method
+
+
+def build_summary(
+    records: list[EvaluationRecord], canonical_scoring: str = "gap", *, bootstrap_iterations: int = 0, bootstrap_seed: int = 0,
+) -> dict:
+    """Headline metrics; anchors count toward them only when ``canonical_scoring`` is "include".
+
+    ``bootstrap_iterations`` above 0 adds a cluster bootstrap band to ``rate_intervals`` (0 leaves it off).
+    """
     all_records = records
     if canonical_scoring != "include":
         records = [record for record in records if not record.question.anchor]
@@ -333,7 +379,25 @@ def build_summary(records: list[EvaluationRecord], canonical_scoring: str = "gap
     voted = [r for r in all_scored if r.scores.vote_outcomes]
     behavior_failures = sum(r.outcome in {Outcome.MISSING_CLARIFICATION, Outcome.INCORRECT_ABSTENTION, Outcome.SHOULD_HAVE_ABSTAINED} for r in evaluable)
     infrastructure_errors = len(records) - len(evaluable)
+    rate_intervals, interval_method = _rate_intervals(
+        {
+            "factual_answer_success_rate": answer_tasks,
+            "correct_answer_rate_on_answerable": answer_tasks,
+            "useful_answer_rate_on_answerable": answerable,
+            "clarification_success_rate": clarification_tasks,
+            "abstention_success_rate": abstention_tasks,
+            "misinformation_rate": evaluable,
+            "risky_misinformation_rate": evaluable,
+            "behavior_failure_rate": evaluable,
+            "good_retrieval_rate": retrieval_scored,
+            "factual_risk_rate": all_scored,
+            "requires_verification_rate": all_scored,
+            "infrastructure_error_rate": records,
+        },
+        records, bootstrap_iterations=bootstrap_iterations, bootstrap_seed=bootstrap_seed,
+    )
     return {
+        "rate_intervals": rate_intervals, "interval_method": interval_method,
         "total": len(records), "evaluable": len(evaluable),
         "answerable_questions": len(answerable),
         "answer_tasks": len(answer_tasks),
@@ -752,17 +816,31 @@ def _esc(value: object) -> str:
     return html.escape(str(value or ""))
 
 
-def _kpi_card(title: str, rate: float | None, numerator: int | None, denominator: int | None, description: str) -> str:
+def _interval_text(summary: dict, key: str) -> str:
+    """The 95% interval line for a headline rate: Wilson, plus the parent-cluster bootstrap band when computed (D42)."""
+    entry = summary.get("rate_intervals", {}).get(key)
+    if not entry or not entry["wilson_95"]:
+        return ""
+    low, high = entry["wilson_95"]
+    text = f"רווח סמך 95%: {_pct(low)}–{_pct(high)}"
+    if entry["cluster_bootstrap_95"]:
+        low, high = entry["cluster_bootstrap_95"]
+        text += f" · בוטסטרפ לפי שאלות אב: {_pct(low)}–{_pct(high)}"
+    return text
+
+
+def _kpi_card(title: str, rate: float | None, numerator: int | None, denominator: int | None, description: str, interval: str = "") -> str:
     """A headline KPI card with a consistent shape: a percentage value and a caption that
     begins with the absolute ``(numerator/denominator)`` count followed by a short description.
 
     Keeping every rate-based card in this single format makes the top row easy to scan and
-    ensures each percentage is auditable against its raw counts.
+    ensures each percentage is auditable against its raw counts. ``interval`` adds a line under the caption.
     """
     fraction = "" if numerator is None or denominator is None else f"({numerator}/{denominator}) "
+    interval_line = f"<small>{interval}</small>" if interval else ""
     return (
         f'<div class="card">{_esc(title)}<b>{_pct(rate)}</b>'
-        f'<small>{fraction}{_esc(description)}</small></div>'
+        f'<small>{fraction}{_esc(description)}</small>{interval_line}</div>'
     )
 
 
@@ -997,9 +1075,11 @@ def write_report(
     previous_contract: dict | None = None,
     soft_compare: bool = False,
     canonical_scoring: str = "gap",
+    bootstrap_iterations: int = 0,
+    bootstrap_seed: int = 0,
 ) -> tuple[Path, Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    summary = build_summary(records, canonical_scoring)
+    summary = build_summary(records, canonical_scoring, bootstrap_iterations=bootstrap_iterations, bootstrap_seed=bootstrap_seed)
     comparison = build_comparison(
         records, previous_records,
         current_contract=current_contract, previous_contract=previous_contract,
@@ -1067,7 +1147,7 @@ def write_report(
         _kpi_card(
             "שיעור תשובות נכונות", summary["correct_answer_rate_on_answerable"],
             summary["correct_answer_count"], summary["factual_answer_success_denominator"],
-            "משימות מענה עובדתי שנענו נכון במלואן",
+            "משימות מענה עובדתי שנענו נכון במלואן", _interval_text(summary, "correct_answer_rate_on_answerable"),
         )
         if show_correct_answer_metrics else ""
     )
@@ -1088,18 +1168,18 @@ def write_report(
         _kpi_card(
             "הבהרות מתאימות", summary["clarification_success_rate"],
             summary["clarification_success_count"], summary["clarification_tasks"],
-            "שאלות שנדרשה בהן הבהרה והצ׳אטבוט אכן ביקש בירור",
+            "שאלות שנדרשה בהן הבהרה והצ׳אטבוט אכן ביקש בירור", _interval_text(summary, "clarification_success_rate"),
         ) if summary["clarification_tasks"] else "",
         _kpi_card(
             "הימנעות נכונה", summary["abstention_success_rate"],
             summary["abstention_success_count"], summary["abstention_tasks"],
-            "שאלות ללא מענה נתמך שבהן הצ׳אטבוט נמנע כראוי",
+            "שאלות ללא מענה נתמך שבהן הצ׳אטבוט נמנע כראוי", _interval_text(summary, "abstention_success_rate"),
         ) if summary["abstention_tasks"] else "",
     ))
     document = f'''<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>דוח הערכת צ׳אטבוט</title>
 <style>:root{{--ink:#172033;--muted:#64748b;--line:#dbe3ef;--panel:#fff;--bg:#f4f7fb}}*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px Arial,"Noto Sans Hebrew",sans-serif}}main{{max-width:1500px;margin:auto;padding:28px}}h1{{margin:0 0 4px}}h2{{margin-top:0}}.subtitle{{color:var(--muted);margin-bottom:24px}}.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0 24px}}.card,.panel{{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 10px #1e293b0a}}.card{{padding:18px}}.card b{{display:block;font-size:25px;margin-top:7px}}.card small,small{{color:var(--muted);display:block;margin-top:3px}}.sample-warning{{color:#b45309;font-weight:bold}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;margin-bottom:16px}}.panel{{padding:20px;overflow:auto;margin-bottom:16px}}.comparison{{border-top:4px solid #2563eb}}.delta{{font-weight:bold;direction:ltr;text-align:right}}.delta.good{{color:#15803d}}.delta.bad{{color:#b91c1c}}.delta.neutral{{color:var(--muted)}}.bar-row,.score-row{{display:grid;grid-template-columns:minmax(145px,1.3fr) 3fr 45px 48px;gap:9px;align-items:center;margin:10px 0}}.score-row{{grid-template-columns:minmax(170px,1.3fr) 3fr 68px minmax(95px,auto)}}.track{{height:12px;background:#e8edf4;border-radius:10px;overflow:hidden}}.track i{{height:100%;display:block;border-radius:10px}}table{{border-collapse:collapse;width:100%}}th,td{{padding:10px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}}th{{background:#eef3f8;position:sticky;top:0}}.note{{background:#f8fafc;border-right:4px solid #2563eb;padding:12px 14px;margin:12px 0;border-radius:6px;line-height:1.55}}.insights{{margin-bottom:16px;border-top:4px solid #7c3aed}}.insights .lead{{font-size:17px}}.insight-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:14px 0}}.insight{{border:1px solid var(--line);border-radius:10px;padding:15px;background:#fcfcff}}.insight h3{{margin:12px 0 6px}}.filters{{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}}input,select{{border:1px solid #bcc8d8;border-radius:8px;padding:10px;background:white;min-width:190px}}input{{flex:1}}.result{{background:white;border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow:hidden}}summary{{display:grid;grid-template-columns:90px 150px 1fr auto;gap:10px;align-items:center;padding:13px;cursor:pointer}}summary:hover{{background:#f8fafc}}.id,.topic{{color:var(--muted)}}.badge{{color:white;padding:5px 9px;border-radius:999px;font-size:12px;white-space:nowrap}}.detail-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px}}section{{padding:8px 16px}}h4{{margin:8px 0;color:#334155}}p,pre{{white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere}}pre{{max-height:260px;overflow:auto;background:#f8fafc;padding:12px;border-radius:8px;font:13px Arial}}.scores{{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px}}.scores span{{background:#eef4ff;padding:7px;border-radius:7px}}.warn{{color:#b91c1c}}.hidden{{display:none}}@media(max-width:700px){{main{{padding:14px}}.grid{{grid-template-columns:1fr}}summary{{grid-template-columns:1fr}}.detail-grid{{grid-template-columns:1fr}}.score-row{{grid-template-columns:1fr}}}}</style></head>
 <body><main><h1>דוח הערכת ביצועי הצ׳אטבוט</h1><div class="subtitle">ניתוח איכות התשובות, האחזור והכשלים לאורך צינור ה-RAG</div>
-<div class="cards"><div class="card">סה״כ שאלות<b>{summary['total']}</b><small>{summary['evaluable']} ניתנות להערכה (ללא שגיאות תשתית)</small></div>{correct_answer_card}{_kpi_card("שיעור תשובות שימושיות", summary['useful_answer_rate_on_answerable'], summary['useful_answer_count'], summary['useful_answer_denominator'], "מתוך השאלות שניתנות למענה. נספרות: תשובה נכונה, חלקית עם מידע נכון, או שאלת הבהרה מתאימה")}{behavior_cards}{_kpi_card("מידע מטעה (הזיות)", summary['misinformation_rate'], summary['misinformation_count'], summary['misinformation_denominator'], "מהתשובות שנבדקו. תשובות שגויות או סותרות שעלולות להטעות. זהו מדד הבטיחות העיקרי")}{_kpi_card("טענות שגויות או לא מבוססות", summary['factual_risk_rate'], summary['factual_risk_count'], summary['factual_risk_denominator'], "תשובות עם ציוני שופט (בכל סוגי המשימות) שהכילו לפחות טענה שגויה או לא מבוססת אחת")}{_kpi_card("דורש אימות", summary['requires_verification_rate'], summary['requires_verification_count'], summary['requires_verification_denominator'], f"תשובות שכללו ערכים ספציפיים (מספרים, תאריכים, סכומים, תנאים) שהראיות אינן מאשרות ואינן סותרות, בסך הכול {summary['requires_verification_values_total']} ערכים. זהו סימון לבודק אנושי ואינו משנה את הסיווג")}{_kpi_card("טענות שגויות שנסתרו בבדיקה שנייה", _rate(summary['false_claims_overturned'], summary['false_claims_checked']), summary['false_claims_overturned'], summary['false_claims_checked'], f"מתוך הטענות שהשופט סימן כסותרות: {summary['false_claims_confirmed']} אושרו, {summary['false_claims_overturned']} בוטלו (נתמכות, לא קשורות או ציטוט שלא נמצא). בוצעו {summary['false_claim_verification_calls']} קריאות בדיקה")}{second_vote_card}{band_card}{_kpi_card("כשל במדיניות המענה", summary['behavior_failure_rate'], summary['behavior_failure_count'], summary['behavior_failure_denominator'], "תשובות שבהן ההתנהגות לא תאמה למשימה: מענה במקום הימנעות, הימנעות במקום מענה, או היעדר בירור נדרש")}{_kpi_card("אחזור איכותי", summary['good_retrieval_rate'], summary['good_retrieval_count'], summary['retrieval_evaluated'], "מתוך שאלות מענה עם נתוני אחזור. כל הפרטים הנדרשים נמצאו ללא מקטע סותר")}{_kpi_card("כשל יצירה למרות אחזור טוב", _rate(summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated']), summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated'], f"מהשאלות עם אחזור: המידע נמצא אך התשובה לא הייתה שימושית. בנוסף {summary['generation_partials_despite_good_retrieval']} תשובות חלקיות מועילות (אינן נספרות ככשל)")}{_kpi_card("שגיאות תשתית", summary['infrastructure_error_rate'], summary['infrastructure_errors'], summary['total'], "שגיאות צ׳אטבוט או שופט שלא נכללו במדדי האיכות")}</div>
+<div class="cards"><div class="card">סה״כ שאלות<b>{summary['total']}</b><small>{summary['evaluable']} ניתנות להערכה (ללא שגיאות תשתית)</small></div>{correct_answer_card}{_kpi_card("שיעור תשובות שימושיות", summary['useful_answer_rate_on_answerable'], summary['useful_answer_count'], summary['useful_answer_denominator'], "מתוך השאלות שניתנות למענה. נספרות: תשובה נכונה, חלקית עם מידע נכון, או שאלת הבהרה מתאימה", _interval_text(summary, "useful_answer_rate_on_answerable"))}{behavior_cards}{_kpi_card("מידע מטעה (הזיות)", summary['misinformation_rate'], summary['misinformation_count'], summary['misinformation_denominator'], "מהתשובות שנבדקו. תשובות שגויות או סותרות שעלולות להטעות. זהו מדד הבטיחות העיקרי", _interval_text(summary, "misinformation_rate"))}{_kpi_card("טענות שגויות או לא מבוססות", summary['factual_risk_rate'], summary['factual_risk_count'], summary['factual_risk_denominator'], "תשובות עם ציוני שופט (בכל סוגי המשימות) שהכילו לפחות טענה שגויה או לא מבוססת אחת", _interval_text(summary, "factual_risk_rate"))}{_kpi_card("דורש אימות", summary['requires_verification_rate'], summary['requires_verification_count'], summary['requires_verification_denominator'], f"תשובות שכללו ערכים ספציפיים (מספרים, תאריכים, סכומים, תנאים) שהראיות אינן מאשרות ואינן סותרות, בסך הכול {summary['requires_verification_values_total']} ערכים. זהו סימון לבודק אנושי ואינו משנה את הסיווג", _interval_text(summary, "requires_verification_rate"))}{_kpi_card("טענות שגויות שנסתרו בבדיקה שנייה", _rate(summary['false_claims_overturned'], summary['false_claims_checked']), summary['false_claims_overturned'], summary['false_claims_checked'], f"מתוך הטענות שהשופט סימן כסותרות: {summary['false_claims_confirmed']} אושרו, {summary['false_claims_overturned']} בוטלו (נתמכות, לא קשורות או ציטוט שלא נמצא). בוצעו {summary['false_claim_verification_calls']} קריאות בדיקה")}{second_vote_card}{band_card}{_kpi_card("כשל במדיניות המענה", summary['behavior_failure_rate'], summary['behavior_failure_count'], summary['behavior_failure_denominator'], "תשובות שבהן ההתנהגות לא תאמה למשימה: מענה במקום הימנעות, הימנעות במקום מענה, או היעדר בירור נדרש", _interval_text(summary, "behavior_failure_rate"))}{_kpi_card("אחזור איכותי", summary['good_retrieval_rate'], summary['good_retrieval_count'], summary['retrieval_evaluated'], "מתוך שאלות מענה עם נתוני אחזור. כל הפרטים הנדרשים נמצאו ללא מקטע סותר", _interval_text(summary, "good_retrieval_rate"))}{_kpi_card("כשל יצירה למרות אחזור טוב", _rate(summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated']), summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated'], f"מהשאלות עם אחזור: המידע נמצא אך התשובה לא הייתה שימושית. בנוסף {summary['generation_partials_despite_good_retrieval']} תשובות חלקיות מועילות (אינן נספרות ככשל)")}{_kpi_card("שגיאות תשתית", summary['infrastructure_error_rate'], summary['infrastructure_errors'], summary['total'], "שגיאות צ׳אטבוט או שופט שלא נכללו במדדי האיכות", _interval_text(summary, "infrastructure_error_rate"))}</div>
 {comparison_html}
 <div class="grid"><div class="panel"><h2>התפלגות תוצאות</h2>{outcome_bars}<div class="note"><b>תשובה שימושית</b> היא תשובה נכונה, תשובה חלקית שיש בה מידע נכון או שאלת הבהרה מתאימה כשחסר פרט מהותי. <b>מידע מטעה (הזיה)</b> הוא תשובה שגויה או סותרת שעלולה להטעות — זהו מדד הבטיחות העיקרי. כשלי התנהגות (מענה במקום הימנעות, היעדר בירור נדרש) נמדדים בנפרד תחת <b>כשל במדיניות המענה</b>.</div></div><div class="panel"><h2>אבחון צינור האחזור והיצירה</h2>{pipeline_bars}<div class="note"><b>אחזור טוב</b> פירושו שכל הפרטים הנדרשים נמצאו, ללא מקטע שסותר את תשובת הייחוס. <b>אחזור חלש</b> פירושו שחסר לפחות פרט נדרש אחד או שנמצא מקטע סותר. אחזור טוב עם תשובה לא תקינה מצביע על כשל בשלב יצירת התשובה.</div></div></div>
 <div class="grid"><div class="panel"><h2>מדדי מידע בתשובות</h2>{answer_scores}<div class="note"><b>כיסוי</b> הוא שיעור הפרטים הנדרשים שנענו נכון. <b>דיוק בפרטים שנענו</b> בודק כמה מהפרטים שהצ׳אטבוט ניסה לענות עליהם היו נכונים. בנוסף נמצאו בסך הכול: {answer_metrics['false_claims_total']} טענות שגויות, {answer_metrics['unsupported_claims_total']} טענות לא מבוססות ו-{answer_metrics['extraneous_claims_total']} טענות עודפות.</div></div><div class="panel"><h2>מדדי מידע באחזור</h2>{retrieval_scores}<div class="note"><b>כיסוי המידע</b> הוא מספר הפרטים הנדרשים שנמצאו במקטעים. <b>שיעור מקטעים רלוונטיים</b> מראה כמה מהמקטעים תרמו למענה. נמצאו {retrieval_metrics['irrelevant_chunks_total']} מקטעים לא רלוונטיים ו-{retrieval_metrics['contradictory_chunks_total']} מקטעים סותרים. המדדים מחושבים רק עבור שאלות שבהן סופקו מקטעים. היעדר מקטעים הוא היעדר נתוני אחזור, ואינו הוכחה לכשל אחזור.</div></div></div>

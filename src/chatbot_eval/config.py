@@ -101,6 +101,8 @@ class Settings:
     planning_user_facing_target: int = 0
     generation_mode: str = "standard"
     canonical_scoring: str = "gap"
+    bootstrap_iterations: int = 1000
+    bootstrap_seed: int = 0
     broad_questions: bool = False
     broad_corpus_questions: int = 2
     broad_population_limit: int = 8
@@ -199,6 +201,8 @@ class Settings:
             errors.append("generation.mode must be standard or user_facing")
         if self.canonical_scoring not in CANONICAL_SCORING:
             errors.append("evaluation.canonical_scoring must be gap, include, or exclude")
+        if self.bootstrap_iterations < 0:
+            errors.append("evaluation.bootstrap_iterations must be 0 (off) or positive")
         if min(self.broad_corpus_questions, self.broad_population_limit) < 0 or not 1 <= self.broad_min_key_points <= 8:
             errors.append("generation.broad_* counts must be non-negative and broad_min_key_points in [1, 8]")
         if self.max_consecutive_call_failures < 0:
@@ -499,6 +503,8 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         planning_user_facing_target=int(_get(data, "planning", "user_facing_target", 0)),
         generation_mode=str(_get(data, "generation", "mode", "standard")).strip().lower(),
         canonical_scoring=str(_get(data, "evaluation", "canonical_scoring", "gap")).strip().lower(),
+        bootstrap_iterations=int(_get(data, "evaluation", "bootstrap_iterations", 1000)),
+        bootstrap_seed=int(_get(data, "evaluation", "bootstrap_seed", 0)),
         broad_questions=_as_bool(_get(data, "generation", "broad_questions", False), "generation.broad_questions"),
         broad_corpus_questions=int(_get(data, "generation", "broad_corpus_questions", 2)),
         broad_population_limit=int(_get(data, "generation", "broad_population_limit", 8)),

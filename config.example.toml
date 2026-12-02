@@ -137,6 +137,10 @@ directory = ".chatbot_eval_cache"
 # Anchors (canonical intents of user_facing sets): "gap" = judged but reported only as the phrasing
 # gap, "include" = also counted in headline metrics, "exclude" = not sent to the chatbot.
 canonical_scoring = "gap"
+# Cluster-bootstrap resamples for the 95% bands on headline rates (variants of one parent question are
+# resampled together); 0 turns the bootstrap off and leaves the Wilson intervals. The seed makes it repeatable.
+bootstrap_iterations = 1000
+bootstrap_seed = 0
 request_timeout_seconds = 60
 max_retries = 2
 chatbot_max_retries = 2

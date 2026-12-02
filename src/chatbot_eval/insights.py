@@ -98,7 +98,10 @@ def generate_insights(
         priority.get(record.outcome, 2), record.question.topic, record.question.id,
     ))
     compact: list[dict] = []
-    summary = json.dumps(build_summary(records), ensure_ascii=False)
+    summary = json.dumps(
+        {key: value for key, value in build_summary(records).items() if key not in {"rate_intervals", "interval_method"}},
+        ensure_ascii=False,
+    )
     def render(items):
         coverage = {"analyzable_records": len(analyzable), "included_records": len(items),
                     "omitted_records": len(analyzable) - len(items), "records": items}

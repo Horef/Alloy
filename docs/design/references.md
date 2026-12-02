@@ -60,6 +60,8 @@ Statistics
 - [R36] Cohen, 1960. *A Coefficient of Agreement for Nominal Scales.* Educational and Psychological Measurement 20(1). https://doi.org/10.1177/001316446002000104
 - [R37] McNemar, 1947. *Note on the Sampling Error of the Difference Between Correlated Proportions or Percentages.* Psychometrika 12(2). https://doi.org/10.1007/BF02295996
 - [R38] Newcombe, 1998. *Improved Confidence Intervals for the Difference Between Binomial Proportions Based on Paired Data.* Statistics in Medicine 17(22). https://doi.org/10.1002/(SICI)1097-0258(19981130)17:22%3C2635::AID-SIM954%3E3.0.CO;2-C
+- [R39] Efron, 1979. *Bootstrap Methods: Another Look at the Jackknife.* The Annals of Statistics 7(1). https://doi.org/10.1214/aos/1176344552 (DOI written from memory, not re-checked)
+- [R40] Field and Welsh, 2007. *Bootstrapping Clustered Data.* Journal of the Royal Statistical Society B 69(3). https://doi.org/10.1111/j.1467-9868.2007.00593.x (DOI written from memory, not re-checked)
 
 Document conversion
 

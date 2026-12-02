@@ -3,12 +3,14 @@
 A leaf module: it imports nothing from the package, so `report` (metrics, run comparison) and `calibration` (judge
 versus human agreement) share one definition of each. Counts may be fractional so that a weighted
 estimate can pass its effective sample size (`effective_sample_size`) where a count is expected.
-`mcnemar_exact` and `paired_difference` test and bound the change of a rate between two runs on the same questions.
+`mcnemar_exact` and `paired_difference` test and bound the change of a rate between two runs on the same questions;
+`cluster_bootstrap_intervals` gives percentile intervals when whole clusters of rows are resampled together.
 No numpy or scipy: the sample sizes here are in the hundreds.
 """
 from __future__ import annotations
 
 import math
+import random
 from collections import defaultdict
 from typing import Hashable, Sequence
 
@@ -131,4 +133,40 @@ def paired_difference(both: int, current_only: int, previous_only: int, neither:
     upper_gap = math.sqrt(max(0.0, (high_c - p_current) ** 2 + (p_previous - low_p) ** 2
                               - 2 * phi * (high_c - p_current) * (p_previous - low_p)))
     result["interval_95"] = [max(-1.0, delta - lower_gap), min(1.0, delta + upper_gap)]
+    return result
+
+
+def cluster_bootstrap_intervals(
+    tables: dict[str, dict[Hashable, tuple[int, int]]], *, iterations: int, seed: int, level: float = 0.95,
+) -> dict[str, list[float] | None]:
+    """Percentile bootstrap intervals for several rates, resampling whole clusters of rows (D42).
+
+    ``tables[rate][cluster] = (hits, rows)``. Rows of one cluster (a question and its phrasings) move together, so
+    the interval reflects how few independent clusters there are, which the row-level Wilson interval ignores.
+    Every iteration draws one resample of all clusters and applies it to every rate, which keeps the rates
+    consistent and makes the cost one pass per rate. A rate with no rows in a resample skips it; a rate with
+    no rows at all, or ``iterations`` of 0, gives None. Seeded; the same input and seed give the same intervals.
+    """
+    result: dict[str, list[float] | None] = {name: None for name in tables}
+    clusters = sorted({cluster for table in tables.values() for cluster in table}, key=str)
+    if iterations <= 0 or not clusters:
+        return result
+    columns = {
+        name: ([table.get(cluster, (0, 0))[0] for cluster in clusters], [table.get(cluster, (0, 0))[1] for cluster in clusters])
+        for name, table in tables.items() if sum(rows for _, rows in table.values()) > 0
+    }
+    rng = random.Random(seed)
+    draws: dict[str, list[float]] = {name: [] for name in columns}
+    positions = range(len(clusters))
+    for _ in range(iterations):
+        picked = rng.choices(positions, k=len(clusters))
+        for name, (hits, rows) in columns.items():
+            denominator = sum(rows[i] for i in picked)
+            if denominator:
+                draws[name].append(sum(hits[i] for i in picked) / denominator)
+    tail = (1 - level) / 2
+    for name, values in draws.items():
+        if values:
+            values.sort()
+            result[name] = [values[int(tail * (len(values) - 1))], values[int(math.ceil((1 - tail) * (len(values) - 1)))]]
     return result

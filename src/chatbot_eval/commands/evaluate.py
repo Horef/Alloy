@@ -256,6 +256,7 @@ def _evaluate(args, settings) -> int:
             previous_records=previous_records,
             current_contract=contract, previous_contract=previous_contract,
             soft_compare=args.soft_compare, canonical_scoring=settings.canonical_scoring,
+            bootstrap_iterations=settings.bootstrap_iterations, bootstrap_seed=settings.bootstrap_seed,
         )
         output_paths = [details_csv, details_jsonl, summary_json, report_html, checkpoint_path, args.output / "evaluation_insights_status.json"]
         if insights_path:
@@ -358,6 +359,7 @@ def _evaluate_file(args, settings) -> int:
             previous_records=previous_records,
             current_contract=contract, previous_contract=previous_contract,
             soft_compare=args.soft_compare, canonical_scoring=settings.canonical_scoring,
+            bootstrap_iterations=settings.bootstrap_iterations, bootstrap_seed=settings.bootstrap_seed,
         )
         output_paths = [details_csv, details_jsonl, summary_json, report_html, checkpoint_path, args.output / "evaluation_insights_status.json"]
         if insights_path:
@@ -395,6 +397,7 @@ def _report(args, settings) -> int:
             previous_records=previous_records,
             current_contract=current_contract, previous_contract=previous_contract,
             soft_compare=args.soft_compare, canonical_scoring=settings.canonical_scoring,
+            bootstrap_iterations=settings.bootstrap_iterations, bootstrap_seed=settings.bootstrap_seed,
         )
         manifest.complete(record_count=len(records), outputs=input_inventory([summary_json, report_html]))
     print(f"Generated report from {len(records)} completed records.\nSummary: {summary_json}\nReport: {report_html}")
