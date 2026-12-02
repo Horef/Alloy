@@ -6,7 +6,10 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
 ## 11.0 Where the code lives
 
 `generator.py` keeps `GenerationOptions`, the fingerprints and `SilverSetGenerator` with the model
-call, retriever, duplicate helpers, `generate` and the answerable and boundary window loops. Methods
+call, retriever, duplicate helpers, `generate` and the window loops: `_generate_topic` spreads a topic's
+quota over its evidence windows and `_refill_window` runs the bounded refill rounds; the answerable
+and boundary paths differ only in the prompt and the per-candidate acceptance function they pass in.
+Methods
 that extend or repair a reviewed set sit in mixins that the class inherits: `variations.py`
 (`generate_variations`, `regenerate_variations`), `broad.py` (`generate_broad`) and `reground.py`
 (`reground_one`, `verify_candidate_completeness`). A mixin uses `self._call`, `self._retriever` and

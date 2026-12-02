@@ -24,7 +24,7 @@ import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-
+from typing import Callable
 from .broad import BroadMixin
 from .contracts import closure_fingerprint
 from .documents import Chunk
@@ -140,6 +140,9 @@ class _Accepted:
     chunks: list[Chunk]
     closed_book: bool = False
 
+
+# reject(reason, question): counts the reason and feeds it back into the next prompt.
+_Reject = Callable[[str, str], None]
 
 @dataclass
 class _TopicResult:
@@ -439,21 +442,9 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             wanted = min(quotas.get(topic.name, 0), answerable_budget)
             topic_chunks = [chunk_by_id[node_id] for node_id in topic.node_ids if node_id in chunk_by_id]
             result = _TopicResult(type_remaining=allocate_type_targets(wanted, options.question_type_targets, topic_chunks))
-            windows = evidence_windows(topic.node_ids, options.max_cluster_nodes, wanted, options.questions_per_call)
-            carry = 0
-            for window, goal in zip(windows, window_goals(windows, wanted, weights)):
-                target = goal + carry
-                relevant, focus = window_evidence(window, graph, chunk_by_id, options.context_nodes)
-                result.rendered.extend(chunk.id for chunk in relevant if chunk.id not in result.rendered)
-                if target <= 0:
-                    continue
-                if not relevant:
-                    result.rejected["topic_no_rendered_evidence"] += 1
-                    carry = target
-                    continue
-                carry = target - self._generate_answerable_window(topic, relevant, focus, target, chunks, options, result)
-            result.shortfall = carry
-            return result
+            return self._generate_topic(
+                topic, wanted, chunks, chunk_by_id, graph, weights, options, result, self._generate_answerable_window,
+            )
 
         # Topics are generated independently and merged in topic order, so the output does not depend
         # on which worker finishes first and a resumed run replays the same prompts.
@@ -599,16 +590,176 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
         options: GenerationOptions,
         result: _TopicResult,
     ) -> int:
-        """Run the bounded refill rounds for one evidence window into ``result``; returns the number accepted.
+        """Refill one answerable evidence window into ``result``; returns the number accepted.
 
         Uses only this topic's state, so topics can run concurrently and still produce the same output
         for the same model responses.
         """
         rendered_by_id = {chunk.id: chunk for chunk in relevant}
-        produced = 0
-        retry_feedback: list[str] = []
         tolerate = options.continue_on_call_failure
         type_remaining = result.type_remaining
+
+        def make_prompt(count: int, retry_feedback: str) -> str:
+            # Targets are per topic, but a window shows only some of its chunks: offer it only the
+            # types those chunks can ground, and keep the rest owed to a window that can.
+            unsupported = unsupported_types(relevant)
+            targets = {
+                name: max(0, owed) for name, owed in sorted(type_remaining.items()) if name not in unsupported
+            }
+            return QUESTION_PROMPT.format(
+                count=count, topic=topic.name, focus=", ".join(focus),
+                evidence=render_chunks(relevant), audience_rule=audience_rule(options.audience),
+                type_targets=json.dumps(targets, ensure_ascii=False) if targets else "best effort",
+                retry_feedback=retry_feedback,
+            )
+
+        def consider(candidate: GeneratedQuestion, relax_types: bool, reject: _Reject) -> _Accepted | None:
+            if not candidate.answerable:
+                reject("wrong_answerability", candidate.question)
+                return None
+            valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
+            if not reason and refers_to_document(candidate.expected_answer):
+                reason = "answer_refers_to_document"
+            if not reason:
+                reason = self._duplicate_reason(
+                    candidate.question, result.duplicates(options.excluded_questions),
+                    options.semantic_duplicate_threshold,
+                )
+            over_target = bool(type_remaining) and type_remaining[candidate.question_type.value] <= 0
+            if not reason and over_target and not relax_types:
+                reason = "question_type_over_target"
+            if reason:
+                reject(reason, candidate.question)
+                return None
+            closed_book = options.closed_book_check != "off" and self._answerable_without_evidence(
+                candidate, rejected=result.rejected, tolerate=tolerate,
+            )
+            if closed_book and options.closed_book_check == "reject":
+                reject("answerable_without_evidence", candidate.question)
+                return None
+            if options.verify_answer_completeness:
+                candidate, valid, verdict = self.verify_candidate_completeness(
+                    candidate, valid, chunks, evidence_limit=options.completeness_evidence_limit,
+                    rejected=result.rejected, tolerate=tolerate,
+                )
+                result.completeness[verdict.split(":", 1)[0]] += 1
+                if verdict.startswith("rejected:"):
+                    reject(verdict.split(":", 1)[1], candidate.question)
+                    return None
+                if verdict.startswith("corrected") and refers_to_document(candidate.expected_answer):
+                    reject("answer_refers_to_document", candidate.question)
+                    return None
+            if over_target:
+                result.events["question_type_target_relaxed"] += 1
+            if type_remaining:
+                type_remaining[candidate.question_type.value] -= 1
+            return _Accepted(candidate, valid, closed_book)
+
+        return self._refill_window(goal, options, result, make_prompt, consider)
+
+    def _generate_boundary_topic(
+        self,
+        topic: GraphTopic,
+        quota: int,
+        chunks: list[Chunk],
+        chunk_by_id: dict[str, Chunk],
+        graph: KnowledgeGraph,
+        weights: dict[str, float],
+        options: GenerationOptions,
+    ) -> _TopicResult:
+        """Generate ``quota`` boundary questions for one topic, spread over its evidence windows."""
+        return self._generate_topic(
+            topic, quota, chunks, chunk_by_id, graph, weights, options, _TopicResult(),
+            self._generate_boundary_window,
+        )
+
+    def _generate_boundary_window(
+        self,
+        topic: GraphTopic,
+        relevant: list[Chunk],
+        focus: list[str],
+        goal: int,
+        chunks: list[Chunk],
+        options: GenerationOptions,
+        result: _TopicResult,
+    ) -> int:
+        """Refill one boundary evidence window into ``result``; returns the number accepted."""
+        rendered_by_id = {chunk.id: chunk for chunk in relevant}
+
+        def make_prompt(count: int, retry_feedback: str) -> str:
+            return UNANSWERABLE_PROMPT.format(
+                count=count, topic=topic.name, focus=", ".join(focus),
+                evidence=render_chunks(relevant), audience_rule=audience_rule(options.audience),
+                retry_feedback=retry_feedback,
+            )
+
+        def consider(candidate: GeneratedQuestion, relax_types: bool, reject: _Reject) -> _Accepted | None:
+            if candidate.answerable:
+                reject("wrong_answerability", candidate.question)
+                return None
+            valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
+            if not reason:
+                reason = self._duplicate_reason(
+                    candidate.question, result.duplicates(options.excluded_questions),
+                    options.semantic_duplicate_threshold,
+                )
+            if reason:
+                reject(reason, candidate.question)
+                return None
+            if options.verify_unanswerable and self.answerable_in_corpus(
+                candidate.question, chunks, evidence_limit=options.unanswerable_evidence_limit,
+                tolerate=options.continue_on_call_failure, rejected=result.rejected,
+            ):
+                reject("boundary_answerable_in_corpus", candidate.question)
+                return None
+            return _Accepted(candidate, valid)
+
+        return self._refill_window(goal, options, result, make_prompt, consider)
+
+    def _generate_topic(
+        self,
+        topic: GraphTopic,
+        quota: int,
+        chunks: list[Chunk],
+        chunk_by_id: dict[str, Chunk],
+        graph: KnowledgeGraph,
+        weights: dict[str, float],
+        options: GenerationOptions,
+        result: _TopicResult,
+        generate_window: Callable[..., int],
+    ) -> _TopicResult:
+        """Spread ``quota`` over the topic's evidence windows; a window's shortfall carries to the next."""
+        windows = evidence_windows(topic.node_ids, options.max_cluster_nodes, quota, options.questions_per_call)
+        carry = 0
+        for window, goal in zip(windows, window_goals(windows, quota, weights)):
+            target = goal + carry
+            relevant, focus = window_evidence(window, graph, chunk_by_id, options.context_nodes)
+            result.rendered.extend(chunk.id for chunk in relevant if chunk.id not in result.rendered)
+            if target <= 0:
+                continue
+            if not relevant:
+                result.rejected["topic_no_rendered_evidence"] += 1
+                carry = target
+                continue
+            carry = target - generate_window(topic, relevant, focus, target, chunks, options, result)
+        result.shortfall = carry
+        return result
+
+    def _refill_window(
+        self,
+        goal: int,
+        options: GenerationOptions,
+        result: _TopicResult,
+        make_prompt: Callable[[int, str], str],
+        consider: Callable[[GeneratedQuestion, bool, _Reject], _Accepted | None],
+    ) -> int:
+        """Bounded refill rounds shared by the answerable and boundary windows; returns the number accepted.
+
+        ``make_prompt(count, retry_feedback)`` renders one call. ``consider(candidate, relax_types, reject)``
+        returns the accepted question or calls ``reject(reason, question)`` and returns None.
+        """
+        produced = 0
+        retry_feedback: list[str] = []
         # Enough calls to reach the goal at questions_per_call each, plus the configured refill rounds.
         rounds = math.ceil(goal / max(1, options.questions_per_call)) + options.max_candidate_rounds - 1
 
@@ -623,20 +774,11 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             # Type targets are soft on the final refill round so an evidence window that cannot
             # supply the remaining types still fills its quota.
             relax_types = rounds > 1 and round_index == rounds - 1
-            # Targets are per topic, but a window shows only some of its chunks: offer it only the
-            # types those chunks can ground, and keep the rest owed to a window that can.
-            unsupported = unsupported_types(relevant)
-            targets = {
-                name: max(0, count) for name, count in sorted(type_remaining.items()) if name not in unsupported
-            }
             batch = self._call(
-                QUESTION_PROMPT.format(
-                    count=min(missing, options.questions_per_call), topic=topic.name, focus=", ".join(focus),
-                    evidence=render_chunks(relevant), audience_rule=audience_rule(options.audience),
-                    type_targets=json.dumps(targets, ensure_ascii=False) if targets else "best effort",
-                    retry_feedback=render_retry_feedback(retry_feedback, result.questions),
+                make_prompt(
+                    min(missing, options.questions_per_call), render_retry_feedback(retry_feedback, result.questions),
                 ),
-                QuestionBatch, rejected=result.rejected, tolerate=tolerate,
+                QuestionBatch, rejected=result.rejected, tolerate=options.continue_on_call_failure,
             )
             if batch is None:
                 continue
@@ -644,132 +786,10 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             for candidate in batch.questions:
                 if produced >= goal:
                     break
-                if not candidate.answerable:
-                    reject("wrong_answerability", candidate.question)
+                item = consider(candidate, relax_types, reject)
+                if item is None:
                     continue
-                valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
-                if not reason and refers_to_document(candidate.expected_answer):
-                    reason = "answer_refers_to_document"
-                if not reason:
-                    reason = self._duplicate_reason(
-                        candidate.question, result.duplicates(options.excluded_questions),
-                        options.semantic_duplicate_threshold,
-                    )
-                over_target = bool(type_remaining) and type_remaining[candidate.question_type.value] <= 0
-                if not reason and over_target and not relax_types:
-                    reason = "question_type_over_target"
-                if reason:
-                    reject(reason, candidate.question)
-                    continue
-                closed_book = options.closed_book_check != "off" and self._answerable_without_evidence(
-                    candidate, rejected=result.rejected, tolerate=tolerate,
-                )
-                if closed_book and options.closed_book_check == "reject":
-                    reject("answerable_without_evidence", candidate.question)
-                    continue
-                if options.verify_answer_completeness:
-                    candidate, valid, verdict = self.verify_candidate_completeness(
-                        candidate, valid, chunks, evidence_limit=options.completeness_evidence_limit,
-                        rejected=result.rejected, tolerate=tolerate,
-                    )
-                    result.completeness[verdict.split(":", 1)[0]] += 1
-                    if verdict.startswith("rejected:"):
-                        reject(verdict.split(":", 1)[1], candidate.question)
-                        continue
-                    if verdict.startswith("corrected") and refers_to_document(candidate.expected_answer):
-                        reject("answer_refers_to_document", candidate.question)
-                        continue
-                if over_target:
-                    result.events["question_type_target_relaxed"] += 1
-                result.accept(_Accepted(candidate, valid, closed_book))
-                if type_remaining:
-                    type_remaining[candidate.question_type.value] -= 1
-                produced += 1
-        return produced
-
-    def _generate_boundary_topic(
-        self,
-        topic: GraphTopic,
-        quota: int,
-        chunks: list[Chunk],
-        chunk_by_id: dict[str, Chunk],
-        graph: KnowledgeGraph,
-        weights: dict[str, float],
-        options: GenerationOptions,
-    ) -> _TopicResult:
-        """Generate ``quota`` boundary questions for one topic, spread over its evidence windows."""
-        result = _TopicResult()
-        windows = evidence_windows(topic.node_ids, options.max_cluster_nodes, quota, options.questions_per_call)
-        carry = 0
-        for window, goal in zip(windows, window_goals(windows, quota, weights)):
-            target = goal + carry
-            relevant, focus = window_evidence(window, graph, chunk_by_id, options.context_nodes)
-            result.rendered.extend(chunk.id for chunk in relevant if chunk.id not in result.rendered)
-            if target <= 0:
-                continue
-            if not relevant:
-                result.rejected["topic_no_rendered_evidence"] += 1
-                carry = target
-                continue
-            carry = target - self._generate_boundary_window(topic, relevant, focus, target, chunks, options, result)
-        result.shortfall = carry
-        return result
-
-    def _generate_boundary_window(
-        self,
-        topic: GraphTopic,
-        relevant: list[Chunk],
-        focus: list[str],
-        goal: int,
-        chunks: list[Chunk],
-        options: GenerationOptions,
-        result: _TopicResult,
-    ) -> int:
-        rendered_by_id = {chunk.id: chunk for chunk in relevant}
-        produced = 0
-        retry_feedback: list[str] = []
-        rounds = math.ceil(goal / max(1, options.questions_per_call)) + options.max_candidate_rounds - 1
-
-        def reject(reason: str, question: str) -> None:
-            result.rejected[reason] += 1
-            retry_feedback.append(f"{reason}: {question[:180]}")
-
-        for _round in range(rounds):
-            missing = goal - produced
-            if missing <= 0:
-                break
-            batch = self._call(
-                UNANSWERABLE_PROMPT.format(
-                    count=min(missing, options.questions_per_call), topic=topic.name, focus=", ".join(focus),
-                    evidence=render_chunks(relevant), audience_rule=audience_rule(options.audience),
-                    retry_feedback=render_retry_feedback(retry_feedback, result.questions),
-                ),
-                QuestionBatch, rejected=result.rejected, tolerate=options.continue_on_call_failure,
-            )
-            if batch is None:
-                continue
-            for candidate in batch.questions:
-                if produced >= goal:
-                    break
-                if candidate.answerable:
-                    reject("wrong_answerability", candidate.question)
-                    continue
-                valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
-                if not reason:
-                    reason = self._duplicate_reason(
-                        candidate.question, result.duplicates(options.excluded_questions),
-                        options.semantic_duplicate_threshold,
-                    )
-                if reason:
-                    reject(reason, candidate.question)
-                    continue
-                if options.verify_unanswerable and self.answerable_in_corpus(
-                    candidate.question, chunks, evidence_limit=options.unanswerable_evidence_limit,
-                    tolerate=options.continue_on_call_failure, rejected=result.rejected,
-                ):
-                    reject("boundary_answerable_in_corpus", candidate.question)
-                    continue
-                result.accept(_Accepted(candidate, valid))
+                result.accept(item)
                 produced += 1
         return produced
 
