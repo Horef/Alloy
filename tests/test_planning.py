@@ -4,6 +4,7 @@ import json
 import pytest
 
 from chatbot_eval import cli
+from chatbot_eval.commands import common, generate as generate_cmd
 from chatbot_eval.documents import Chunk
 from chatbot_eval.graph import GraphBundle, GraphNode, GraphTopic, KnowledgeGraph
 from chatbot_eval.planning import (
@@ -177,9 +178,9 @@ def test_plan_command_writes_an_editable_plan(tmp_path, monkeypatch):
 
     bundle = GraphBundle(KnowledgeGraph([], []), [GraphTopic("נושא", "", 3, [c.id for c in chunks])])
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(cli, "_analysis_cache", lambda *args, **kwargs: Cache())
-    monkeypatch.setattr(cli, "_build_graph_bundle", lambda *args, **kwargs: bundle)
+    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *args, **kwargs: Cache())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *args, **kwargs: bundle)
 
     output = tmp_path / "plan"
     assert cli.main(["--config", str(config), "plan", "--documents", str(documents), "--output", str(output)]) == 0

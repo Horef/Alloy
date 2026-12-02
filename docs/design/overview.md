@@ -73,7 +73,7 @@ flowchart TD
 ```
 
 Module dependencies follow the same direction. `models.py` (Pydantic contracts) and `validation.py`
-(invariants at input boundaries) are shared by everything; `cli.py` is the only module that wires
+(invariants at input boundaries) are shared by everything; `cli.py` and the `commands/` package are the only code that wires
 components together, so each component can be tested with fakes (the whole test suite runs offline).
 
 ## 3. Design principles that cut across every component

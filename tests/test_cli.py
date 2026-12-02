@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from chatbot_eval import cli
+from chatbot_eval.commands import common, evaluate as evaluate_cmd, generate as generate_cmd
 from chatbot_eval.artifacts import RunManifest
 from chatbot_eval.config import load_settings
 from chatbot_eval.models import ChatbotResult, EvaluationInsights, EvaluationRecord, Outcome, SilverQuestion
@@ -42,12 +43,12 @@ def test_theme_graph_build_tags_themes_without_reextracting_and_reuses_cache(tmp
     settings = load_settings(config, require_api_key=False)
     chunks = [Chunk("a#1", "a.md", "d", "alpha"), Chunk("b#1", "b.md", "d", "beta")]
 
-    bundle = cli._build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
+    bundle = common.build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
     assert {node.theme for node in bundle.graph.nodes} == {"שכר"}
     assert calls.count("NodeSignalsBatch") == 2 and calls.count("ThemeAssignmentBatch") == 2
 
     calls.clear()
-    cli._build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
+    common.build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
     assert calls == []
     assert bundle.theme_vocabulary == [{"name": "שכר", "description": "d"}]
 
@@ -56,7 +57,7 @@ def test_theme_graph_build_tags_themes_without_reextracting_and_reuses_cache(tmp
     calls.clear()
     edited = [chunks[0], Chunk("b#1", "b.md", "d", "beta, edited")]
     pinned = ThemeVocabulary.model_validate({"themes": bundle.theme_vocabulary})
-    rebuilt = cli._build_graph_bundle(
+    rebuilt = common.build_graph_bundle(
         edited, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False, theme_vocabulary=pinned,
     )
     assert "ThemeVocabulary" not in calls
@@ -68,7 +69,7 @@ def test_optional_insights_returns_written_artifact(tmp_path, monkeypatch):
     expected = EvaluationInsights(
         executive_summary="סיכום", strengths=[], issues=[], methodology_note="שיטה",
     )
-    monkeypatch.setattr(cli, "generate_insights", lambda records, llm, model, **kwargs: expected)
+    monkeypatch.setattr(evaluate_cmd, "generate_insights", lambda records, llm, model, **kwargs: expected)
     args = Namespace(generate_insights=True, output=tmp_path)
 
     class Cache:
@@ -76,13 +77,32 @@ def test_optional_insights_returns_written_artifact(tmp_path, monkeypatch):
             return kwargs["discover"]()
 
     settings = SimpleNamespace(gemini_transport="direct", insights_max_prompt_chars=80_000)
-    insights, path = cli._optional_insights(
+    insights, path = evaluate_cmd._optional_insights(
         args, [], object(), "model", cache=Cache(), settings=settings,
     )
 
     assert insights == expected
     assert path == tmp_path / "evaluation_insights.json"
     assert path.exists()
+
+
+def test_every_subcommand_has_exactly_one_registered_command():
+    from chatbot_eval.commands import COMMANDS
+
+    subparsers = next(action for action in cli.build_parser()._actions if action.dest == "command")
+    assert set(COMMANDS) == set(subparsers.choices)
+    assert {name for name, command in COMMANDS.items() if not command.needs_settings} == {"profile-check", "personas"}
+    # convert-pdf decides from its --backend and the config, so it is checked by its own tests
+    offline = {name for name in COMMANDS if name != "convert-pdf" and not COMMANDS[name].requires_api_key(None)}
+    assert offline == {"report", "review-export", "review-merge"}
+
+
+def test_graph_topics_are_projected_to_topic_candidates_for_prompt_generation():
+    from chatbot_eval.graph import GraphBundle, GraphTopic, KnowledgeGraph
+
+    bundle = GraphBundle(KnowledgeGraph([], []), [GraphTopic("שכר", "d", 3, ["a#1", "a#2"])])
+    [candidate] = generate_cmd._graph_topics_as_candidates(bundle)
+    assert (candidate.name, candidate.importance, candidate.source_ids) == ("שכר", 3, ["a#1", "a#2"])
 
 
 def test_generation_cache_flags_are_explicit_and_mutually_exclusive():
@@ -174,7 +194,7 @@ def test_report_passes_evaluation_contracts_to_comparison(tmp_path, monkeypatch)
         report.write_text("report", encoding="utf-8")
         return summary, report
 
-    monkeypatch.setattr(cli, "write_report", fake_write_report)
+    monkeypatch.setattr(evaluate_cmd, "write_report", fake_write_report)
     assert cli.main([
         "--config", str(settings_path), "report", "--results", str(current),
         "--compare-with", str(previous), "--output", str(tmp_path / "report"),
@@ -194,7 +214,7 @@ def test_cache_directory_cannot_be_inside_documents(tmp_path):
     settings = SimpleNamespace(cache_directory="unused", cache_enabled=True)
 
     with pytest.raises(ValueError, match="outside --documents"):
-        cli._analysis_cache(args, settings)
+        common.make_analysis_cache(args, settings)
 
 
 def test_resume_can_retry_only_checkpointed_errors(tmp_path):
@@ -230,14 +250,14 @@ def test_resume_can_retry_only_checkpointed_errors(tmp_path):
     args = Namespace(
         checkpoint=None, output=tmp_path, resume=False, retry_errors=False,
     )
-    cli._checkpointed_evaluation(
+    evaluate_cmd._checkpointed_evaluation(
         args, items, Evaluator(Outcome.JUDGE_ERROR, "captured chatbot answer"),
         premade=False, contract={"judge": "v1"},
     )
     args.resume = True
     args.retry_errors = True
     retry = Evaluator(Outcome.CORRECT_ANSWER)
-    records, resumed, _ = cli._checkpointed_evaluation(
+    records, resumed, _ = evaluate_cmd._checkpointed_evaluation(
         args, items, retry, premade=False, contract={"judge": "v1"},
     )
 
@@ -296,10 +316,10 @@ def test_generate_persists_diagnostics_and_inventories_them_in_manifest(tmp_path
             return [], bundle.topics
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(cli, "_analysis_cache", lambda *args, **kwargs: Cache())
-    monkeypatch.setattr(cli, "_build_graph_bundle", lambda *args, **kwargs: GraphBundle(KnowledgeGraph([], []), []))
-    monkeypatch.setattr(cli, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *args, **kwargs: Cache())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *args, **kwargs: GraphBundle(KnowledgeGraph([], []), []))
+    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
 
     assert cli.main([
         "--config", str(config), "generate", "--documents", str(documents),
@@ -339,7 +359,7 @@ def test_revary_regenerates_only_variations(tmp_path, monkeypatch):
             ])
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "build_llm", lambda *args, **kwargs: VarLLM())
+    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: VarLLM())
 
     assert cli.main([
         "--config", str(config), "revary", "--questions", str(jsonl_path),
@@ -397,10 +417,10 @@ def test_generate_merge_into_appends_to_existing_set(tmp_path, monkeypatch):
             return list(generated), bundle.topics
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "build_llm", lambda *a, **k: object())
-    monkeypatch.setattr(cli, "_analysis_cache", lambda *a, **k: Cache())
-    monkeypatch.setattr(cli, "_build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
-    monkeypatch.setattr(cli, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(common, "build_llm", lambda *a, **k: object())
+    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *a, **k: Cache())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
+    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
 
     assert cli.main([
         "--config", str(config), "generate", "--documents", str(documents),
@@ -428,8 +448,8 @@ def test_generate_rejects_plan_with_topic_before_building_the_graph(tmp_path, mo
         raise AssertionError("the graph must not be built for an invalid argument combination")
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(cli, "_build_graph_bundle", must_not_build)
+    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", must_not_build)
     with pytest.raises(ValueError, match="do not combine them with --topic"):
         cli.main([
             "--config", str(config), "generate", "--documents", str(documents),
@@ -476,10 +496,10 @@ def test_generate_with_plan_reuses_the_plans_theme_vocabulary(tmp_path, monkeypa
         return GraphBundle(KnowledgeGraph([], []), [])
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(cli, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(cli, "_analysis_cache", lambda *args, **kwargs: Cache())
-    monkeypatch.setattr(cli, "_build_graph_bundle", build)
-    monkeypatch.setattr(cli, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *args, **kwargs: Cache())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", build)
+    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
     assert cli.main([
         "--config", str(config), "generate", "--documents", str(documents),
         "--output", str(tmp_path / "out"), "--plan", str(plan_path),
@@ -493,14 +513,14 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
     config = tmp_path / "config.toml"
     config.write_text('[gemini]\nverify_model = "m-strong"\nverify_thinking_level = "high"\n', encoding="utf-8")
     settings = load_settings(config, require_api_key=False)
-    assert cli._judge_evidence_contract(settings, None)["verify_model"] == "m-strong#thinking=high"
+    assert evaluate_cmd._judge_evidence_contract(settings, None)["verify_model"] == "m-strong#thinking=high"
     # The levels of the other roles are part of what the Evaluator and generators are called with.
     assert settings.judge_target == "gemini-4-hydrogen#thinking=low"
 
     from dataclasses import replace
 
     unused = replace(settings, judge_verify_false_claims=False, second_vote="off")
-    assert cli._judge_evidence_contract(unused, None)["verify_model"] == ""
+    assert evaluate_cmd._judge_evidence_contract(unused, None)["verify_model"] == ""
 
     base = dict(
         claim_assessments=[], required_points_total=0, answer_points_addressed=0, answer_points_correct=0,
@@ -517,6 +537,6 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
         )
         for i, (v, s) in enumerate([("m-strong#thinking=high", "m-strong#thinking=high"), ("", ""), ("m-strong#thinking=high", "")])
     ]
-    totals = cli._second_vote_totals(records)
+    totals = evaluate_cmd._second_vote_totals(records)
     assert totals["verification_models"] == ["m-strong#thinking=high"]
     assert totals["second_vote_models"] == ["m-strong#thinking=high"]

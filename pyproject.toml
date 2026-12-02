@@ -68,6 +68,12 @@ source = "chatbot_eval"
 imports = ["chatbot_eval.cli"]
 reason = "cli.py is the only module that wires components together"
 
+[[tool.docmap.forbid]]
+source = "chatbot_eval"
+except = ["chatbot_eval.cli", "chatbot_eval.commands"]
+imports = ["chatbot_eval.commands"]
+reason = "only cli.py imports the command modules, through the commands.COMMANDS dispatch table"
+
 # Every command writes run_manifest.json (report_manifest.json for `report`) into its output folder.
 [tool.docmap.runs]
 manifests = "**/outputs/**/*_manifest.json"

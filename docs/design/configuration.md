@@ -8,7 +8,7 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
 environment variables (loaded from a `.env` next to the config file) and are stripped from every
 manifest. CLI flags override TOML for the current run.
 
-`cli.py` exposes these commands:
+`cli.py` defines these commands (each is a module in `commands/`, dispatched through `commands.COMMANDS`):
 
 | Command                           | Calls a model?   | Purpose                                                          |
 | --------------------------------- | ---------------- | ---------------------------------------------------------------- |

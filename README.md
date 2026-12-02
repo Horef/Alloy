@@ -1628,7 +1628,8 @@ only a hash of the live chatbot URL.
 
 | Module | Responsibility |
 |---|---|
-| `cli.py` | CLI parsing, configuration wiring, workflow orchestration. |
+| `cli.py` | CLI parsing, settings and logging setup, dispatch to `commands/`. |
+| `commands/` | One module per command group (`generate`, `evaluate`, `review`, `personal`, `convert`) plus the setup they share (`common`): workflow orchestration. |
 | `config.py` | TOML and `.env` loading and validation (`Settings`). |
 | `cache.py` | Content-addressed corpus caches (chunks, node signals, themes, graph, topics, insights, prompt packages), invalidation, and pruning. |
 | `documents.py` | File discovery (hidden files and folders are skipped), extraction, chunking, provenance. |

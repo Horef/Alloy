@@ -23,7 +23,8 @@ Enforced by `python tools/docmap.py check` (`[[tool.docmap.forbid]]` in `pyproje
 - Only `llm.py` imports the Gemini SDK (`google`) and only `llm_providers.py` imports `boto3`
   (lazily, an optional extra). Every other module depends on the `StructuredLLM` protocol, so the
   whole suite runs offline with fakes, and any provider that implements the protocol can be used.
-- No module imports `cli.py`. It is the only module that wires components together.
+- No module imports `cli.py`, and nothing but `cli.py` imports the `commands/` package (one module per command group, dispatched
+  through `commands.COMMANDS`). Together they are the only code that wires components together.
 
 Enforced by tests:
 
