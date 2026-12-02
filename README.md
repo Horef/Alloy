@@ -1539,11 +1539,11 @@ Both evaluation workflows write:
 | `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34), and `היקף התשובה לפי טענות עודפות` (the scope `classify` used next to the judge's own `היקף התשובה` label, D36). |
 | `evaluation_details.jsonl` | Lossless `EvaluationRecord` objects. With `--documents`, each result's `metadata.judge_evidence` lists how many source chunks were read in full and which knowledge-base passages the judge saw. |
 | `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), `misinformation_band` (the misinformation rate if the second-vote rows kept the harsher or the more lenient vote, with their count and the rows judged twice, D34; also a card in the report), and pipeline diagnostics. |
-| `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned. |
+| `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned; cards for the second vote (`הצבעות שופט שלא תאמו`) and the judge-uncertainty band of the misinformation rate (`misinformation_band`), shown only when some row had a second vote. |
 | `evaluation_insights.json` | Written only when optional insights succeed. |
 | `evaluation_insights_status.json` | Always written; records whether insights were disabled, generated, or failed and the evaluation-record fingerprint. |
 | `evaluation_checkpoint.jsonl` | Durable per-question records used by `--resume`. |
-| `run_manifest.json` | Redacted settings, input and implementation hashes, versions, timing, status, and result counts (for evaluations also `second_vote_calls`, `votes_disagree` and `second_vote_errors`). |
+| `run_manifest.json` | Redacted settings, input and implementation hashes, versions, timing, status, and result counts (for evaluations also `second_vote_calls`, `votes_disagree`, `second_vote_errors`, `verification_models` and `second_vote_models`). |
 
 The `report` command writes `report_manifest.json` so report-generation metadata cannot be confused
 with an evaluation run manifest. A previous-run directory only supplies `evaluation_insights.json`
@@ -1552,15 +1552,17 @@ or disabled status therefore cannot accidentally reuse a stale artifact.
 
 The HTML includes KPI cards, outcome distribution, retrieval-versus-answer diagnostics, information
 metrics, topic performance as `percentage (count/denominator)` with 95% Wilson intervals and small-
-sample warnings, parent/variant robustness metrics, optional previous-run comparison, optional
+sample warnings, parent/variant robustness metrics, the phrasing gap between anchor questions and their natural phrasings
+(when both were judged), optional previous-run comparison, optional
 insights before per-question details, and searchable/filterable question drill-down.
 
 “Good retrieval” means all required details were found and no retrieved chunk contradicted the
 reference. Missing context is missing telemetry, not bad retrieval, and is excluded from retrieval
 denominators. “Good retrieval + bad answer” isolates a generation-stage failure.
 
-`--hide-correct-answer-metrics` only removes `שיעור תשובות נכונות` from the top cards and
-`תשובות נכונות` from the topic table. Outcomes and JSON metrics remain available.
+`--hide-correct-answer-metrics` only removes `שיעור תשובות נכונות` from the top cards,
+`תשובות נכונות` from the topic table and the `תשובות עובדתיות נכונות` row of the previous-run comparison.
+Outcomes and JSON metrics remain available.
 
 ### Optional insights
 

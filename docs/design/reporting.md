@@ -1,5 +1,5 @@
 # 14. Metrics and reporting (`report.py`)
-Status: current (verified 2026-11-09)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -17,9 +17,17 @@ metrics mislead:
 | `misinformation_rate`              | `misleading_hallucination`                                         | evaluable records                   |
 | `factual_risk_rate`                | at least one false or unsupported claim                            | scored records, all task types      |
 | `behavior_failure_rate`            | missing clarification, incorrect abstention, should have abstained | evaluable records                   |
+| `risky_misinformation_rate`        | legacy composite: hallucination, should have abstained, missing clarification | evaluable records        |
 | `good_retrieval_rate`              | all required points retrieved, no contradictory chunk              | answer tasks with retrieval context |
 | `infrastructure_error_rate`        | chatbot or judge errors                                            | all records                         |
 | `requires_verification_rate`       | at least one value the judge flagged `requires_verification`       | scored records, all task types      |
+
+`risky_misinformation_rate` is kept for comparison with older runs; prefer `misinformation_rate` and
+`behavior_failure_rate`. Beyond these rates the summary has the claim counts over scored answer tasks
+(`answer_claim_metrics`: required-point coverage, addressed-point accuracy, false, unsupported and
+extraneous claims per answer), `retrieval_claim_metrics` (point coverage, relevant and contradictory
+chunk rates, over answer tasks with retrieval context), `all_response_claim_violations` (all task
+types) and `by_form` (pipeline success per question form).
 
 Infrastructure errors are excluded from every quality denominator. **Missing retrieval context is
 missing telemetry, not bad retrieval**: records without context (including `"[]"`, `"{}"`, `null`)
@@ -70,7 +78,7 @@ the default: no; `include`: yes; `exclude`: not even sent to the chatbot).
 ## 14.5 Comparing runs
 
 Two runs are compared strictly by default. Questions are matched only when the ID **and every
-material field** agree after whitespace normalization (review status and notes are ignored).
+material field** agree after whitespace and case normalization (review status and notes are ignored).
 Aggregate deltas are shown only when both runs contain exactly the same benchmark *and* the same
 eligible population for that metric; otherwise both absolute values are shown and the delta is marked
 non-comparable. The evaluation contracts of the two runs are compared field by field (names only,
