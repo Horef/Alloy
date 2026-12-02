@@ -393,6 +393,7 @@ def build_summary(
             "clarification_success_rate": clarification_tasks,
             "abstention_success_rate": abstention_tasks,
             "misinformation_rate": evaluable,
+            "unsupported_answer_rate": evaluable,
             "risky_misinformation_rate": evaluable,
             "behavior_failure_rate": evaluable,
             "good_retrieval_rate": retrieval_scored,
