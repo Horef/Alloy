@@ -1866,3 +1866,47 @@ def test_apportion_rounds_down_then_gives_the_rest_to_the_largest_fractions():
     # Equal fractions: tie_break first (smaller wins), otherwise the order of the shares.
     assert apportion({"a": 0.5, "b": 0.5}, 1) == {"a": 1, "b": 0}
     assert apportion({"a": 0.5, "b": 0.5}, 1, tie_break={"a": 2, "b": 1}.get) == {"a": 0, "b": 1}
+
+
+def test_an_embedder_that_dies_mid_batch_keeps_earlier_semantic_rejections_and_degrades_to_lexical(monkeypatch):
+    monkeypatch.setattr("chatbot_eval.retrieval._EMBED_RETRY_DELAY", 0.0)
+
+    class DiesOnSecondCandidate:
+        calls = 0
+
+        def embed(self, texts):
+            DiesOnSecondCandidate.calls += 1
+            if DiesOnSecondCandidate.calls > 1:
+                raise RuntimeError("quota exhausted")
+            return [[1.0, 0.0] for _ in texts]  # everything is the same vector: a semantic duplicate
+
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            return VariationBatch(variations=[
+                GeneratedVariation(
+                    source_question_id="Q1", question="ניסוח טבעי ראשון של השאלה", question_form="natural_user",
+                    rationale="r",
+                ),
+                GeneratedVariation(
+                    source_question_id="Q2", question="ניסוח טבעי שני של שאלה אחרת", question_form="natural_user",
+                    rationale="r",
+                ),
+            ])
+
+    parents = [
+        SilverQuestion(id="Q1", topic="t", question="שאלה קנונית על חופשה", expected_answer="תשובה"),
+        SilverQuestion(id="Q2", topic="t", question="שאלה קנונית על שכר", expected_answer="תשובה"),
+    ]
+    existing_variant = SilverQuestion(
+        id="V1", topic="t", question="וריאנט קיים של שאלה שלישית", expected_answer="", parent_question_id="Q9",
+        question_form=QuestionForm.NATURAL_USER,
+    )
+    generator = SilverSetGenerator(FakeLLM(), "m", embedder=DiesOnSecondCandidate())
+    rejected: Counter = Counter()
+    variations = generator.generate_variations(
+        parents, variation_budget=3, ambiguous_variation_share=0, max_candidate_rounds=1,
+        existing_variants=[existing_variant], rejected=rejected,
+    )
+    assert rejected["semantic_duplicate_variation"] == 1
+    assert [v.parent_question_id for v in variations] == ["Q2"]
+    assert generator._degraded_summary() == {"semantic_dedup_disabled": "RuntimeError"}

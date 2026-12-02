@@ -147,3 +147,29 @@ def test_dense_ranking_with_normalized_float32_vectors_matches_plain_cosine():
     assert isinstance(stored, array) and stored.typecode == "f"
     assert abs(dot(stored, stored) - 1.0) < 1e-5
     assert dot(unit_vector([0.0, 0.0]), unit_vector([1.0, 2.0])) == 0.0
+
+
+def test_an_embedder_that_dies_mid_run_degrades_later_ranks_to_lexical_without_calling_it_again(monkeypatch):
+    monkeypatch.setattr("chatbot_eval.retrieval._EMBED_RETRY_DELAY", 0.0)
+    chunks = [
+        Chunk("a#1", "a.md", "d", "מילה נדירה כאן"),
+        Chunk("b#1", "b.md", "d", "טקסט אחר לגמרי"),
+    ]
+
+    class DiesAfterFirstQuery:
+        calls = 0
+
+        def embed(self, texts):
+            DiesAfterFirstQuery.calls += 1
+            if DiesAfterFirstQuery.calls > 2:  # chunk vectors, then the first query
+                raise RuntimeError("quota exhausted")
+            return [[1.0, 0.0] if "אחר" in text or "שאלה" in text else [0.0, 1.0] for text in texts]
+
+    retriever = ChunkRetriever(chunks, DiesAfterFirstQuery())
+    assert [c.id for c in retriever.rank("שאלה בלי מילים משותפות", 2)] == ["b#1", "a#1"]
+    assert retriever.dense_disabled == ""
+    assert [c.id for c in retriever.rank("מילה נדירה", 2)] == ["a#1"]
+    assert retriever.dense_disabled == "RuntimeError"
+    calls = DiesAfterFirstQuery.calls
+    assert [c.id for c in retriever.rank("מילה נדירה", 2)] == ["a#1"]
+    assert DiesAfterFirstQuery.calls == calls
