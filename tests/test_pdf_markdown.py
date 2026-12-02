@@ -192,6 +192,20 @@ def test_text_agreement_tolerates_reversed_reference_words():
     assert recall == 0.5 and precision == 1.0
 
 
+def test_text_agreement_tolerates_a_text_layer_without_spaces():
+    words = ["פקודה", "חיילים", "במרחב", "הרשתי", "התבטאות", "לרבות", "תמונה", "צילום", "סרטון", "מסרונים",
+             "מטרת", "לקבוע", "עקרונות", "להתנהגות", "בהתחשב", "בכבוד", "האדם", "בערכי", "במגבלות", "החלות"]
+    spaced = " ".join(words)
+    # The text layer glues runs of four words together, as many Hebrew PDFs do.
+    glued = " ".join("".join(words[i:i + 4]) for i in range(0, len(words), 4))
+    glued_reference = glued + " " + " ".join(f"סעיף{index}" for index in range(12))
+    recall, precision = text_agreement(glued_reference, spaced + " " + " ".join(f"סעיף{index}" for index in range(12)))
+    assert recall == 1.0 and precision == 1.0
+    # Invented words are still caught: they occur nowhere in the glued text layer.
+    _, precision = text_agreement(glued_reference, "בדיה מומצאת לגמרי שאינה בשכבה " * 3 + spaced)
+    assert precision < 0.9
+
+
 class FakeGemini:
     def __init__(self, answer):
         self.answer, self.calls = answer, []

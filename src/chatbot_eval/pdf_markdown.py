@@ -41,7 +41,7 @@ from .hebrew_text import normalize_entity
 logger = logging.getLogger(__name__)
 
 # Bump when the produced Markdown changes for the same input.
-CONVERTER_VERSION = 1
+CONVERTER_VERSION = 2
 PAGE_MARKER = re.compile(r"<!--\s*page:\s*(\d+)\s*-->")
 
 _HEBREW = re.compile(r"[֐-׿יִ-ﭏ]")
@@ -597,18 +597,27 @@ def content_tokens(markdown: str) -> set[str]:
 def text_agreement(reference: str, candidate: str) -> tuple[float, float] | None:
     """(recall, precision) of ``candidate`` words against ``reference``; None when the reference is too
     short to judge. A word also matches its reversal, so a reversed text layer does not count against
-    a correctly ordered transcription."""
+    a correctly ordered transcription.
+
+    Many Hebrew text layers drop the spaces between words, so one reference "word" can be a whole
+    phrase. A token of three or more letters therefore also matches when it occurs inside the other
+    side's text with all whitespace removed: a glued text layer still confirms a correctly spaced
+    transcription, and a correctly spaced word still confirms itself inside a glued one."""
     expected, produced = content_tokens(reference), content_tokens(candidate)
     if len(expected) < 15:
         return None
     if not produced:
         return 0.0, 0.0
+    reference_stream = "".join(normalize_entity(_MARKUP.sub(" ", reference)).split())
+    candidate_stream = "".join(normalize_entity(_MARKUP.sub(" ", candidate)).split())
 
-    def found(token: str, pool: set[str]) -> bool:
-        return token in pool or token[::-1] in pool
+    def found(token: str, pool: set[str], stream: str) -> bool:
+        if token in pool or token[::-1] in pool:
+            return True
+        return len(token) >= 3 and (token in stream or token[::-1] in stream)
 
-    recall = sum(found(token, produced) for token in expected) / len(expected)
-    precision = sum(found(token, expected) for token in produced) / len(produced)
+    recall = sum(found(token, produced, candidate_stream) for token in expected) / len(expected)
+    precision = sum(found(token, expected, reference_stream) for token in produced) / len(produced)
     return recall, precision
 
 

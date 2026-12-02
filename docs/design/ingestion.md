@@ -1,5 +1,5 @@
 # 6. Ingestion and chunking (`documents.py`)
-Status: current (verified 2026-10-23)
+Status: current (verified 2026-12-02)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -74,7 +74,12 @@ therefore treats the model as a proposal, like every other model call in Alloy:
    258 tokens), together with the local text layer of the same pages to pin exact spelling.
 2. Each returned page is compared with the text layer by word recall (does it contain what the page
    says?) and precision (does it say anything the page does not?). A word also matches its reversal,
-   so a reversed text layer does not penalize a correct transcription.
+   so a reversed text layer does not penalize a correct transcription. Many Hebrew text layers drop
+   the spaces between words, so a word of three or more letters also matches inside the other side's
+   text with whitespace removed (converter v2, 2026-12-02): on a 20-document corpus the old word-set
+   check sent 121 of 357 correctly transcribed pages to the glued local text. The pages that still
+   fail at recall 0.8-0.9 mostly omit running headers and footers and text-layer junk (digits fused to
+   words), with precision near 1.0; such a corpus can lower `min_text_recall` (0.8 there).
 3. A page below `min_text_recall` or `min_text_precision` is retried alone, since smaller requests
    omit less, and is otherwise replaced by the local result and flagged `local_fallback`. Pages
    without a text layer are kept but reported as unverified.
