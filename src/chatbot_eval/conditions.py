@@ -668,10 +668,17 @@ SAME_CONSEQUENCE = 0.6
 SAME_QUOTE_CONSEQUENCE = 0.3  # a lower bar when two chunks quote the same sentence
 SAME_OUTCOME = 0.35  # consequence plus the closing band's `otherwise`, when both copies state one
 SAME_OUTCOME_FLOOR = 0.25  # the consequences alone must still share this much, so a shared closing band never merges two rights
-def consequence_similarity(first: str, second: str) -> float:
-    """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers."""
+SAME_BAND_OUTCOME = 0.2  # a numeric band's consequence plus `otherwise`, when one copy only omits the other's details
+SAME_BAND_FLOOR = 0.12  # the consequences alone must still share this much
+def consequence_similarity(first: str, second: str, *, nested_numbers: bool = False) -> float:
+    """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers.
+
+    With `nested_numbers`, one text may state numbers the other leaves out (the same table row written
+    in less detail), but numbers both state must still be the same set's subset.
+    """
     a, b = dedup_tokens(first), dedup_tokens(second)
-    if {t for t in a if any(c.isdigit() for c in t)} != {t for t in b if any(c.isdigit() for c in t)}:
+    digits_a, digits_b = ({t for t in tokens if any(c.isdigit() for c in t)} for tokens in (a, b))
+    if digits_a != digits_b and not (nested_numbers and (digits_a <= digits_b or digits_b <= digits_a)):
         return 0.0
     return max(token_similarity(a, b), token_similarity({rough_stem(t) for t in a}, {rough_stem(t) for t in b}))
 
@@ -712,6 +719,14 @@ def _quotes_overlap(first: str, second: str) -> bool:
     return bool(a and b) and (a in b or b in a)
 
 
+def _is_band(schema: ProfileSchema, rule: ProfileRule) -> bool:
+    """Whether the rule's conditions include an ordered bound on a number or date: a band of a table."""
+    return any(
+        predicate.op in _ORDERED and _field_kind(schema, predicate.key.strip())[0] in {"number", "date"}
+        for predicate in rule.when
+    )
+
+
 def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | None:
     """The accepted rule `rule` repeats: equal normalized conditions and the same outcome, from any chunk.
 
@@ -721,7 +736,11 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
     never merges. Two copies that both state what holds outside the band (`otherwise`) also merge when
     their consequences plus those texts are `SAME_OUTCOME` similar, if the consequences alone are at
     least `SAME_OUTCOME_FLOOR`: two documents that give the same table row in other words describe the
-    band above it in matching words too (D56). The most similar candidate wins; a tie goes to the first.
+    band above it in matching words too (D56). For a numeric band (an ordered bound in `when`) the same
+    table row quoted from another file (two rights in one file under one band stay apart) may state details the first copy leaves out (times, amounts), so
+    numbers need only nest, and consequence plus `otherwise` need only be `SAME_BAND_OUTCOME` similar,
+    with the consequences alone at least `SAME_BAND_FLOOR` (D62). The most similar candidate wins; a tie
+    goes to the first.
     """
     when = normalized_conditions(schema, rule.when)
     best, best_score = None, 0.0
@@ -738,6 +757,11 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
         if not enough and score >= SAME_OUTCOME_FLOOR and rule.otherwise.strip() and other.otherwise.strip():
             joint = consequence_similarity(f"{rule.consequence} {rule.otherwise}", f"{other.consequence} {other.otherwise}")
             enough, score = joint >= SAME_OUTCOME, max(score, joint)
+        if not enough and other.file != rule.file and _is_band(schema, rule) and rule.otherwise.strip() and other.otherwise.strip():
+            plain = consequence_similarity(rule.consequence, other.consequence, nested_numbers=True)
+            joint = consequence_similarity(
+                f"{rule.consequence} {rule.otherwise}", f"{other.consequence} {other.otherwise}", nested_numbers=True)
+            enough, score = plain >= SAME_BAND_FLOOR and joint >= SAME_BAND_OUTCOME, max(score, joint)
         if enough and score > best_score:
             best, best_score = other, score
     return best

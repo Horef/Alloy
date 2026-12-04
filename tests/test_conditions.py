@@ -536,6 +536,44 @@ def test_two_rights_with_the_same_closing_band_wording_stay_apart():
     assert len(result.rules) == 2 and result.diagnostics["rules_merged_duplicates"] == 0
 
 
+BAND_A = "חייל עד גיל 30 מחויב בקורס ההכשרה כפי שייקבע, אף אם אופיו אינו מאפשר זאת"
+BAND_B = "עד גיל 30 חובה להשלים את קורסי ההכשרה הנדרשים אף אם אופיים אינו מאפשר זאת, והשחרור בימי חמישי ב-16:30"
+
+
+def _two_band_copies():
+    first = _candidate(
+        values=("30",), op="lte", quote=BAND_A, consequence="מחויב בקורס ההכשרה כפי שייקבע אף אם אופיו אינו מאפשר זאת",
+        otherwise="מי שמעל גיל 30 פטור מקורס ההכשרה אם אופיו אינו מאפשר זאת",
+    )
+    second = _candidate(
+        values=("30",), op="lte", quote=BAND_B, consequence="חובה להשלים את קורסי ההכשרה הנדרשים אף אם אופיים אינו מאפשר זאת, והשחרור בימי חמישי ב-16:30",
+        otherwise="מי שמעל גיל 30 פטור מהשלמת כלל קורסי ההכשרה כאשר אופיים אינו מאפשר זאת",
+    )
+    return first, second
+
+
+def test_one_numeric_band_from_two_files_merges_even_when_one_copy_adds_details_but_never_within_a_file():
+    # Round 5 review 3c: the same band in two files, one copy with times the other leaves out (D62).
+    first, second = _two_band_copies()
+    assert consequence_similarity(first.consequence, second.consequence) == 0.0  # the numbers differ
+    llm = _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]})
+    chunks = [_chunk("a.md", BAND_A + "."), _chunk("b.md", BAND_B + ".")]
+    result = extract_rules(chunks, _schema(), llm, "m")
+    assert len(result.rules) == 1 and result.rules[0].other_sources == ["b.md#chunk-1"]
+    same_file = [_chunk("a.md", BAND_A + "."), Chunk("a.md#chunk-2", "a.md", "document", BAND_B + ".")]
+    llm = _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [second]})
+    assert len(extract_rules(same_file, _schema(), llm, "m").rules) == 2
+
+
+def test_numbers_that_conflict_keep_two_numeric_bands_apart_even_across_files():
+    first, second = _two_band_copies()
+    second = second.model_copy(update={"consequence": second.consequence.replace("16:30", "15:00")})
+    first = first.model_copy(update={"consequence": first.consequence + " ב-16:30"})
+    llm = _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]})
+    chunks = [_chunk("a.md", BAND_A + "."), _chunk("b.md", BAND_B + ".")]
+    assert len(extract_rules(chunks, _schema(), llm, "m").rules) == 2
+
+
 COUPLES = "חייל עד גיל 30 זכאי למענק דיור, לזוגות בלבד"
 
 

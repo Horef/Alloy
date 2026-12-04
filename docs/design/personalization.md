@@ -197,7 +197,12 @@ that decided exclusivity (`exclusive` or an `otherwise` text) supplies `exclusiv
 band the other passage covered. Similarity (`consequence_similarity`) is the larger of the plain token
 Jaccard and the Jaccard of stemmed tokens (Hebrew prefix and up to two suffixes stripped), so
 morphology variants ("מגיע"/"זכאי", "לחודש"/"בחודש") merge; a pair whose digit tokens differ (150,000
-vs 180,000) scores 0 and stays apart, so different amounts are never merged. `max_rules` then picks rules round-robin by file, in a seeded order, so
+vs 180,000) scores 0 and stays apart, so different amounts are never merged. A numeric band (an ordered
+bound on a number or date in `when`) quoted from another **file** also merges when one copy only omits the
+other's details (D62): the digit tokens then need only nest (one copy lists times the other leaves out),
+and consequence plus `otherwise` reach `SAME_BAND_OUTCOME` 0.2 with the consequences alone at
+`SAME_BAND_FLOOR` 0.12. The file condition is what keeps two rights of one file under one band apart (the
+round 5 replay found two false merges in one file at any threshold that also merged the true pairs). `max_rules` then picks rules round-robin by file, in a seeded order, so
 a cap no longer spends itself on the first document. Rules are extracted before the cap, so the cap
 saves question calls, not rule calls.
 
@@ -234,6 +239,11 @@ other_rules=)` never picks such a value for a persona that meets the rule, inclu
 rule as `band_edge_conflict` when every satisfying value is such an edge. Personas that violate or miss the
 rule are unaffected: a profile outside one band cannot contradict it. The "safer" choice for an unavoidable
 conflict is no question rather than a guess; `build_personal_questions` passes all its rules.
+
+**Why the edges stay inclusive (D62).** Round 5 still extracted "up to 2", "2 to 6", "6 to 13" with inclusive
+edges. The extractor sees one chunk, and the source may well mean "inclusive"; rewriting a band to half-open
+would be a silent guess that changes the rule's evidence. So the rules stay as extracted and the personas
+stay off every shared edge (D57); the round 5 review measured 0 conflicting answers at a shared edge.
 
 **Near values (D61).** A rule written for service type "קבע" usually also reaches "מילואים בת קבע", but the
 passage does not say so. The schema's per-field `covered_by` (`{"מילואים בת קבע" = ["קבע"]}`) declares that
