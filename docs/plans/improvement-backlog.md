@@ -130,7 +130,7 @@ fingerprint, CLI and Hebrew-text findings were spot-checked by the lead.
   hallucination, binary success, full taxonomy), confusion matrix, precision/recall with Wilson
   intervals, weighted by inverse sampling probability. Oversample the 1-3% hallucination stratum;
   150-200 rows gives roughly ±0.1 on kappa.
-- **E2 (P1, M). Second pass (D19) and second vote (D20) pull in opposite directions; unify at claim
+- **E2 (P1, M) - done on `e2-claim-union` (D67-D69; not run live). Second pass (D19) and second vote (D20) pull in opposite directions; unify at claim
   level.** D19 removes contradictions (precision), D20 `harsher` ORs two noisy votes (recall); a row
   can cost 4 calls and the result depends on a severity table (evaluator.py ~613-633). Proposal: N
   judge samples propose contradicted claims, code takes the union (dedupe by located quote span), one

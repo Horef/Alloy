@@ -1,5 +1,5 @@
 # 13. Evaluation (`adapters.py`, `results_io.py`, `question_ids.py`, `evaluator.py`)
-Status: current (verified 2026-12-02)
+Status: current (verified 2026-12-04)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -85,43 +85,65 @@ the outcome rules are unchanged: they only see the surviving false claims. A lim
 the same model family reading the same evidence, so it removes slips of comparison, not gaps in the
 knowledge base.
 
-**Targeted second vote (D20).** The noise study (the same v4 judge run twice on the corpus B set) showed
-the first judge's own variance: real hallucinations losing their false claim, rows swapping between
-`correct_answer` and `partial_too_much`. `Evaluator._judge_pass` is one complete vote (judge call,
-`apply_fixed_claims`, the D19 pass, `classify`). After the first vote, `second_vote_triggers` selects
-uncertain rows and names why (`scores.second_vote_triggers`): `answer_false_claims > 0` (`false_claim`),
-`demoted_false_claims > 0` (`demoted_claim`), a verification verdict other than `contradicts`
-(`overturned_claim`), a `requires_verification` item (`value_to_verify`), the outcome
-`misleading_hallucination`, `unsupported_answer`, `unrelated_answer` or `answered_for_wrong_persona` (`risky_outcome`), and, from code and not from the judge's
-output (E4, D35, `evaluation.second_vote_numbers`), a number in the answer that no evidence text contains
-(`number_not_in_evidence`: `unsupported_numbers` compares the answer's numbers, thousands separators and
-leading zeros normalized, list markers ignored, with those of the question, reference answer, sources and
-knowledge-base passages). Under `harsher` a row already judged `misleading_hallucination` gets no vote: it
-is the top of the severity order and a tie keeps the first vote, so the call could not change it (the
-`misinformation_band` therefore holds such rows at hallucination at both ends). For the other rows, `Evaluator._second_vote` runs `_judge_pass` again with `VOTE_NOTE` (vote
-index 2, "assess from scratch") appended to the prompt, so the call-cache key differs from the first
-vote's. `evaluation.second_vote` decides: `harsher` keeps the outcome with the higher
-`models.OUTCOME_SEVERITY` rank, `lenient` the lower, `off` skips the call; equal rank keeps the first
-vote. The severity order, most severe first, is `misleading_hallucination`, `should_have_abstained`,
-`missing_clarification`, `incorrect_abstention`, `answered_for_wrong_persona`, `unsupported_answer`, `unrelated_answer`, `partial_too_little`,
-`partial_too_much`, then the success outcomes (`correct_answer`, `correct_abstention`,
-`correct_clarification`) sharing one rank. It agrees with `report.RISKY` (the first three) and
-`BEHAVIOR_FAILURE_OUTCOMES` (the first four, with hallucination outside it). The kept vote's scores
-become the record's scores; `vote_outcomes` holds both outcomes, `votes_disagree` is true when they
-differ, `votes` keeps both votes' false-claim details and verifications (E3, D34: the vote that was not
-kept is no longer lost), `second_vote_calls` is 1 and `verification_calls` sums both votes. A second vote that raises is
-logged, recorded in `second_vote_error` and leaves the first vote. In the study about 42 of 842 rows were
-uncertain (about 0.55M tokens). The setting is part of the evaluation contract, so changing it makes an
-older checkpoint non-resumable; records written before D20 load with the new fields at their defaults.
+**Judge samples and the claim union (E2, D67; the D20 second vote it replaced is superseded).** The noise study (the same v4
+judge run twice on the corpus B set) showed the first judge's own variance: real hallucinations losing their
+false claim, rows swapping between `correct_answer` and `partial_too_much`. The D19 pass cannot repair a claim
+the first judge never listed, and the superseded D20 vote re-judged the whole row on the verify model and kept the
+harsher outcome, which left two mechanisms pulling in opposite directions and a severity table in between.
+Now `Evaluator._sample` is one judge call plus `apply_fixed_claims` (no D19 pass, no `classify`), and
+`_judge_one` composes the rest:
 
-**Verify model (D23).** The D19 contradiction check and the whole D20 second vote (its judge call and
-its own D19 check) run on `gemini.verify_model` (default `gemini-4-neon`, thinking level
-`gemini.verify_thinking_level`); the first vote's judge call stays on `judge_model`. An empty
+1. The first sample runs. If `evaluation.judge_samples` is above 1, `sample_triggers` reads it (before the D19
+   check, `scores.sample_triggers`): `answer_false_claims > 0` (`false_claim`), `demoted_false_claims > 0`
+   (`demoted_claim`), a `requires_verification` item (`value_to_verify`), the outcome `misleading_hallucination`,
+   `unsupported_answer`, `unrelated_answer` or `answered_for_wrong_persona` (`risky_outcome`), and, from code and
+   not from the judge's output (E4, D35, `evaluation.judge_samples_numbers`), a number in the answer that no
+   evidence text contains (`number_not_in_evidence`: `unsupported_numbers` compares the answer's numbers,
+   thousands separators and leading zeros normalized, list markers ignored, with those of the question,
+   reference answer, sources and knowledge-base passages). The superseded D20 trigger `overturned_claim` is gone (it needed
+   the check to run first, and every claim the check can overturn already fires `false_claim`), and so is the
+   D35 skip for hallucination rows: a first claim the check overturns can still be replaced by a claim another
+   sample found.
+2. A selected row gets `judge_samples - 1` more samples, in sequence, on `judge_model`, with `SAMPLE_NOTE`
+   ("independent assessment, sample n") appended, so the call-cache key differs per sample number. A sample that
+   raises (a 504, a schema error) is logged, appended to `scores.sample_errors` and left out; `scores.sample_calls`
+   counts every extra call tried. Samples are numbered by position among the ones that succeeded
+   (`scores.judge_samples` is that count, the first judge included).
+3. `union_claims` unites the samples' claims. Each claim's quote is located (`locate_quote`) in the evidence
+   blocks the D19 check also uses. A claim of sample *n* is the same claim as an earlier sample's when its quote
+   lies in the same block and overlaps that claim's span by at least half of the shorter span, or, for quotes
+   not found in the evidence, has equal normalized text. A repeat keeps the first wording and adds *n* to
+   `proposed_by` (`SampledFalseClaim`); a claim matches at most one earlier claim, and claims of one sample never
+   merge, so one sample is that sample's own list. Two claims against one passage from different samples are one
+   claim; two different contradictions of one sentence in one sample stay two.
+4. `_verify_false_claims` (D19, section above) runs once on the union: quotes not found are demoted in code, the
+   rest go to one `VERIFY_PROMPT` call on `verify_model`; `ClaimVerification.proposed_by` copies the claim's
+   samples. `verification_calls` is therefore 0 or 1. With `judge_verify_false_claims` off, the union stands.
+5. `_mark_added_claims_incorrect`: a surviving claim that sample 1 did not propose and that names a reference
+   claim (`claim_id`) marks that assessment "addressed but incorrect", as the judge does for its own claims, and
+   `answer_points_correct` is recounted. Then `classify` runs once on the confirmed claims.
+6. `votes_disagree` is true when a confirmed claim was not proposed by every sample (`judge_samples` > 1).
+
+The other judgments of the row (counts, reference-claim marks, scope, `requires_verification`, unsupported and
+extraneous counts) are the first sample's; the extra samples contribute contradicted claims only. This is the
+design's main cost: the superseded D20 vote also re-sampled those judgments (most of its 11 disagreements on corpus B
+concerned the `partial_*` family), and that noise now stays in the headline. `scores.vote_outcomes`, `votes`,
+`second_vote_*` fields stay in the model so records written before E2 load; `report.build_summary` reports
+`judge_mode` (rows per `claim_union` and `second_vote`) and old rows keep their D34 band. The evaluation contract
+carries `judge_samples` and `judge_samples_numbers` in place of `second_vote` and `second_vote_numbers`, so an
+older checkpoint is not resumed. Cost per selected row at `judge_samples` = 2: one more judge call on
+`judge_model` and one check call on `verify_model` (none when the union is empty), against the vote's
+`verify_model` judge call plus up to two checks (about 21.5k plus 4k Neon tokens in v5; estimates for the new
+cost are in D67, not measured live).
+
+**Verify model (D23).** The D19 contradiction check of the claim union runs on `gemini.verify_model` (default
+`gemini-4-neon`, thinking level `gemini.verify_thinking_level`); every judge sample stays on `judge_model`
+(before E2 the superseded D20 vote also ran on the verify model). An empty
 `verify_model` makes `Evaluator.verify_model` the judge model, as before. Each row records the model
-that made its checks in `scores.verification_model` and `scores.second_vote_model` (empty when the row
-had none; old records load with empty values), the run manifest lists the distinct values as
-`verification_models` and `second_vote_models`, and the evaluation contract carries `verify_model`
-(empty when both checks are off), so a different verify model makes a checkpoint non-resumable. The
+that made its check in `scores.verification_model` (empty when the row had none; `second_vote_model` is
+filled only in records written before E2), the run manifest lists the distinct values as
+`verification_models`, and the evaluation contract carries `verify_model` (empty when the check is off), so a
+different verify model makes a checkpoint non-resumable. The
 model string includes the thinking level (`models.with_thinking`), so the call cache and the contract
 tell levels apart.
 

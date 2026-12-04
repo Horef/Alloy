@@ -17,7 +17,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from .models import CANONICAL_SCORING, GENERATION_MODES, SECOND_VOTE_MODES, THINKING_LEVELS, with_thinking
+from .models import CANONICAL_SCORING, GENERATION_MODES, THINKING_LEVELS, with_thinking
 
 
 # `direct`: Google Gemini API; `apigee`: Gemini through an API gateway; `openai`: any OpenAI-compatible
@@ -136,8 +136,8 @@ class Settings:
     judge_verify_false_claims: bool = True
     judge_verify_evidence_chars: int = 4000
     judge_claim_passages: int = 4
-    second_vote: str = "harsher"
-    second_vote_numbers: bool = True
+    judge_samples: int = 2
+    judge_samples_numbers: bool = True
     too_much_extraneous_claims: int = 3
     generation_thinking_level: str = "medium"
     judge_thinking_level: str = "low"
@@ -161,7 +161,7 @@ class Settings:
 
     @property
     def verify_target(self) -> str:
-        """The model for the second-pass contradiction check and the second vote, with its thinking
+        """The model for the second-pass contradiction check of the claims the judge samples proposed, with its thinking
         level; empty when ``verify_model`` is empty (the evaluator then uses the judge model)."""
         return with_thinking(self.verify_model, self.verify_thinking_level) if self.verify_model else ""
 
@@ -340,8 +340,8 @@ class Settings:
             errors.append("evaluation.judge_claim_passages must not be negative")
         if self.judge_verify_evidence_chars < 200:
             errors.append("evaluation.judge_verify_evidence_chars must be at least 200")
-        if self.second_vote not in SECOND_VOTE_MODES:
-            errors.append(f"evaluation.second_vote must be one of {', '.join(SECOND_VOTE_MODES)}")
+        if not 1 <= self.judge_samples <= 10:
+            errors.append("evaluation.judge_samples must be between 1 (one judge pass per row) and 10")
         if self.too_much_extraneous_claims < 0:
             errors.append("evaluation.too_much_extraneous_claims must not be negative (0 uses the judge's scope label)")
         if self.insights_max_prompt_chars < 1000:
@@ -387,6 +387,13 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
     with config_path.open("rb") as handle:
         data = tomllib.load(handle)
     load_dotenv(config_path.parent / ".env")
+    section = data.get("evaluation", {})
+    retired = [key for key in ("second_vote", "second_vote_numbers") if isinstance(section, dict) and key in section]
+    if retired:
+        raise ValueError(
+            f"evaluation.{' and evaluation.'.join(retired)} no longer exist (D67): the second vote became extra judge "
+            "samples whose claims are united; set evaluation.judge_samples (1 turns it off) and evaluation.judge_samples_numbers"
+        )
     transport = str(_get(data, "gemini", "transport", "direct")).strip().lower()
     key_name = str(_get(data, "gemini", "api_key_env", "GEMINI_API_KEY"))
     apigee_key_name = str(_get(data, "gemini", "apigee_api_key_env", "APIGEE_API_KEY"))
@@ -542,9 +549,9 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         ),
         judge_verify_evidence_chars=int(_get(data, "evaluation", "judge_verify_evidence_chars", 4000)),
         judge_claim_passages=int(_get(data, "evaluation", "judge_claim_passages", 4)),
-        second_vote=str(_get(data, "evaluation", "second_vote", "harsher")).strip().lower(),
-        second_vote_numbers=_as_bool(
-            _get(data, "evaluation", "second_vote_numbers", True), "evaluation.second_vote_numbers",
+        judge_samples=int(_get(data, "evaluation", "judge_samples", 2)),
+        judge_samples_numbers=_as_bool(
+            _get(data, "evaluation", "judge_samples_numbers", True), "evaluation.judge_samples_numbers",
         ),
         too_much_extraneous_claims=int(_get(data, "evaluation", "too_much_extraneous_claims", 3)),
     ).validate()

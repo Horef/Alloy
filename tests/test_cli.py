@@ -161,13 +161,15 @@ def test_evaluate_file_parser_exposes_behavioral_metadata_columns():
     assert args.reference_sources_column == "gold_docs"
 
 
-def test_evaluate_commands_accept_second_vote_override():
+def test_evaluate_commands_accept_judge_samples_override():
     parser = cli.build_parser()
-    assert parser.parse_args(["evaluate-file", "--results", "r.jsonl"]).second_vote is None
-    assert parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--second-vote", "lenient"]).second_vote == "lenient"
-    assert parser.parse_args(["evaluate", "--questions", "q.jsonl", "--chatbot-url", "http://x", "--second-vote", "off"]).second_vote == "off"
+    assert parser.parse_args(["evaluate-file", "--results", "r.jsonl"]).judge_samples is None
+    assert parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--judge-samples", "3"]).judge_samples == 3
+    assert parser.parse_args(["evaluate", "--questions", "q.jsonl", "--chatbot-url", "http://x", "--judge-samples", "1"]).judge_samples == 1
     with pytest.raises(SystemExit):
-        parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--second-vote", "majority"])
+        parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--second-vote", "harsher"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["evaluate-file", "--results", "r.jsonl", "--judge-samples", "many"])
 
 
 def test_persona_delivery_options_have_no_default_and_a_personal_set_needs_one():
@@ -650,7 +652,7 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
 
     from dataclasses import replace
 
-    unused = replace(settings, judge_verify_false_claims=False, second_vote="off")
+    unused = replace(settings, judge_verify_false_claims=False, judge_samples=1)
     assert evaluate_cmd._judge_evidence_contract(unused, None)["verify_model"] == ""
 
     base = dict(
@@ -664,10 +666,21 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
         EvaluationRecord(
             question=SilverQuestion(id=f"Q{i}", topic="t", question="q", expected_answer="a"),
             result=ChatbotResult(question_id=f"Q{i}", answer="x"), outcome=Outcome.CORRECT_ANSWER,
-            scores=JudgeScores(**base, verification_model=v, second_vote_model=s),
+            scores=JudgeScores(**base, verification_model=v, judge_samples=samples, sample_calls=samples - 1, sample_errors=errors),
         )
-        for i, (v, s) in enumerate([("m-strong#thinking=high", "m-strong#thinking=high"), ("", ""), ("m-strong#thinking=high", "")])
+        for i, (v, samples, errors) in enumerate([("m-strong#thinking=high", 2, []), ("", 1, []), ("m-strong#thinking=high", 3, ["504"])])
     ]
-    totals = evaluate_cmd._second_vote_totals(records)
+    totals = evaluate_cmd._judge_sample_totals(records)
     assert totals["verification_models"] == ["m-strong#thinking=high"]
-    assert totals["second_vote_models"] == ["m-strong#thinking=high"]
+    assert totals["judge_mode"] == ["claim_union"]
+    assert (totals["judge_sample_rows"], totals["judge_sample_calls"], totals["judge_sample_errors"]) == (2, 3, 1)
+    # A record from before E2 (no judge_samples) is the old mode; the contract names the sample setting.
+    old = EvaluationRecord(
+        question=SilverQuestion(id="Q9", topic="t", question="q", expected_answer="a"),
+        result=ChatbotResult(question_id="Q9", answer="x"), outcome=Outcome.CORRECT_ANSWER, scores=JudgeScores(**base),
+    )
+    assert evaluate_cmd._judge_sample_totals([old])["judge_mode"] == ["second_vote"]
+    assert evaluate_cmd._judge_sample_totals(records + [old])["judge_mode"] == ["claim_union", "second_vote"]
+    contract = evaluate_cmd._judge_evidence_contract(settings, None)
+    assert contract["judge_samples"] == 2 and contract["judge_samples_numbers"] is True and "second_vote" not in contract
+    assert evaluate_cmd._judge_evidence_contract(replace(settings, judge_samples=1), None)["judge_samples_numbers"] is False

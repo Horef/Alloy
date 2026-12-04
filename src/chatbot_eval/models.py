@@ -135,7 +135,6 @@ BOUNDARY_KINDS = ("missing_detail", "false_premise", "out_of_scope")
 # boundary question gets one user phrasing and becomes its anchor.
 GENERATION_MODES = ("standard", "user_facing")
 CANONICAL_SCORING = ("gap", "include", "exclude")
-SECOND_VOTE_MODES = ("harsher", "lenient", "off")
 # How a persona reaches the chatbot (D44): as the platform's user-line field, as a Hebrew preamble before the
 # question, or not at all (the control the other two are compared with).
 PERSONA_DELIVERIES = ("user_line", "prompt_prefix", "none")
@@ -362,6 +361,12 @@ class FalseClaim(BaseModel):
     claim_id: str = ""
 
 
+class SampledFalseClaim(FalseClaim):
+    """A contradicted claim in a record's union of judge samples (E2, D67): `proposed_by` lists the samples
+    (1-based, in the order they ran) that proposed it. Empty in records written before E2."""
+    proposed_by: list[int] = Field(default_factory=list)
+
+
 class JudgedFalseClaim(FalseClaim):
     """`FalseClaim` as the judge returns it: `claim_id` is required in the schema (see `JudgeResponse`)."""
     claim_id: str
@@ -385,6 +390,8 @@ class ClaimVerification(BaseModel):
     contradicting_evidence: str = ""
     verdict: Literal["contradicts", "supports", "unrelated", "quote_not_found"]
     reason: str = ""
+    # The judge samples that proposed the claim (E2, D67); empty in records written before E2.
+    proposed_by: list[int] = Field(default_factory=list)
 
 
 class VoteDetail(BaseModel):
@@ -425,7 +432,7 @@ class JudgeScores(BaseModel):
     retrieval_explanation: str
     # Contradicted claims with the quoted contradicting evidence; `apply_fixed_claims` keeps only
     # the ones that cite evidence and counts the rest as unsupported.
-    false_claim_details: list[FalseClaim] = Field(default_factory=list)
+    false_claim_details: list[SampledFalseClaim] = Field(default_factory=list)
     # Specific values (numbers, dates, amounts, conditions) the evidence neither supports nor
     # contradicts: a flag for human verification, not an outcome.
     requires_verification: list[str] = Field(default_factory=list)
@@ -435,7 +442,7 @@ class JudgeScores(BaseModel):
     # `false_claim_details`.
     false_claim_verifications: list[ClaimVerification] = Field(default_factory=list)
     verification_calls: int = Field(default=0, ge=0)
-    # Targeted second vote (D20): the outcome of each judge vote in order (empty when the row had no
+    # Targeted second vote (D20, records written before E2): the outcome of each judge vote in order (empty when the row had no
     # second vote), whether they differ, the second vote's judge call (the verification calls of both
     # votes are summed in `verification_calls`), and why a failed second vote was ignored.
     vote_outcomes: list[str] = Field(default_factory=list)
@@ -448,6 +455,16 @@ class JudgeScores(BaseModel):
     second_vote_triggers: list[str] = Field(default_factory=list)
     second_vote_calls: int = Field(default=0, ge=0)
     second_vote_error: str = ""
+    # Claim-level union of judge samples (E2, D67; replaces the second vote above, which old records keep).
+    # `judge_samples` is the number of samples whose claims went into the union (the first judge counts; a
+    # sample that failed does not), 0 in records written before E2. `sample_triggers` names why the row got
+    # extra samples (the `second_vote_triggers` names, without `overturned_claim`, which the union check
+    # makes redundant); `sample_calls` counts the extra calls tried and `sample_errors` the failed ones.
+    # `votes_disagree` (above) is also set when a verified claim was not proposed by every sample.
+    judge_samples: int = Field(default=0, ge=0)
+    sample_triggers: list[str] = Field(default_factory=list)
+    sample_calls: int = Field(default=0, ge=0)
+    sample_errors: list[str] = Field(default_factory=list)
     # The model (with its thinking level, see `with_thinking`) that made the D19 verification calls and the
     # D20 second vote; empty when the row had none (and in records written before the verify model existed).
     verification_model: str = ""
@@ -497,8 +514,8 @@ class Outcome(str, Enum):
     JUDGE_ERROR = "judge_error"
 
 
-# Judge outcomes from most to least severe, in one place: the second vote (D20) keeps the more or the
-# less severe of two outcomes by this order. The first three are `report.RISKY`; with incorrect
+# Judge outcomes from most to least severe, in one place: the report reads the D20 second vote of records
+# written before E2 with it (the more or the less severe of two outcomes). The first three are `report.RISKY`; with incorrect
 # abstention the first four after hallucination are the behavior failures. Outcomes that count as
 # success share the lowest rank, so a tie keeps the first vote. Error outcomes are never compared.
 _SEVERITY_ORDER: tuple[tuple[Outcome, ...], ...] = (

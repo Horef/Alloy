@@ -78,3 +78,14 @@ mitigate them.
    sent", a does-not-apply answer for that user is wrong and no clarify persona tests the case. Dates whose
    absence is undocumented stay `unknown`. An absent date also cannot say "the certificate expired": that is a
    present, lapsed date.
+14. **The judge samples vote on claims only (E2, D67).** Extra samples of an uncertain row contribute contradicted
+   claims; the row's counts, reference-claim marks, scope and `requires_verification` stay the first judge's. The
+   run-to-run noise in those (the `partial_*` family, where most of the superseded D20 vote's disagreements were) is no longer
+   sampled, so a headline rate for them carries the single judge's variance. The union takes any claim a sample
+   proposes and the check confirms, so a second sample that proposes a claim the first missed raises the
+   misinformation rate (the upper end of `misinformation_band`); the same model reads the same evidence in every
+   sample and in the check, so a gap in the knowledge base is not found by sampling. Rows no trigger selects are
+   judged once, and a hallucination the first judge omitted on such a row (no flagged value, no number the evidence
+   lacks) is not found. The quote-span merge counts two contradictions of one passage in different samples as one
+   claim. The default of two samples and the cost per selected row are estimates from the v5 numbers and were not
+   measured live.

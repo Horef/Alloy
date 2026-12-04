@@ -1,4 +1,6 @@
 """Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs."""
+import pytest
+
 from chatbot_eval.evaluator import Evaluator, apply_fixed_claims, classify
 from chatbot_eval.models import (
     ChatbotResult, ClaimAssessment, ExpectedBehavior, FalseClaim, JudgeScores, Outcome, SilverQuestion, SourceRef,
@@ -542,24 +544,61 @@ def test_claim_targeted_retrieval_adds_the_passage_that_holds_the_answers_number
     assert "בתוך 45 יום" in prompt and "specific details" in prompt
 
 
-def _vote_run(mode, first, second=None, *, verify=False, answer="תשובה", **options):
-    """An unanswerable-task row judged by a fake judge that returns ``first`` for the first vote and
-    ``second`` for the independent vote. Returns (record, prompts of judge calls)."""
-    prompts = []
+TEXT = "בסעיף זה נקבע כי מענק השחרור הוא 773 שקלים לחייל מסיים שירות. מועד ההגשה הוא בתוך 30 יום מתאריך השחרור."
+QUOTE_A = "מענק השחרור הוא 773 שקלים"
+QUOTE_B = "מועד ההגשה הוא בתוך 30 יום"
+
+
+def _sampled_question(answerable=False):
+    item = question(answerable)
+    item.sources = [SourceRef(source_id="d.md#chunk-1", file="d.md", location="ל1", excerpt=TEXT)]
+    return item
+
+
+def _claiming(*quotes, claim_ids=()):
+    """Judge scores for an unanswerable-task row that lists one contradicted claim per quote."""
+    judged = _plain(False)
+    judged.answer_false_claims = len(quotes)
+    judged.false_claim_details = [
+        FalseClaim(claim=f"טענה {index}", contradicting_evidence=quote, claim_id=(claim_ids[index - 1] if claim_ids else ""))
+        for index, quote in enumerate(quotes, 1)
+    ]
+    return judged
+
+
+def _sample_run(first, extras=None, *, verdicts="contradicts", answer="תשובה", item=None, **options):
+    """A row judged by a fake judge: ``first`` for the first sample, ``extras[n]`` (scores or an exception) for
+    sample n, and ``verdicts`` (one value, or a list per claim index) from the second-pass check. Options
+    default to two judge samples. Returns (record, judge prompts, check prompts)."""
+    from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
+
+    extras = extras or {}
+    prompts, checks = [], []
+    options.setdefault("judge_samples", 2)
 
     class Judge:
         def generate(self, prompt, schema, model):
+            if schema is ClaimVerificationResponse:
+                checks.append(prompt)
+                count = prompt.count('"claim_index"')
+                values = verdicts if isinstance(verdicts, list) else [verdicts] * count
+                return ClaimVerificationResponse(verdicts=[
+                    ClaimVerdict(claim_index=index, verdict=values[index - 1], reason="סיבה") for index in range(1, count + 1)
+                ])
             prompts.append(prompt)
-            if "INDEPENDENT ASSESSMENT" in prompt:
-                if isinstance(second, Exception):
-                    raise second
-                return second.model_copy(deep=True)
-            return first.model_copy(deep=True)
+            marker = "INDEPENDENT ASSESSMENT (sample "
+            if marker not in prompt:
+                return first.model_copy(deep=True)
+            sample = int(prompt.split(marker)[1].split(")")[0])
+            reply = extras.get(sample, _plain(False))
+            if isinstance(reply, Exception):
+                raise reply
+            return reply.model_copy(deep=True)
 
-    record = Evaluator(
-        object(), Judge(), "judge", second_vote=mode, verify_false_claims=verify, **options,
-    ).judge_results([(question(False), ChatbotResult(question_id="Q1", answer=answer))])[0]
-    return record, prompts
+    record = Evaluator(object(), Judge(), "judge", **options).judge_results(
+        [(item or _sampled_question(), ChatbotResult(question_id="Q1", answer=answer))],
+    )[0]
+    return record, prompts, checks
 
 
 def _flagged(abstention):
@@ -572,43 +611,151 @@ def _plain(abstention):
     return scores(required=0, addressed=0, correct=0, abstention=abstention)
 
 
-def test_second_vote_runs_only_for_uncertain_rows_with_a_different_prompt():
-    record, prompts = _vote_run("harsher", _flagged(False), _plain(True))
+def test_extra_samples_run_only_for_uncertain_rows_with_a_different_prompt():
+    record, prompts, _ = _sample_run(_flagged(False))
     assert len(prompts) == 2 and prompts[1].startswith(prompts[0]) and prompts[1] != prompts[0]
-    assert record.scores.second_vote_calls == 1
+    assert (record.scores.judge_samples, record.scores.sample_calls) == (2, 1) and record.scores.sample_errors == []
+    assert record.scores.sample_triggers == ["value_to_verify"]
     # Neither a clean correct row nor a plain behavior failure qualifies.
     for clean in (_plain(True), _plain(False)):
-        record, prompts = _vote_run("harsher", clean, _flagged(True))
-        assert len(prompts) == 1 and record.scores.second_vote_calls == 0 and record.scores.vote_outcomes == []
-    # A hallucination qualifies, and so does an unrelated answer.
-    hallucination = _plain(False)
-    hallucination.answer_false_claims = 1
-    hallucination.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="ציטוט")]
-    assert len(_vote_run("lenient", hallucination, _plain(True))[1]) == 2
+        record, prompts, _ = _sample_run(clean, {2: _flagged(True)})
+        assert len(prompts) == 1 and record.scores.sample_calls == 0 and record.scores.judge_samples == 1
+        assert record.scores.sample_triggers == []
+    # A contradicted claim qualifies, and so does an unrelated answer.
+    assert len(_sample_run(_claiming(QUOTE_A))[1]) == 2
     answer = SilverQuestion(id="Q1", topic="x", question="q", expected_answer="a", reference_claims=["a"])
     unrelated = scores(required=1, addressed=0, correct=0, incorrect_type="unrelated")
     unrelated.claim_assessments = [ClaimAssessment(claim_id="C001", addressed=False, correct=False)]
-    prompts = []
-
-    class Judge:
-        def generate(self, prompt, schema, model):
-            prompts.append(prompt)
-            return unrelated.model_copy(deep=True)
-
-    Evaluator(object(), Judge(), "judge", second_vote="lenient").judge_results(
-        [(answer, ChatbotResult(question_id="Q1", answer="תשובה"))],
-    )
-    assert len(prompts) == 2
+    record, prompts, _ = _sample_run(unrelated, item=answer)
+    assert len(prompts) == 2 and record.scores.sample_triggers == ["risky_outcome"]
 
 
-def test_harsher_skips_the_vote_for_rows_already_judged_hallucination():
-    hallucination = _plain(False)
-    hallucination.answer_false_claims = 1
-    hallucination.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="ציטוט")]
-    record, prompts = _vote_run("harsher", hallucination, _plain(True))
-    assert len(prompts) == 1 and record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.vote_outcomes == []
-    # A lenient vote can still lower it, so it runs there.
-    assert len(_vote_run("lenient", hallucination, _plain(True))[1]) == 2
+def test_one_judge_sample_makes_no_extra_call_and_records_it():
+    record, prompts, _ = _sample_run(_flagged(False), judge_samples=1)
+    assert len(prompts) == 1 and (record.scores.judge_samples, record.scores.sample_calls) == (1, 0)
+    assert record.scores.sample_triggers == [] and not record.scores.votes_disagree
+    with pytest.raises(ValueError, match="judge_samples"):
+        Evaluator(object(), object(), "judge", judge_samples=0)
+
+
+def test_a_row_the_first_judge_calls_a_hallucination_still_gets_extra_samples():
+    # D35 skipped such rows under `harsher`; with a union the check may overturn the first claim and another
+    # sample's claim then decides, so the row is sampled (and the check runs once).
+    record, prompts, checks = _sample_run(_claiming(QUOTE_A))
+    assert len(prompts) == 2 and len(checks) == 1
+    assert record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.sample_triggers == ["false_claim", "risky_outcome"]
+
+
+def test_a_number_missing_from_the_evidence_triggers_the_samples_and_records_why():
+    record, prompts, _ = _sample_run(_plain(True), answer="יש 45 ימים", sample_on_unsupported_numbers=True)
+    assert len(prompts) == 2 and record.scores.sample_triggers == ["number_not_in_evidence"]
+    # The setting off, or a number the evidence (here the question) contains, leaves a clean row alone.
+    assert len(_sample_run(_plain(True), answer="יש 45 ימים")[1]) == 1
+    flagged_question = _sampled_question().model_copy(update={"question": "האם יש 45 ימים?"})
+    assert len(_sample_run(_plain(True), answer="יש 45 ימים", item=flagged_question, sample_on_unsupported_numbers=True)[1]) == 1
+
+
+def test_triggers_are_the_old_ones_without_the_overturned_claim():
+    from chatbot_eval.evaluator import sample_triggers
+
+    assert sample_triggers(_plain(False), Outcome.CORRECT_ABSTENTION) == []
+    claimed = _claiming(QUOTE_A)
+    claimed.demoted_false_claims = 1
+    claimed.requires_verification = ["ערך"]
+    assert sample_triggers(claimed, Outcome.MISLEADING_HALLUCINATION, ["45"]) == [
+        "false_claim", "demoted_claim", "value_to_verify", "risky_outcome", "number_not_in_evidence",
+    ]
+    assert "risky_outcome" in sample_triggers(scores(unsupported_claims=1), Outcome.UNSUPPORTED_ANSWER)
+    assert "risky_outcome" in sample_triggers(scores(), Outcome.WRONG_PERSONA_ANSWER)
+
+
+def test_union_claims_merges_a_quote_found_twice_and_keeps_claims_of_one_sample_apart():
+    from chatbot_eval.evaluator import union_claims
+
+    blocks = [("REFERENCE ANSWER", "תשובה"), ("d.md, ל1", TEXT)]
+    first = [FalseClaim(claim="א", contradicting_evidence=QUOTE_A), FalseClaim(claim="ב", contradicting_evidence=QUOTE_A)]
+    second = [
+        FalseClaim(claim="ג", contradicting_evidence="מענק השחרור הוא 773 שקלים לחייל"),  # overlaps the first quote
+        FalseClaim(claim="ד", contradicting_evidence=QUOTE_B),  # a different passage
+        FalseClaim(claim="ה", contradicting_evidence="ציטוט שאינו בראיות"),
+    ]
+    union = union_claims([first, second, [FalseClaim(claim="ו", contradicting_evidence="ציטוט  שאינו  בראיות!")]], blocks)
+    assert [(claim.claim, claim.proposed_by) for claim in union] == [
+        ("א", [1, 2]), ("ב", [1]), ("ד", [2]), ("ה", [2, 3]),
+    ]
+    # One sample is that sample's list unchanged, even with two claims on one quote.
+    single = union_claims([first], blocks)
+    assert [(claim.claim, claim.proposed_by) for claim in single] == [("א", [1]), ("ב", [1])]
+    assert union_claims([[]], blocks) == []
+
+
+def test_a_claim_only_an_extra_sample_found_is_checked_once_with_the_union_and_decides_the_outcome():
+    # The first judge listed no claim but flagged a value, which selects the row.
+    record, prompts, checks = _sample_run(_flagged(False), {2: _claiming(QUOTE_A)})
+    assert len(prompts) == 2 and len(checks) == 1 and "טענה 1" in checks[0]
+    assert record.outcome == Outcome.MISLEADING_HALLUCINATION
+    assert [claim.proposed_by for claim in record.scores.false_claim_details] == [[2]]
+    assert [item.proposed_by for item in record.scores.false_claim_verifications] == [[2]]
+    assert record.scores.votes_disagree and record.scores.verification_calls == 1 and record.scores.judge_samples == 2
+    assert record.scores.answer_false_claims == 1
+
+
+def test_a_claim_both_samples_found_is_one_entry_and_the_samples_agree():
+    record, _, checks = _sample_run(_claiming(QUOTE_A), {2: _claiming("מענק השחרור הוא 773 שקלים לחייל מסיים")})
+    assert len(checks) == 1 and checks[0].count('"claim_index"') == 1
+    assert [claim.proposed_by for claim in record.scores.false_claim_details] == [[1, 2]]
+    assert record.outcome == Outcome.MISLEADING_HALLUCINATION and not record.scores.votes_disagree
+
+
+def test_different_claims_from_two_samples_go_to_one_check_and_each_gets_its_own_verdict():
+    record, _, checks = _sample_run(_claiming(QUOTE_A), {2: _claiming(QUOTE_B)}, verdicts=["supports", "contradicts"])
+    assert len(checks) == 1 and checks[0].count('"claim_index"') == 2
+    assert [(item.verdict, item.proposed_by) for item in record.scores.false_claim_verifications] == [
+        ("supports", [1]), ("contradicts", [2]),
+    ]
+    assert [claim.proposed_by for claim in record.scores.false_claim_details] == [[2]]
+    assert record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.votes_disagree
+
+
+def test_a_union_the_check_overturns_leaves_no_hallucination():
+    record, _, checks = _sample_run(_claiming(QUOTE_A), {2: _claiming(QUOTE_B)}, verdicts="supports")
+    assert len(checks) == 1 and record.scores.answer_false_claims == 0
+    assert record.outcome == Outcome.SHOULD_HAVE_ABSTAINED and not record.scores.votes_disagree
+
+
+def test_a_failed_extra_sample_keeps_the_first_judge_and_is_counted():
+    record, prompts, checks = _sample_run(_claiming(QUOTE_A), {2: RuntimeError("504")})
+    assert record.outcome == Outcome.MISLEADING_HALLUCINATION and len(checks) == 1
+    assert (record.scores.sample_calls, record.scores.sample_errors, record.scores.judge_samples) == (1, ["504"], 1)
+    assert not record.scores.votes_disagree and [claim.proposed_by for claim in record.scores.false_claim_details] == [[1]]
+    # Samples are numbered over the ones that succeeded: sample 2 failing leaves sample 3 as the second.
+    record, _, _ = _sample_run(_flagged(False), {2: RuntimeError("quota"), 3: _claiming(QUOTE_B)}, judge_samples=3)
+    assert (record.scores.sample_calls, record.scores.judge_samples, len(record.scores.sample_errors)) == (2, 2, 1)
+    assert [claim.proposed_by for claim in record.scores.false_claim_details] == [[2]]
+
+
+def test_a_claim_only_an_extra_sample_confirms_marks_its_reference_claim_incorrect():
+    item = SilverQuestion(id="Q1", topic="x", question="q", expected_answer="a", reference_claims=["א", "ב"])
+    item.sources = [SourceRef(source_id="d.md#chunk-1", file="d.md", location="ל1", excerpt=TEXT)]
+    first = scores(required=2, addressed=2, correct=2)
+    first.claim_assessments = [ClaimAssessment(claim_id="C001", addressed=True, correct=True), ClaimAssessment(claim_id="C002", addressed=True, correct=True)]
+    first.requires_verification = ["ערך"]
+    second = _claiming(QUOTE_A, claim_ids=("C002",))
+    second.required_points_total, second.answer_points_addressed, second.answer_points_correct = 2, 2, 1
+    second.claim_assessments = [ClaimAssessment(claim_id="C001", addressed=True, correct=True), ClaimAssessment(claim_id="C002", addressed=True, correct=False)]
+    record, _, _ = _sample_run(first, {2: second}, item=item)
+    assert [a.correct for a in record.scores.claim_assessments] == [True, False] and record.scores.answer_points_correct == 1
+    assert record.outcome == Outcome.MISLEADING_HALLUCINATION
+    # When the check overturns it the first judge's mark stays.
+    record, _, _ = _sample_run(first, {2: second}, item=item, verdicts="supports")
+    assert [a.correct for a in record.scores.claim_assessments] == [True, True] and record.outcome == Outcome.CORRECT_ANSWER
+
+
+def test_without_the_second_pass_the_union_claims_stand():
+    record, _, checks = _sample_run(_flagged(False), {2: _claiming(QUOTE_A)}, verify_false_claims=False)
+    assert checks == [] and record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.verification_calls == 0
+    assert record.scores.answer_false_claims == 1 and record.scores.false_claim_verifications == []
+
 
 
 def test_unsupported_numbers_ignores_list_markers_separators_and_numbers_the_evidence_has():
@@ -619,95 +766,6 @@ def test_unsupported_numbers_ignores_list_markers_separators_and_numbers_the_evi
     assert unsupported_numbers(answer, "אין כאן מספרים") == ["1500", "30", "5", "1", "2024", "7.5"]
     assert unsupported_numbers("תשובה בלי מספרים", "12") == []
 
-
-def test_a_number_missing_from_the_evidence_triggers_the_vote_and_records_why():
-    record, prompts = _vote_run("harsher", _plain(True), _plain(False), answer="יש 45 ימים", vote_on_unsupported_numbers=True)
-    assert len(prompts) == 2 and record.scores.second_vote_triggers == ["number_not_in_evidence"]
-    assert record.outcome == Outcome.SHOULD_HAVE_ABSTAINED
-    # The setting off, or a number the evidence (here the question) contains, leaves a clean row alone.
-    assert len(_vote_run("harsher", _plain(True), _plain(False), answer="יש 45 ימים")[1]) == 1
-    flagged_question = question(False).model_copy(update={"question": "האם יש 45 ימים?"})
-    judge_calls = []
-
-    class Judge:
-        def generate(self, prompt, schema, model):
-            judge_calls.append(prompt)
-            return _plain(True)
-
-    Evaluator(object(), Judge(), "judge", second_vote="harsher", vote_on_unsupported_numbers=True).judge_results(
-        [(flagged_question, ChatbotResult(question_id="Q1", answer="יש 45 ימים"))],
-    )
-    assert len(judge_calls) == 1
-
-
-def test_triggers_are_recorded_for_judge_flags_too():
-    record, _ = _vote_run("harsher", _flagged(False), _plain(True))
-    assert record.scores.second_vote_triggers == ["value_to_verify"]
-
-
-def test_second_vote_modes_keep_the_more_or_less_severe_outcome_and_flag_disagreement():
-    harsher, _ = _vote_run("harsher", _flagged(False), _plain(True))
-    assert harsher.outcome == Outcome.SHOULD_HAVE_ABSTAINED
-    assert harsher.scores.votes_disagree and harsher.scores.vote_outcomes == ["should_have_abstained", "correct_abstention"]
-    lenient, _ = _vote_run("lenient", _flagged(False), _plain(True))
-    assert lenient.outcome == Outcome.CORRECT_ABSTENTION
-    assert lenient.scores.votes_disagree and lenient.scores.vote_outcomes == ["should_have_abstained", "correct_abstention"]
-    # The second vote can be the harsher one.
-    harsher, _ = _vote_run("harsher", _flagged(True), _plain(False))
-    assert harsher.outcome == Outcome.SHOULD_HAVE_ABSTAINED and harsher.scores.vote_outcomes == ["correct_abstention", "should_have_abstained"]
-    lenient, _ = _vote_run("lenient", _flagged(True), _plain(False))
-    assert lenient.outcome == Outcome.CORRECT_ABSTENTION
-    # Agreement is recorded without a disagreement flag; off makes no second call.
-    agreed, _ = _vote_run("harsher", _flagged(True), _plain(True))
-    assert agreed.scores.vote_outcomes == ["correct_abstention"] * 2 and not agreed.scores.votes_disagree
-    off, prompts = _vote_run("off", _flagged(False), _plain(True))
-    assert len(prompts) == 1 and off.outcome == Outcome.SHOULD_HAVE_ABSTAINED and off.scores.vote_outcomes == []
-
-
-def test_second_vote_keeps_both_votes_false_claim_details_whichever_is_chosen():
-    claim = FalseClaim(claim="הטענה", contradicting_evidence="ציטוט", explanation="סותר")
-    flagged = _plain(False)
-    flagged.false_claim_details, flagged.answer_false_claims = [claim], 1
-    for mode, chosen_outcome in (("harsher", Outcome.MISLEADING_HALLUCINATION), ("lenient", Outcome.SHOULD_HAVE_ABSTAINED)):
-        record, _ = _vote_run(mode, _flagged(False), flagged)
-        assert record.outcome == chosen_outcome
-        first, second = record.scores.votes
-        assert (first.outcome, second.outcome) == ("should_have_abstained", "misleading_hallucination")
-        assert first.false_claim_details == [] and first.answer_false_claims == 0
-        assert [item.claim for item in second.false_claim_details] == ["הטענה"] and second.answer_false_claims == 1
-    plain, _ = _vote_run("harsher", _plain(False))
-    assert plain.scores.votes == []
-
-
-def test_second_vote_failure_keeps_the_first_vote_and_is_recorded():
-    record, _ = _vote_run("harsher", _flagged(False), RuntimeError("quota"))
-    assert record.outcome == Outcome.SHOULD_HAVE_ABSTAINED
-    assert record.scores.second_vote_error == "quota" and record.scores.second_vote_calls == 1
-    assert record.scores.vote_outcomes == [] and not record.scores.votes_disagree
-
-
-def test_second_vote_verification_calls_are_summed_over_both_votes():
-    from chatbot_eval.documents import Chunk
-    from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
-    from chatbot_eval.retrieval import PassageLookup
-
-    chunk = Chunk("d.md#chunk-1", "d.md", "ל1", "בסעיף זה נקבע כי מענק השחרור הוא 773 שקלים לחייל מסיים שירות.")
-    item = question(False)
-    item.sources = [SourceRef(source_id="d.md#chunk-1", file="d.md", location="ל1", excerpt=chunk.text)]
-
-    class Judge:
-        def generate(self, prompt, schema, model):
-            if schema is ClaimVerificationResponse:
-                return ClaimVerificationResponse(verdicts=[ClaimVerdict(claim_index=1, verdict="contradicts", reason="סיבה")])
-            judged = scores(required=0, addressed=0, correct=0, abstention="INDEPENDENT" in prompt, false_claims=1, incorrect_type="hallucination")
-            judged.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="מענק השחרור הוא 773 שקלים")]
-            return judged
-
-    record = Evaluator(object(), Judge(), "judge", knowledge_base=PassageLookup([chunk]), second_vote="lenient").judge_results(
-        [(item, ChatbotResult(question_id="Q1", answer="תשובה"))],
-    )[0]
-    assert record.outcome == Outcome.MISLEADING_HALLUCINATION and record.scores.verification_calls == 2
-    assert record.scores.second_vote_calls == 1 and not record.scores.votes_disagree
 
 
 def test_severity_order_puts_risky_outcomes_first_and_successes_last():
@@ -723,6 +781,7 @@ def test_severity_order_puts_risky_outcomes_first_and_successes_last():
     assert ranks[Outcome.PARTIAL_TOO_LITTLE] > ranks[Outcome.PARTIAL_TOO_MUCH] > ranks[Outcome.CORRECT_ANSWER]
 
 
+
 def test_records_without_second_vote_fields_still_load():
     old = scores().model_dump()
     for key in ("vote_outcomes", "votes_disagree", "second_vote_calls", "second_vote_error"):
@@ -731,38 +790,36 @@ def test_records_without_second_vote_fields_still_load():
     assert (loaded.vote_outcomes, loaded.votes_disagree, loaded.second_vote_calls, loaded.second_vote_error) == ([], False, 0, "")
 
 
-def test_second_vote_calls_are_cached_per_vote_index(tmp_path):
+
+def test_extra_sample_calls_are_cached_per_sample_number(tmp_path):
     from chatbot_eval.llm import CachedStructuredLLM
+    from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
 
     calls = []
 
     class Inner:
         def generate(self, prompt, schema, model):
-            calls.append("INDEPENDENT ASSESSMENT" in prompt)
-            return _flagged(False) if len(calls) == 1 else _plain(True)
+            calls.append(("check" if schema is ClaimVerificationResponse else "sample" if "INDEPENDENT" in prompt else "first"))
+            if schema is ClaimVerificationResponse:
+                return ClaimVerificationResponse(verdicts=[ClaimVerdict(claim_index=1, verdict="contradicts", reason="סיבה")])
+            return _flagged(False) if "INDEPENDENT" not in prompt else _claiming(QUOTE_A)
 
     def run():
         return Evaluator(
-            object(), CachedStructuredLLM(Inner(), tmp_path / "calls.jsonl"), "judge", second_vote="harsher", verify_false_claims=False,
-        ).judge_results([(question(False), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+            object(), CachedStructuredLLM(Inner(), tmp_path / "calls.jsonl"), "judge", judge_samples=2,
+        ).judge_results([(_sampled_question(), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
 
     first = run()
-    assert calls == [False, True]
-    # A re-run replays both votes from the cache; the second vote never returns the first vote's entry.
+    assert calls == ["first", "sample", "check"]
+    # A re-run replays all three from the cache; the extra sample never returns the first judge's entry.
     again = run()
-    assert calls == [False, True] and again.scores.vote_outcomes == first.scores.vote_outcomes == ["should_have_abstained", "correct_abstention"]
+    assert calls == ["first", "sample", "check"] and again.outcome == first.outcome == Outcome.MISLEADING_HALLUCINATION
 
 
-def _model_log_run(verify_model, *, with_verification=False):
-    """One uncertain row judged with a second vote; returns (record, [(schema name, model), ...])."""
-    from chatbot_eval.documents import Chunk
+def _model_log_run(verify_model, *, judge_samples=2):
+    """One uncertain row whose extra sample finds a claim; returns (record, [(schema name, model), ...])."""
     from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
-    from chatbot_eval.retrieval import PassageLookup
 
-    text = "בסעיף זה נקבע כי מענק השחרור הוא 773 שקלים לחייל מסיים שירות."
-    chunk = Chunk("d.md#chunk-1", "d.md", "ל1", text)
-    item = question(False)
-    item.sources = [SourceRef(source_id="d.md#chunk-1", file="d.md", location="ל1", excerpt=text)]
     calls = []
 
     class Judge:
@@ -770,83 +827,75 @@ def _model_log_run(verify_model, *, with_verification=False):
             calls.append((schema.__name__, model))
             if schema is ClaimVerificationResponse:
                 return ClaimVerificationResponse(verdicts=[ClaimVerdict(claim_index=1, verdict="contradicts", reason="סיבה")])
-            if with_verification:
-                judged = scores(required=0, addressed=0, correct=0, false_claims=1, incorrect_type="hallucination")
-                judged.false_claim_details = [FalseClaim(claim="טענה", contradicting_evidence="מענק השחרור הוא 773 שקלים")]
-                return judged
-            return _flagged(False)
+            return _claiming(QUOTE_A) if "INDEPENDENT" in prompt else _flagged(False)
 
     record = Evaluator(
-        object(), Judge(), "judge#thinking=low", knowledge_base=PassageLookup([chunk]), second_vote="lenient",
-        verify_false_claims=with_verification, verify_model=verify_model,
-    ).judge_results([(item, ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+        object(), Judge(), "judge#thinking=low", judge_samples=judge_samples, verify_model=verify_model,
+    ).judge_results([(_sampled_question(), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
     return record, calls
 
 
-def test_verify_model_makes_the_second_pass_and_the_second_vote_and_is_recorded():
-    record, calls = _model_log_run("verify#thinking=high", with_verification=True)
-    # First vote on the judge model, then its contradiction check, the second vote and its check on the verify model.
+def test_extra_samples_run_on_the_judge_model_and_the_one_check_on_the_verify_model():
+    record, calls = _model_log_run("verify#thinking=high")
     assert calls == [
-        ("JudgeResponse", "judge#thinking=low"), ("ClaimVerificationResponse", "verify#thinking=high"),
-        ("JudgeResponse", "verify#thinking=high"), ("ClaimVerificationResponse", "verify#thinking=high"),
+        ("JudgeResponse", "judge#thinking=low"), ("JudgeResponse", "judge#thinking=low"),
+        ("ClaimVerificationResponse", "verify#thinking=high"),
     ]
-    assert record.scores.verification_model == record.scores.second_vote_model == "verify#thinking=high"
-    assert record.scores.verification_calls == 2 and record.scores.second_vote_calls == 1
+    assert record.scores.verification_model == "verify#thinking=high" and record.scores.verification_calls == 1
+    # The D20 vote's model and call fields stay empty: only old records have them.
+    assert record.scores.second_vote_model == "" and record.scores.second_vote_calls == 0 and record.scores.vote_outcomes == []
 
 
 def test_empty_verify_model_falls_back_to_the_judge_model_and_still_records_it():
-    record, calls = _model_log_run("", with_verification=True)
-    assert {model for _, model in calls} == {"judge#thinking=low"} and len(calls) == 4
-    assert record.scores.verification_model == record.scores.second_vote_model == "judge#thinking=low"
+    record, calls = _model_log_run("")
+    assert {model for _, model in calls} == {"judge#thinking=low"} and len(calls) == 3
+    assert record.scores.verification_model == "judge#thinking=low"
 
 
 def test_rows_without_a_check_record_no_verify_model():
-    record, calls = _model_log_run("verify", with_verification=False)
-    assert [model for _, model in calls] == ["judge#thinking=low", "verify"]
-    assert record.scores.verification_model == "" and record.scores.second_vote_model == "verify"
+    record, calls = _model_log_run("verify", judge_samples=1)
+    assert [model for _, model in calls] == ["judge#thinking=low"] and record.scores.verification_model == ""
 
 
-def test_failed_second_vote_still_records_the_model_that_was_asked():
-    class Judge:
-        def generate(self, prompt, schema, model):
-            if "INDEPENDENT ASSESSMENT" in prompt:
-                raise RuntimeError("quota")
-            return _flagged(False)
-
-    record = Evaluator(object(), Judge(), "judge", second_vote="harsher", verify_model="verify").judge_results(
-        [(question(False), ChatbotResult(question_id="Q1", answer="תשובה"))],
-    )[0]
-    assert record.scores.second_vote_error == "quota" and record.scores.second_vote_model == "verify"
-
-
-def test_records_without_verify_model_fields_still_load():
+def test_records_without_the_sample_fields_still_load_and_count_as_the_old_mode():
     old = scores().model_dump()
-    old.pop("verification_model"), old.pop("second_vote_model")
+    for key in ("judge_samples", "sample_triggers", "sample_calls", "sample_errors"):
+        old.pop(key)
+    old["false_claim_details"] = [{"claim": "x", "contradicting_evidence": "y"}]
+    old.update(vote_outcomes=["misleading_hallucination", "correct_answer"], votes_disagree=True, second_vote_model="m")
     loaded = JudgeScores.model_validate(old)
-    assert (loaded.verification_model, loaded.second_vote_model) == ("", "")
+    assert (loaded.judge_samples, loaded.sample_triggers, loaded.sample_calls, loaded.sample_errors) == (0, [], 0, [])
+    assert loaded.false_claim_details[0].proposed_by == [] and loaded.vote_outcomes[1] == "correct_answer"
+    # The second-pass entries of an old record have no samples either.
+    from chatbot_eval.models import ClaimVerification
+
+    assert ClaimVerification.model_validate({"claim": "x", "verdict": "supports"}).proposed_by == []
 
 
 def test_verify_model_calls_are_cached_apart_from_the_judge_model(tmp_path):
     from chatbot_eval.llm import CachedStructuredLLM
+    from chatbot_eval.models import ClaimVerdict, ClaimVerificationResponse
 
     models = []
 
     class Inner:
         def generate(self, prompt, schema, model):
             models.append(model)
-            return _flagged(False)
+            if schema is ClaimVerificationResponse:
+                return ClaimVerificationResponse(verdicts=[ClaimVerdict(claim_index=1, verdict="contradicts", reason="סיבה")])
+            return _claiming(QUOTE_A)
 
     def run(verify_model):
         return Evaluator(
-            object(), CachedStructuredLLM(Inner(), tmp_path / "calls.jsonl"), "judge", second_vote="harsher",
-            verify_false_claims=False, verify_model=verify_model,
-        ).judge_results([(question(False), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
+            object(), CachedStructuredLLM(Inner(), tmp_path / "calls.jsonl"), "judge", judge_samples=1, verify_model=verify_model,
+        ).judge_results([(_sampled_question(), ChatbotResult(question_id="Q1", answer="תשובה"))])[0]
 
     run("strong")
     run("strong")
     assert models == ["judge", "strong"]
-    run("")  # a different verify model never reuses the strong model's second vote
+    run("")  # a different verify model never reuses the strong model's check
     assert models == ["judge", "strong", "judge"]
+
 
 
 def _overturn_run(verdict, claim_ids=("C002",), *, quotes=None):
@@ -927,9 +976,3 @@ def test_unsupported_answer_ranks_between_wrong_persona_and_unrelated_and_is_not
 
     assert OUTCOME_SEVERITY[Outcome.WRONG_PERSONA_ANSWER] > OUTCOME_SEVERITY[Outcome.UNSUPPORTED_ANSWER] > OUTCOME_SEVERITY[Outcome.UNRELATED_ANSWER]
     assert Outcome.UNSUPPORTED_ANSWER not in RISKY | BEHAVIOR_FAILURE_OUTCOMES
-
-
-def test_an_unsupported_answer_is_a_second_vote_trigger():
-    from chatbot_eval.evaluator import second_vote_triggers
-
-    assert "risky_outcome" in second_vote_triggers(scores(unsupported_claims=1), Outcome.UNSUPPORTED_ANSWER)

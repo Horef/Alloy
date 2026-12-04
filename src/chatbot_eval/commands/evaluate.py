@@ -57,22 +57,27 @@ def _judge_evidence_contract(settings, knowledge_base: PassageLookup | None) -> 
         "verify_false_claims": settings.judge_verify_false_claims,
         "verify_evidence_chars": settings.judge_verify_evidence_chars,
         "too_much_extraneous_claims": settings.too_much_extraneous_claims,
-        "second_vote": settings.second_vote,
-        "second_vote_numbers": settings.second_vote_numbers if settings.second_vote != "off" else False,
-        "verify_model": settings.verify_target if settings.judge_verify_false_claims or settings.second_vote != "off" else "",
+        "judge_samples": settings.judge_samples,
+        "judge_samples_numbers": settings.judge_samples_numbers if settings.judge_samples > 1 else False,
+        "verify_model": settings.verify_target if settings.judge_verify_false_claims else "",
         "knowledge_base_sha256": knowledge_base.fingerprint() if knowledge_base else "",
     }
 
 
-def _second_vote_totals(records) -> dict:
-    """Second-vote counts (D20) and the models that made the verification calls (D19) and second votes, for the run manifest."""
+def _judge_sample_totals(records) -> dict:
+    """Judge-sample counts (E2, D67) and the models that made the verification calls (D19), for the run manifest.
+    `judge_mode` lists the judging contracts the rows were written under: `claim_union` (E2) or `second_vote` (D20, records from before E2)."""
     scored = [record.scores for record in records if record.scores]
+    modes = sorted({"claim_union" if scores.judge_samples else "second_vote" for scores in scored})
     return {
-        "second_vote_calls": sum(scores.second_vote_calls for scores in scored),
+        "judge_mode": modes,
+        "judge_sample_rows": sum(scores.judge_samples > 1 for scores in scored),
+        "judge_sample_calls": sum(scores.sample_calls for scores in scored),
+        "judge_sample_errors": sum(len(scores.sample_errors) for scores in scored),
         "votes_disagree": sum(scores.votes_disagree for scores in scored),
+        "second_vote_calls": sum(scores.second_vote_calls for scores in scored),
         "second_vote_errors": sum(bool(scores.second_vote_error) for scores in scored),
         "verification_models": sorted({scores.verification_model for scores in scored if scores.verification_model}),
-        "second_vote_models": sorted({scores.second_vote_model for scores in scored if scores.second_vote_model}),
     }
 
 
@@ -270,8 +275,8 @@ def _evaluate(args, settings) -> int:
                 claim_passages=settings.judge_claim_passages,
                 verify_false_claims=settings.judge_verify_false_claims,
                 verify_evidence_chars=settings.judge_verify_evidence_chars,
-                second_vote=settings.second_vote, verify_model=settings.verify_target,
-                vote_on_unsupported_numbers=settings.second_vote_numbers,
+                judge_samples=settings.judge_samples, verify_model=settings.verify_target,
+                sample_on_unsupported_numbers=settings.judge_samples_numbers,
                 too_much_extraneous_claims=settings.too_much_extraneous_claims,
             ), premade=False, contract=contract,
         )
@@ -292,7 +297,7 @@ def _evaluate(args, settings) -> int:
             output_paths.append(insights_path)
         manifest.complete(
             record_count=len(records), resumed_count=resumed_count, insights_status=args.insights_status,
-            cache=cache.summary(), **_second_vote_totals(records),
+            cache=cache.summary(), **_judge_sample_totals(records),
             outputs=input_inventory(output_paths),
         )
     print(f"Evaluated {len(records)} questions.\nDetails: {details_csv}\nRaw details: {details_jsonl}\nSummary: {summary_json}\nReport: {report_html}")
@@ -380,8 +385,8 @@ def _evaluate_file(args, settings) -> int:
                 claim_passages=settings.judge_claim_passages,
                 verify_false_claims=settings.judge_verify_false_claims,
                 verify_evidence_chars=settings.judge_verify_evidence_chars,
-                second_vote=settings.second_vote, verify_model=settings.verify_target,
-            vote_on_unsupported_numbers=settings.second_vote_numbers,
+                judge_samples=settings.judge_samples, verify_model=settings.verify_target,
+                sample_on_unsupported_numbers=settings.judge_samples_numbers,
             too_much_extraneous_claims=settings.too_much_extraneous_claims,
             ), premade=True, contract=contract,
         )
@@ -402,7 +407,7 @@ def _evaluate_file(args, settings) -> int:
             output_paths.append(insights_path)
         manifest.complete(
             record_count=len(records), resumed_count=resumed_count, insights_status=args.insights_status,
-            cache=cache.summary(), **_second_vote_totals(records),
+            cache=cache.summary(), **_judge_sample_totals(records),
             outputs=input_inventory(output_paths),
         )
     print(f"Evaluated {len(records)} premade results.\nDetails: {details_csv}\nRaw details: {details_jsonl}\nSummary: {summary_json}\nReport: {report_html}")

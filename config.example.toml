@@ -23,7 +23,7 @@ judge_model = "gemini-4-hydrogen"
 # thinking level (openai transport: reasoning_effort; bedrock ignores it). Provisional "low", pending a low-vs-medium pilot.
 generation_thinking_level = "medium"
 judge_thinking_level = "low"
-# Stronger model for the judge's second-pass contradiction check and its second vote; empty uses judge_model.
+# Stronger model for the judge's second-pass contradiction check of the claims the judge samples proposed; empty uses judge_model.
 # Needs a model your transport serves: set it to "" on openai or bedrock unless that id exists there.
 verify_model = "gemini-4-neon"
 verify_thinking_level = ""                    # only with a verify_model
@@ -162,14 +162,16 @@ judge_claim_passages = 4
 # hallucination. judge_verify_evidence_chars bounds the passage given to that call.
 judge_verify_false_claims = true
 judge_verify_evidence_chars = 4000
-# Targeted second judge vote (D20) on uncertain rows only (a contradicted, demoted or overturned false
-# claim, a requires_verification value, a hallucination or unrelated outcome): "harsher" keeps the more
-# severe of the two outcomes, "lenient" the less severe, "off" makes no second call. --second-vote overrides it.
-# Under "harsher" a row already judged a hallucination gets no second vote (it cannot become harsher).
-second_vote = "harsher"
-# Also vote on rows where the answer has a number that no evidence text contains (a trigger from code, not
-# from the judge's output); false turns that trigger off. Needs second_vote other than "off".
-second_vote_numbers = true
+# Extra judge samples on uncertain rows only (E2, D67; they replace the second vote of D20). A row is uncertain
+# when the first judge listed a contradicted claim, left a value to verify, or ended on a hallucination, unsupported
+# or unrelated answer. Such a row is judged judge_samples times in all (the first judge plus judge_samples - 1 more,
+# on judge_model); every sample proposes contradicted claims, code unites them (one per quoted passage), ONE
+# second-pass check (verify_model) reads the union, and the outcome is decided once. 1 judges every row once.
+# --judge-samples overrides it. Each extra sample is a judge call per uncertain row; the check stays one call.
+judge_samples = 2
+# Also sample rows where the answer has a number that no evidence text contains (a trigger from code, not
+# from the judge's output); false turns that trigger off. Needs judge_samples above 1.
+judge_samples_numbers = true
 # A fully correct answer is "partial_too_much" (too much unneeded detail) when the judge counts at least this
 # many extraneous claims (true but unneeded); fewer keeps it correct, whatever scope label the judge chose.
 # 0 lets the judge's own scope label decide (it flipped between runs on identical answers).

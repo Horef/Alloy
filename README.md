@@ -185,7 +185,7 @@ log_level = "INFO"
 | `gemini.judge_model` | `gemini-4-hydrogen` | Answer-judging, topic-inference, and insights model, in the same format. |
 | `gemini.generation_thinking_level` | `medium` | Reasoning effort of every generation call: empty (provider default), `minimal`, `low`, `medium` or `high`. Sent as the Gemini `thinking_level`; the `openai` transport sends `reasoning_effort`; `bedrock` ignores it. It is part of every call-cache key and fingerprint, so changing it re-runs the calls. Medium after a low-vs-medium pilot (D51); the judge stays `low`. |
 | `gemini.judge_thinking_level` | `low` | The same for judging, topic inference and insights. |
-| `gemini.verify_model` | `gemini-4-neon` | Model for the judge's second-pass contradiction check (D19) and second vote (D20); empty uses `judge_model` and its level. The evaluation record and run manifest name the model that made each check (D23). Set it empty on `openai` or `bedrock` unless that id exists there. |
+| `gemini.verify_model` | `gemini-4-neon` | Model for the judge's second-pass contradiction check (D19), which reads the union of the claims the judge samples proposed (E2, D67); empty uses `judge_model` and its level. The evaluation record and run manifest name the model that made each check (D23). Set it empty on `openai` or `bedrock` unless that id exists there. |
 | `gemini.verify_thinking_level` | empty | Thinking level for `verify_model`, with the same values; needs a `verify_model`. |
 | `gemini.seed` | `7` | Fixed sampling seed for every structured call, so identical prompts give identical responses (verified through a Gemini gateway). Sent to `direct`, `apigee` and `openai`; Bedrock has no seed, so its responses are only as repeatable as the model. Use `-1` for fresh sampling. |
 | `generation.max_questions` | `30` | Maximum requested questions. This is a ceiling, not a guaranteed count. |
@@ -262,8 +262,8 @@ log_level = "INFO"
 | `evaluation.judge_claim_passages` | `4` | With `--documents`, how many further knowledge-base passages are retrieved (lexically, no model call) with the answer's own sentences that carry a number, date, amount or quoted name, so a contradiction of an added detail reaches the judge. Counted inside the same `evaluation.judge_max_evidence_chars` cap; `0` turns it off. |
 | `evaluation.judge_verify_false_claims` | `true` | Second-pass check of contradicted claims (D19): one extra judge call per answer that has any, re-reading each claim against the passage its quote comes from. `false` keeps the first judge's claims as they are. |
 | `evaluation.judge_verify_evidence_chars` | `4000` | Maximum characters of the passage around the quote given to that second-pass call. |
-| `evaluation.second_vote` | `"harsher"` | Targeted second judge vote (D20) for uncertain rows only: a contradicted, demoted or overturned false claim, a `requires_verification` value, or a hallucination or unrelated outcome. `harsher` keeps the more severe of the two outcomes, `lenient` the less severe, `off` makes no second call. Rows where the votes differ are flagged `votes_disagree`. One extra judge call (plus its second-pass check) per uncertain row. Override per run with `--second-vote`. |
-| `evaluation.second_vote_numbers` | `true` | Also give a second vote (D20) to rows whose answer has a number that no evidence text (question, reference answer, sources, knowledge-base passages) contains, a trigger from code that does not depend on the judge flagging anything (E4, D35). `false` turns it off. Needs `evaluation.second_vote` other than `off`. Under `harsher`, rows already judged hallucination get no second vote. |
+| `evaluation.judge_samples` | `2` | Judge samples for uncertain rows only (E2, D67; replaces the D20 second vote): a contradicted claim, a claim without a quote, a `requires_verification` value, or a hallucination, unsupported, unrelated or wrong-persona outcome. Such a row is judged this many times in all (the first judge plus `judge_samples - 1` more, on `judge_model`); every sample proposes contradicted claims, code unites them (one claim per quoted passage), one second-pass check reads the union and `classify` runs once. `1` judges every row once; 2 to 10 allowed. Costs `judge_samples - 1` judge calls per uncertain row and no extra check call. Override per run with `--judge-samples`. A leftover `evaluation.second_vote` or `evaluation.second_vote_numbers` key is rejected with a message. |
+| `evaluation.judge_samples_numbers` | `true` | Also sample rows whose answer has a number that no evidence text (question, reference answer, sources, knowledge-base passages) contains, a trigger from code that does not depend on the judge flagging anything (E4, D35). `false` turns it off. Needs `evaluation.judge_samples` above 1. |
 | `evaluation.too_much_extraneous_claims` | `3` | A fully correct answer becomes `partial_too_much` (excessive unneeded detail) when the judge counts at least this many extraneous claims (true but unneeded); fewer keeps it `correct_answer`, whatever scope label the judge chose. The judge's holistic `answer_scope` label flipped between runs on identical answers; the count is more stable. `0` lets the label decide. Unmeasured on a live run: check the share of `partial_too_much` after changing it (D36). |
 | `evaluation.insights_max_prompt_chars` | `80000` | Approximate total character budget for optional insight evidence. Risky and failed results are prioritized. |
 | `evaluation.gemini_request_timeout_seconds` | `120` | Per-call timeout for model requests on every transport (the name is historical). |
@@ -1084,7 +1084,7 @@ Nested response fields use dotted paths. For `{"data":{"message":{"answer":"..."
 | `--retry-errors` | off | With `--resume`, retry prior `chatbot_error` and `judge_error` rows while preserving successful rows. |
 | `--max-concurrency N` | config value (`1`) | Opt-in concurrent chatbot/judge workers; output order remains the question-file order. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
-| `--second-vote harsher\|lenient\|off` | config value (`harsher`) | Override `evaluation.second_vote`: judge uncertain rows a second time and keep the more severe (`harsher`) or less severe (`lenient`) outcome, or skip it (`off`). |
+| `--judge-samples N` | config value (`2`) | Override `evaluation.judge_samples`: judge uncertain rows N times in all (1 to 10) and check the union of the claims once; `1` makes no extra sample. |
 | `--persona-delivery user_line\|prompt_prefix\|none` | required when the set has personal questions | How a personal question's profile reaches the chatbot (D44): `user_line` sends `user_info` in the request property named by `--user-line-field`; `prompt_prefix` prepends a Hebrew preamble to the question text; `none` asks the bare question (the control). Never defaulted: the strategy changes what is measured. Record the choice with the run and compare it to a `none` run with `--compare-with`. |
 | `--user-line-field NAME` | required with `user_line` | Flat request property that carries the profile line, e.g. the platform's user-info field; rejected with any other delivery. |
 | `--cache-dir DIR` | config value | Cache location used for optional insights. |
@@ -1193,7 +1193,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--retry-errors` | off | With `--resume`, retry prior judge errors while preserving imported chatbot errors and successful rows. |
 | `--max-concurrency N` | config value (`1`) | Opt-in concurrent judge workers; final row order remains stable. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
-| `--second-vote harsher\|lenient\|off` | config value (`harsher`) | Override `evaluation.second_vote`: judge uncertain rows a second time and keep the more severe (`harsher`) or less severe (`lenient`) outcome, or skip it (`off`). |
+| `--judge-samples N` | config value (`2`) | Override `evaluation.judge_samples`: judge uncertain rows N times in all (1 to 10) and check the union of the claims once; `1` makes no extra sample. |
 | `--persona-delivery prompt_prefix\|user_line\|none` | required when a personal row has no `persona_delivery` value | How the file's personal questions (rows with a `persona_id`) reached the chatbot, for rows whose `persona_delivery` column is empty; a column value wins. It is recorded in the results, and the report compares deliveries. |
 | `--cache-dir DIR` | config value | Shared cache for inferred topics and optional insights. |
 | `--refresh-cache` | off | Replace matching topic-inference and insight cache entries. |
@@ -1556,30 +1556,33 @@ leaves the row `partial_too_little` (D32). Each decision is stored in
 `false_claim_verifications` (CSV column "בדיקה שנייה של טענות שגויות", JSONL, HTML details) and the
 summary counts the calls, confirmed and overturned claims. `evaluation.judge_verify_false_claims = false` skips it.
 
-**Targeted second vote (D20).** The judge's own run-to-run noise (a claim lost or a hallucination
-flipping to a partial answer between two identical runs) is larger than the second pass can repair.
-After the first pass and its verification, a row is *uncertain* if it has a contradicted claim, a
-demoted or overturned false claim, a `requires_verification` value, the outcome
-`misleading_hallucination`, `unsupported_answer`, `unrelated_answer` or `answered_for_wrong_persona`, or (`evaluation.second_vote_numbers`, D35) a number in the
-answer that no evidence text contains; the row records which trigger fired (`second_vote_triggers`). Under
-`harsher`, rows already judged hallucination are not voted on (the harsher vote could not change them). Only those rows (about 5% in the noise study) get a
-second, independent judge call (the prompt carries the vote index, so the call cache never returns the
-first answer), followed by the same second-pass check and `classify`. `evaluation.second_vote`
-(`--second-vote`) chooses what to keep: `harsher` (default, owner's choice in D20) the more severe
-outcome by the order hallucination > should-have-abstained > missing clarification > incorrect abstention
-> unrelated > partial too little > partial too much > correct outcomes (a tie keeps the first vote);
-`lenient` the less severe; `off` no second call. When the two outcomes differ the row is marked
-`votes_disagree` with both outcomes stored (`vote_outcomes`, CSV column "סיווגי ההצבעות"), and the
-`report` and summary count them. Both votes' false-claim details are kept (`votes` in the JSONL, CSV
-column "טענות שגויות לפי הצבעה"), so the vote that was not kept stays on the record, and the summary's
-`misinformation_band` gives the misinformation rate under both modes (D34). A failed second call leaves the
-first vote and is recorded in `second_vote_error`.
+**Judge samples and the claim union (E2, D67).** The judge's own run-to-run noise (a claim lost or a
+hallucination flipping to a partial answer between two identical runs) is larger than the second pass
+alone can repair, because the second pass only sees claims the first judge listed. After the first judge
+a row is *uncertain* if it has a contradicted claim (`false_claim`), a claim without a quote
+(`demoted_claim`), a `requires_verification` value (`value_to_verify`), the outcome
+`misleading_hallucination`, `unsupported_answer`, `unrelated_answer` or `answered_for_wrong_persona`
+(`risky_outcome`), or (`evaluation.judge_samples_numbers`, D35) a number in the answer that no evidence text
+contains (`number_not_in_evidence`); the row records which trigger fired (`sample_triggers`). Only those
+rows get `evaluation.judge_samples - 1` more independent judge calls on `judge_model` (the prompt carries
+the sample number, so the call cache never returns the first answer). Each sample proposes contradicted
+claims with a quote. Code unites them: a claim that quotes the same passage as an earlier sample's claim is
+that claim again (the first wording stays, `proposed_by` lists the samples that found it). One second-pass
+check (D19) on `verify_model` then reads the whole union, and `classify` runs once on the claims it confirms.
+The other judgments of the row (counts, reference-claim marks, scope, `requires_verification`) come from the
+first judge; the extra samples contribute claims only. An extra sample that fails is counted
+(`sample_errors`) and left out, so the row keeps what the first judge and the other samples found. When the
+union has a confirmed claim that not every sample proposed the row is marked `votes_disagree`, and the
+summary's `misinformation_band` (D34) gives the misinformation rate at both ends: the headline counts every
+confirmed claim any sample proposed, the lower end only a claim every sample proposed. The old D20 second
+vote (`evaluation.second_vote`, keep the harsher or the more lenient of two outcomes) is gone; records
+written by it still load and are reported as `second_vote` in `judge_mode`.
 
-**Verify model (D23).** The second-pass check and the second vote can run on a stronger model:
+**Verify model (D23).** The second-pass check can run on a stronger model:
 `gemini.verify_model` (default `gemini-4-neon`; empty uses `judge_model`) with its own
-`gemini.verify_thinking_level`. The first vote always uses `judge_model`. Each row records the model
-that made its checks (`verification_model`, `second_vote_model` in the JSONL), and the run manifest
-lists them under `verification_models` and `second_vote_models`.
+`gemini.verify_thinking_level`. The judge samples always use `judge_model`. Each row records the model
+that made its check (`verification_model` in the JSONL), and the run manifest
+lists them under `verification_models`.
 
 Every factual-answer question stores stable, independently checkable `reference_claims`. The judge
 reports one assessment per fixed claim ID; application code validates those IDs and derives the
@@ -1657,14 +1660,14 @@ Both evaluation workflows write:
 
 | File | Contents |
 |---|---|
-| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `פרסונה`, `פסק דין לפרופיל` and `אופן מסירת הפרופיל` (personal rows), `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` and `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, the second vote, D20 and D34), and `היקף התשובה לפי טענות עודפות` (the scope `classify` used next to the judge's own `היקף התשובה` label, D36). |
+| `evaluation_details.csv` | Hebrew row-level results and claim/retrieval counts, including `פרסונה`, `פסק דין לפרופיל` and `אופן מסירת הפרופיל` (personal rows), `דורש אימות` (count), `ערכים לאימות` (the values) and `פירוט טענות שגויות` (false claims with the quoted contradicting evidence) and `בדיקה שנייה של טענות שגויות` (the second-pass verdict and reason per claim), `הצבעות השופט לא תאמו` (the judge's passes disagreed: a confirmed claim not every sample proposed, E2, or the two votes' outcomes of a D20 record), `דגימות שופט` (how many samples went into the claim union) and, for records from before E2, `סיווגי ההצבעות` and `טענות שגויות לפי הצבעה` (both votes' outcomes and false claims, D20 and D34), and `היקף התשובה לפי טענות עודפות` (the scope `classify` used next to the judge's own `היקף התשובה` label, D36). |
 | `evaluation_details.jsonl` | Lossless `EvaluationRecord` objects. With `--documents`, each result's `metadata.judge_evidence` lists how many source chunks were read in full and which knowledge-base passages the judge saw. |
-| `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), the second-vote counts (`second_vote_rows`, `second_vote_calls`, `votes_disagree_count`, `votes_disagree_question_ids`, `second_vote_errors`), `misinformation_band` (the misinformation rate if the second-vote rows kept the harsher or the more lenient vote, with their count and the rows judged twice, D34; also a card in the report), `unsupported_answer_count`, `_rate` and `_denominator` (D45; also a card and a per-topic rate), `personalization` (personal questions only, see Judging personal questions), and pipeline diagnostics. |
-| `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned; cards for the second vote (`הצבעות שופט שלא תאמו`) and the judge-uncertainty band of the misinformation rate (`misinformation_band`), shown only when some row had a second vote. |
+| `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), `judge_mode` (rows per judging contract: `claim_union` or `second_vote`), the judge-sample counts (`judge_sample_rows`, `judge_sample_calls`, `judge_sample_errors`, `judge_sample_triggers`, `judge_sample_added_hallucination_count` and its question ids: the hallucinations no claim of the first judge supports), `judged_repeatedly_rows`, `votes_disagree_count` and `votes_disagree_question_ids`, the D20 counts for old records (`second_vote_rows`, `second_vote_calls`, `second_vote_errors`), `misinformation_band` (the misinformation rate at both ends of the judge's uncertainty: the lenient end keeps only a confirmed claim every sample proposed, D34 and E2; also a card in the report), `unsupported_answer_count`, `_rate` and `_denominator` (D45; also a card and a per-topic rate), `personalization` (personal questions only, see Judging personal questions), and pipeline diagnostics. |
+| `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned; cards for the judge passes that disagreed (`מעברי שופט שלא תאמו`) and the judge-uncertainty band of the misinformation rate (`misinformation_band`), shown only when some row was judged more than once. |
 | `evaluation_insights.json` | Written only when optional insights succeed. |
 | `evaluation_insights_status.json` | Always written; records whether insights were disabled, generated, or failed and the evaluation-record fingerprint. |
 | `evaluation_checkpoint.jsonl` | Durable per-question records used by `--resume`. |
-| `run_manifest.json` | Redacted settings, input and implementation hashes, versions, timing, status, and result counts (for evaluations also `second_vote_calls`, `votes_disagree`, `second_vote_errors`, `verification_models` and `second_vote_models`). |
+| `run_manifest.json` | Redacted settings, input and implementation hashes, versions, timing, status, and result counts (for evaluations also `judge_mode`, `judge_sample_rows`, `judge_sample_calls`, `judge_sample_errors`, `votes_disagree`, `verification_models`, and for old records `second_vote_calls` and `second_vote_errors`). |
 
 The `report` command writes `report_manifest.json` so report-generation metadata cannot be confused
 with an evaluation run manifest. A previous-run directory only supplies `evaluation_insights.json`

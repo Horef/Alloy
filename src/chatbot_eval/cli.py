@@ -21,7 +21,7 @@ from .commands import COMMANDS
 from .commands.common import progress_on
 from .config import load_settings
 from .logging_utils import configure_logging
-from .models import PERSONA_DELIVERIES, SECOND_VOTE_MODES
+from .models import PERSONA_DELIVERIES
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--retry-errors", action="store_true", help="Retry checkpointed chatbot/judge errors while preserving successes")
     evaluate.add_argument("--max-concurrency", type=int, help="Concurrent chatbot/judge workers; default is config value 1")
     evaluate.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
-    evaluate.add_argument("--second-vote", choices=SECOND_VOTE_MODES, help="Judge uncertain rows a second time and keep the harsher or the more lenient outcome, or off; default is config evaluation.second_vote")
+    evaluate.add_argument("--judge-samples", type=int, help="Judge samples for uncertain rows (the first judge plus N-1 more, whose contradicted claims are united and checked once; 1 turns the extra samples off); default is config evaluation.judge_samples")
     evaluate.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How a personal question's profile reaches the chatbot: a separate request property (user_line, needs --user-line-field), a preamble in the question (prompt_prefix), or not at all (none, the control); required when the set has personal questions")
     evaluate.add_argument("--user-line-field", help="Flat request property that carries the profile line for --persona-delivery user_line")
     _add_cache_arguments(evaluate)
@@ -163,7 +163,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_file.add_argument("--retry-errors", action="store_true", help="Retry checkpointed judge errors while preserving other rows")
     evaluate_file.add_argument("--max-concurrency", type=int, help="Concurrent judge workers; default is config value 1")
     evaluate_file.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
-    evaluate_file.add_argument("--second-vote", choices=SECOND_VOTE_MODES, help="Judge uncertain rows a second time and keep the harsher or the more lenient outcome, or off; default is config evaluation.second_vote")
+    evaluate_file.add_argument("--judge-samples", type=int, help="Judge samples for uncertain rows (the first judge plus N-1 more, whose contradicted claims are united and checked once; 1 turns the extra samples off); default is config evaluation.judge_samples")
     evaluate_file.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How the file's personal questions reached the chatbot, for rows with no persona_delivery column value (prompt_prefix, user_line or none); required when such rows exist")
     _add_cache_arguments(evaluate_file)
 
@@ -321,8 +321,8 @@ def main(argv: list[str] | None = None) -> int:
         return command.run(args, None)
     _ensure_config(args.config)
     settings = load_settings(args.config, require_api_key=command.requires_api_key(args))
-    if getattr(args, "second_vote", None):
-        settings = replace(settings, second_vote=args.second_vote)
+    if getattr(args, "judge_samples", None) is not None:
+        settings = replace(settings, judge_samples=args.judge_samples).validate()
     log_path = args.log_file or (Path(settings.log_file) if settings.log_file else None)
     configure_logging(log_path, args.log_level or settings.log_level)
     logger.info("command_started command=%s progress_enabled=%s", args.command, progress_on(args, settings))

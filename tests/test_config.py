@@ -259,23 +259,32 @@ def test_audience_is_whitespace_normalized_and_bounded(tmp_path):
         load_settings(path, require_api_key=False)
 
 
-def test_second_vote_setting_defaults_to_harsher_and_rejects_unknown_modes(tmp_path):
-    path = tmp_path / "vote.toml"
+def test_judge_samples_defaults_to_two_and_is_bounded(tmp_path):
+    path = tmp_path / "samples.toml"
     path.write_text("", encoding="utf-8")
-    assert load_settings(path, require_api_key=False).second_vote == "harsher"
-    path.write_text('[evaluation]\nsecond_vote = " Lenient "\n', encoding="utf-8")
-    assert load_settings(path, require_api_key=False).second_vote == "lenient"
-    path.write_text('[evaluation]\nsecond_vote = "majority"\n', encoding="utf-8")
-    with pytest.raises(ValueError, match="evaluation.second_vote"):
-        load_settings(path, require_api_key=False)
+    assert load_settings(path, require_api_key=False).judge_samples == 2
+    path.write_text("[evaluation]\njudge_samples = 1\n", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).judge_samples == 1
+    for bad in (0, 11):
+        path.write_text(f"[evaluation]\njudge_samples = {bad}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="evaluation.judge_samples"):
+            load_settings(path, require_api_key=False)
 
 
-def test_second_vote_numbers_trigger_defaults_on_and_can_be_turned_off(tmp_path):
+def test_judge_samples_numbers_trigger_defaults_on_and_can_be_turned_off(tmp_path):
     path = tmp_path / "numbers.toml"
     path.write_text("", encoding="utf-8")
-    assert load_settings(path, require_api_key=False).second_vote_numbers is True
-    path.write_text("[evaluation]\nsecond_vote_numbers = false\n", encoding="utf-8")
-    assert load_settings(path, require_api_key=False).second_vote_numbers is False
+    assert load_settings(path, require_api_key=False).judge_samples_numbers is True
+    path.write_text("[evaluation]\njudge_samples_numbers = false\n", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).judge_samples_numbers is False
+
+
+def test_the_retired_second_vote_keys_are_rejected_with_the_new_names(tmp_path):
+    path = tmp_path / "old.toml"
+    for key, value in (("second_vote", '"harsher"'), ("second_vote_numbers", "true")):
+        path.write_text(f"[evaluation]\n{key} = {value}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=f"evaluation.{key} .*judge_samples"):
+            load_settings(path, require_api_key=False)
 
 
 def test_too_much_threshold_defaults_to_three_and_rejects_negative_values(tmp_path):

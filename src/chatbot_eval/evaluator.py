@@ -10,10 +10,11 @@ Hallucination requires a contradicted claim that cites the contradicting evidenc
 the question and for the answer's specific sentences), and returns a `requires_verification` list
 that never affects the outcome. A second structured call (`VERIFY_PROMPT`, D19) re-reads every
 contradicted claim against the passage its quote comes from; only claims still contradicted count.
-A targeted second vote (D20, `second_vote_triggers`, `evaluation.second_vote`) judges uncertain rows a
-second time and keeps the more or less severe outcome (`models.OUTCOME_SEVERITY`). The D19 check and
-the D20 second vote run on `verify_model` (the judge model when it is empty, D23), and each row records
-which model made them.
+Rows that `sample_triggers` marks uncertain get `evaluation.judge_samples` - 1 more judge samples
+(E2, D67; they replace the D20 second vote): every sample proposes contradicted claims, code takes
+their union (one claim per located quote span), and ONE D19 call on `verify_model` (the judge model
+when it is empty, D23) checks the union before `classify` runs once. Each claim records which samples
+proposed it, so the report can show how far the samples agreed.
 Changing `classify` or the judge inputs changes what past runs mean.
 """
 from __future__ import annotations
@@ -30,7 +31,7 @@ from .hebrew_text import normalize_entity
 from .llm import StructuredLLM
 from .models import (
     ChatbotResult, ClaimVerification, ClaimVerificationResponse, EvaluationRecord, ExpectedBehavior, JudgeResponse,
-    JudgeScores, OUTCOME_SEVERITY, Outcome, QuestionForm, SECOND_VOTE_MODES, SilverQuestion, VoteDetail,
+    JudgeScores, Outcome, QuestionForm, SampledFalseClaim, SilverQuestion,
 )
 from .persona_report import persona_verdict
 from .progress import track
@@ -290,35 +291,26 @@ PERSONA_VERDICT_MEANING = {
     "unknown": "not recorded; judge from the reference answer",
 }
 
-# Appended to the judge prompt for vote 2 (D20). It makes the prompt, and with it the call-cache key,
-# differ from vote 1's, and asks for a fresh reading; it names no earlier verdict.
-VOTE_NOTE = """
-INDEPENDENT ASSESSMENT (vote {vote}): assess this answer from scratch. Another judge may have assessed
+# Appended to the judge prompt of an extra sample (E2, D67). It makes the prompt, and with it the call-cache
+# key, differ from the first sample's and from every other sample's, and asks for a fresh reading; it
+# names no earlier verdict.
+SAMPLE_NOTE = """
+INDEPENDENT ASSESSMENT (sample {sample}): assess this answer from scratch. Another judge may have assessed
 the same answer; do not assume what it concluded. Check every claim against the evidence yourself.
 """
 
-
-def _vote_detail(scores: JudgeScores, outcome: Outcome) -> VoteDetail:
-    return VoteDetail(
-        outcome=outcome.value, answer_false_claims=scores.answer_false_claims,
-        false_claim_details=scores.false_claim_details, false_claim_verifications=scores.false_claim_verifications,
-        demoted_false_claims=scores.demoted_false_claims,
-    )
-
-
-def second_vote_triggers(scores: JudgeScores, outcome: Outcome, numbers_missing: list[str] = ()) -> list[str]:
-    """Why a judged row is uncertain enough for a second vote (empty: no vote): a contradicted claim, a
-    claim the judge flagged but code or the second pass did not confirm (demoted, overturned), a value left
-    to verify, an outcome that rests on that kind of call (hallucination, unrelated answer, an answer for the
-    wrong persona), or, from code
-    rather than the judge's output (E4), numbers in the answer that no evidence text contains."""
+def sample_triggers(scores: JudgeScores, outcome: Outcome, numbers_missing: list[str] = ()) -> list[str]:
+    """Why a judged row is uncertain enough for extra samples (empty: none), from the first sample before
+    the D19 check: a claim with a quote (`false_claim`), a claim without one (`demoted_claim`), a value left
+    to verify, an outcome that rests on that kind of call (hallucination, unsupported or unrelated answer, an
+    answer for the wrong persona), or, from code rather than the judge's output (E4, D35), numbers in the
+    answer that no evidence text contains. The D20 trigger `overturned_claim` is gone: it needed the D19
+    check to run first, and a claim the check could overturn is a `false_claim` here."""
     triggers = []
     if scores.answer_false_claims:
         triggers.append("false_claim")
     if scores.demoted_false_claims:
         triggers.append("demoted_claim")
-    if any(item.verdict != "contradicts" for item in scores.false_claim_verifications):
-        triggers.append("overturned_claim")
     if scores.requires_verification:
         triggers.append("value_to_verify")
     if outcome in {
@@ -521,6 +513,57 @@ def apply_fixed_claims(question: SilverQuestion, scores: JudgeScores) -> JudgeSc
     return scores
 
 
+def _quote_key(blocks: list[tuple[str, str]], quote: str) -> tuple:
+    """Where a quote is: the first evidence block that contains it and its span there, else its normalized text."""
+    for label, text in blocks:
+        span = locate_quote(text, quote)
+        if span:
+            return "span", label, span
+    return "text", normalize_entity(quote)
+
+
+def _same_quote(first: tuple, second: tuple) -> bool:
+    """Two quotes are the same contradicted passage: the same block and spans that overlap by at least half of
+    the shorter one (an ellipsis quote and the sentence it abbreviates), or, for quotes not found in the
+    evidence, equal normalized text."""
+    if first[0] != second[0]:
+        return False
+    if first[0] == "text":
+        return first[1] == second[1]
+    if first[1] != second[1]:
+        return False
+    overlap = min(first[2][1], second[2][1]) - max(first[2][0], second[2][0])
+    return overlap > 0 and overlap * 2 >= min(first[2][1] - first[2][0], second[2][1] - second[2][0])
+
+
+def union_claims(samples: list[list], blocks: list[tuple[str, str]]) -> list[SampledFalseClaim]:
+    """E2: the contradicted claims of every judge sample as one list, one entry per located quote span.
+
+    A claim of sample *n* that quotes the same passage as a claim of an earlier sample is that claim again: the
+    entry keeps the first wording and records *n* in `proposed_by`. Claims of one sample are never merged with
+    each other, so with one sample the list is that sample's claims unchanged. Each claim of sample *n* is
+    matched to at most one earlier claim."""
+    union: list[SampledFalseClaim] = []
+    keys: list[tuple] = []
+    origin: list[int] = []
+    for number, claims in enumerate(samples, 1):
+        matched: set[int] = set()
+        for claim in claims:
+            key = _quote_key(blocks, claim.contradicting_evidence)
+            twin = next(
+                (index for index in range(len(union)) if origin[index] < number and index not in matched and _same_quote(keys[index], key)),
+                None,
+            )
+            if twin is not None:
+                matched.add(twin)
+                union[twin].proposed_by.append(number)
+                continue
+            union.append(SampledFalseClaim(**{**claim.model_dump(), "proposed_by": [number]}))
+            keys.append(key)
+            origin.append(number)
+    return union
+
+
 class Evaluator:
     def __init__(
         self, chatbot: ChatbotAdapter, judge: StructuredLLM, judge_model: str,
@@ -528,7 +571,7 @@ class Evaluator:
         max_context_chars: int = 60_000, max_concurrency: int = 1,
         knowledge_base: PassageLookup | None = None, max_evidence_chars: int = 30_000, kb_passages: int = 6,
         claim_passages: int = 4, verify_false_claims: bool = True, verify_evidence_chars: int = 4000,
-        second_vote: str = "off", verify_model: str = "", vote_on_unsupported_numbers: bool = False,
+        judge_samples: int = 1, verify_model: str = "", sample_on_unsupported_numbers: bool = False,
         too_much_extraneous_claims: int = 0,
     ):
         if (
@@ -536,17 +579,17 @@ class Evaluator:
             or kb_passages < 0 or claim_passages < 0
         ):
             raise ValueError("Judge input limits and max_concurrency must be positive")
-        if second_vote not in SECOND_VOTE_MODES:
-            raise ValueError(f"second_vote must be one of {', '.join(SECOND_VOTE_MODES)}")
+        if judge_samples < 1:
+            raise ValueError("judge_samples must be at least 1 (1 judges each row once)")
         if too_much_extraneous_claims < 0:
             raise ValueError("too_much_extraneous_claims must not be negative")
         self.too_much_extraneous_claims = too_much_extraneous_claims
-        self.second_vote, self.vote_on_unsupported_numbers = second_vote, vote_on_unsupported_numbers
+        self.judge_samples, self.sample_on_unsupported_numbers = judge_samples, sample_on_unsupported_numbers
         self.knowledge_base, self.max_evidence_chars, self.kb_passages = knowledge_base, max_evidence_chars, kb_passages
         self.claim_passages, self.verify_false_claims = claim_passages, verify_false_claims
         self.verify_evidence_chars = verify_evidence_chars
         self.chatbot, self.judge, self.judge_model = chatbot, judge, judge_model
-        # The model for the D19 contradiction check and the D20 second vote; the judge model when not set.
+        # The model for the D19 contradiction check of the union of claims; the judge model when not set.
         self.verify_model = verify_model or judge_model
         self.progress_enabled = progress_enabled
         self.max_answer_chars, self.max_context_chars = max_answer_chars, max_context_chars
@@ -673,7 +716,7 @@ class Evaluator:
             if location is None:
                 verifications.append(ClaimVerification(
                     claim=claim.claim, contradicting_evidence=claim.contradicting_evidence, verdict="quote_not_found",
-                    reason="הציטוט הסותר לא נמצא בראיות",
+                    reason="הציטוט הסותר לא נמצא בראיות", proposed_by=claim.proposed_by,
                 ))
                 continue
             label, text, span = location
@@ -703,7 +746,7 @@ class Evaluator:
                     verdict = verdicts[next(slots)]
                     verifications[position] = ClaimVerification(
                         claim=claim.claim, contradicting_evidence=claim.contradicting_evidence,
-                        verdict=verdict.verdict, reason=verdict.reason,
+                        verdict=verdict.verdict, reason=verdict.reason, proposed_by=claim.proposed_by,
                     )
         scores.false_claim_verifications = verifications
         kept = [claim for claim, item in zip(claims, verifications) if item.verdict == "contradicts"]
@@ -729,49 +772,43 @@ class Evaluator:
                 assessment.correct = True
         scores.answer_points_correct = sum(item.correct for item in scores.claim_assessments)
 
-    def _judge_pass(
-        self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]], model: str,
-    ) -> tuple[JudgeScores, Outcome]:
-        """One full judging vote: the judge call on ``model``, the fixed-claim check, the D19 second pass
-        (always on the verify model), `classify`."""
+    def _sample(self, question: SilverQuestion, prompt: str, model: str) -> JudgeScores:
+        """One judge sample: the judge call on ``model`` and the fixed-claim check. It stops before the D19
+        check and `classify`, which run once on the union of the samples' claims."""
         scores = self.judge.generate(prompt, JudgeResponse, model)
         if type(scores) is not JudgeScores:
             scores = JudgeScores.model_validate(scores.model_dump())
         scores = apply_fixed_claims(question, scores)
         scores.answer_scope_derived = derive_scope(scores, self.too_much_extraneous_claims)
-        if self.verify_false_claims:
-            scores = self._verify_false_claims(question, scores, blocks)
-        return scores, classify(question, scores)
+        return scores
 
-    def _second_vote(
-        self, question: SilverQuestion, prompt: str, blocks: list[tuple[str, str]],
-        first: JudgeScores, first_outcome: Outcome, triggers: list[str],
-    ) -> tuple[JudgeScores, Outcome]:
-        """Targeted second vote (D20): an independent judge call on the verify model, then keep the more
-        severe outcome (`harsher`) or the less severe (`lenient`); a tie keeps the first vote. A failed
-        second vote leaves the first as it was and records the error."""
-        try:
-            second, second_outcome = self._judge_pass(
-                question, prompt + VOTE_NOTE.format(vote=2), blocks, self.verify_model,
-            )
-        except Exception as exc:
-            logger.warning("second_vote_error question_id=%s error=%r", question.id, exc)
-            first.second_vote_calls, first.second_vote_error = 1, str(exc)
-            first.second_vote_triggers = triggers
-            first.second_vote_model = self.verify_model
-            return first, first_outcome
-        first_rank, second_rank = OUTCOME_SEVERITY[first_outcome], OUTCOME_SEVERITY[second_outcome]
-        take_second = second_rank > first_rank if self.second_vote == "harsher" else second_rank < first_rank
-        chosen, outcome = (second, second_outcome) if take_second else (first, first_outcome)
-        chosen.vote_outcomes = [first_outcome.value, second_outcome.value]
-        chosen.votes = [_vote_detail(first, first_outcome), _vote_detail(second, second_outcome)]
-        chosen.votes_disagree = first_outcome != second_outcome
-        chosen.second_vote_triggers = triggers
-        chosen.second_vote_calls = 1
-        chosen.second_vote_model = self.verify_model
-        chosen.verification_calls = first.verification_calls + second.verification_calls
-        chosen.verification_model = self.verify_model if chosen.verification_calls else ""
-        return chosen, outcome
+    def _extra_samples(
+        self, question: SilverQuestion, prompt: str, first: JudgeScores, triggers: list[str],
+    ) -> list[list]:
+        """E2: the claim lists of the extra samples that succeeded (up to ``judge_samples`` - 1, on the judge
+        model). A failed sample is counted in `sample_errors` and left out; the first sample stands without it."""
+        first.sample_triggers = triggers
+        claim_lists = []
+        for number in range(2, self.judge_samples + 1):
+            first.sample_calls += 1
+            try:
+                extra = self._sample(question, prompt + SAMPLE_NOTE.format(sample=number), self.judge_model)
+            except Exception as exc:
+                logger.warning("judge_sample_error question_id=%s sample=%d error=%r", question.id, number, exc)
+                first.sample_errors.append(str(exc))
+                continue
+            claim_lists.append(list(extra.false_claim_details))
+        return claim_lists
+
+    @staticmethod
+    def _mark_added_claims_incorrect(scores: JudgeScores) -> None:
+        """A surviving claim that only an extra sample proposed names a reference claim the first sample marked
+        correct: mark it "addressed but incorrect", as the judge does for its own contradictions, and recount."""
+        added = {claim.claim_id for claim in scores.false_claim_details if claim.claim_id and 1 not in claim.proposed_by}
+        for assessment in scores.claim_assessments:
+            if assessment.claim_id in added and assessment.addressed:
+                assessment.correct = False
+        scores.answer_points_correct = sum(item.correct for item in scores.claim_assessments)
 
     def _judge_one(
         self, question: SilverQuestion, result: ChatbotResult,
@@ -838,16 +875,25 @@ class Evaluator:
             ),
         )
         try:
-            scores, outcome = self._judge_pass(question, prompt, blocks, self.judge_model)
-            if self.second_vote != "off" and not (
-                self.second_vote == "harsher" and outcome == Outcome.MISLEADING_HALLUCINATION
-            ):
+            scores = self._sample(question, prompt, self.judge_model)
+            claim_lists = [list(scores.false_claim_details)]
+            if self.judge_samples > 1:
                 missing = unsupported_numbers(
                     result.answer, "\n".join([question.question, evidence, passages, *(text for _, text in blocks)]),
-                ) if self.vote_on_unsupported_numbers else []
-                triggers = second_vote_triggers(scores, outcome, missing)
+                ) if self.sample_on_unsupported_numbers else []
+                triggers = sample_triggers(scores, classify(question, scores), missing)
                 if triggers:
-                    scores, outcome = self._second_vote(question, prompt, blocks, scores, outcome, triggers)
+                    claim_lists += self._extra_samples(question, prompt, scores, triggers)
+            scores.judge_samples = len(claim_lists)
+            scores.false_claim_details = union_claims(claim_lists, blocks)
+            scores.answer_false_claims = len(scores.false_claim_details)
+            if self.verify_false_claims:
+                scores = self._verify_false_claims(question, scores, blocks)
+            self._mark_added_claims_incorrect(scores)
+            scores.votes_disagree = scores.judge_samples > 1 and any(
+                len(set(claim.proposed_by)) < scores.judge_samples for claim in scores.false_claim_details
+            )
+            outcome = classify(question, scores)
         except Exception as exc:
             logger.exception("judge_error question_id=%s", question.id)
             record = EvaluationRecord(question=question, result=result, outcome=Outcome.JUDGE_ERROR, judge_error=str(exc))
