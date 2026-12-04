@@ -70,7 +70,9 @@ mitigate them.
    and the paired comparison with the `none` run uses the paired test of D41. Verified offline with fake LLMs.
 12. **Rule conditions are a conjunction of alternatives (D63, D62).** `any_of` groups hold alternatives of
    single predicates, ANDed with `when`; an alternative that is itself a conjunction ("A, or B together
-   with C") has no form, and band-edge avoidance (D57) and band merging (D62) read `when` only. Numeric
+   with C") has no form, and band-edge avoidance (D57, D72) and band merging (D62) read `when` only. Band-edge avoidance also treats two
+   rules about unrelated rights that share an edge and that one persona meets as neighbours; it drops that persona,
+   not the question, unless every value that meets the rule is such an edge. Numeric
    bands from two files merge on text similarity (threshold chosen on one replay), so a pair of different
    rights can still be merged, or a duplicate kept apart.
 13. **`absent_means = "none"` is a claim about the platform (D66).** It is set per field from the database

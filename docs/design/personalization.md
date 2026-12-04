@@ -279,13 +279,21 @@ is skipped as `rule_unsatisfiable`.
 encodes both edges inclusive, so a persona at 35 meets both bands and their consequences contradict
 (21 of 109 "applies" questions in round 4, corpus B). `conditions.band_edge_conflicts` finds, for a persona
 and a rule, the other rules (without unexpressed conditions) that share an ordered key (number, derived or
-date) with it, have the same remaining conditions (the same table, not an unrelated right under the same age),
-are satisfied by the persona and have the persona's value as a threshold in both rules. `rule_personas(...,
-other_rules=)` never picks such a value for a persona that meets the rule, including the exact-boundary one
-(the edge is where the documents disagree, so nothing there has a reliable expected answer), and skips the
-rule as `band_edge_conflict` when every satisfying value is such an edge. Personas that violate or miss the
-rule are unaffected: a profile outside one band cannot contradict it. The "safer" choice for an unavoidable
-conflict is no question rather than a guess; `build_personal_questions` passes all its rules.
+date) with it, bound it from the other side at the persona's value (one from above with `lt`/`lte`, the other
+from below with `gt`/`gte`; two bands that both start at 35 split nothing there), are satisfied on that key and have the
+persona's value as a threshold in both rules. The rest of the other rule's conditions need not equal this
+rule's (D72): the persona must meet them, so a parent whose child is 2 belongs to "up to 2" (child age only)
+and to "2 to 6 for a parent" (child age and a child count). Round 6 corpus B had such a pair across two files, and the
+old check, which wanted equal remaining conditions, let both answer an age-2 persona with opposite answers.
+While a persona is still being built (`decided=False`) the other rule's conditions on the fields this rule
+reads count as met (the finished persona takes them from this rule) and only its conditions on other fields are
+read from the profile. `rule_personas(..., other_rules=)` never picks such a value for a persona that meets
+the rule, including the exact-boundary one (the edge is where the documents disagree, so nothing there has a
+reliable expected answer), and skips the rule as `band_edge_conflict` when every satisfying value is such an edge.
+Personas that violate or miss the rule are unaffected: a profile outside one band cannot contradict it. The
+"safer" choice for an unavoidable conflict is no question rather than a guess; `build_personal_questions` passes
+all its rules. Two rules about unrelated rights that happen to share a child-age edge and a persona who meets both
+also count as neighbours, which costs that persona and no question.
 
 **Why the edges stay inclusive (D62).** Round 5 still extracted "up to 2", "2 to 6", "6 to 13" with inclusive
 edges. The extractor sees one chunk, and the source may well mean "inclusive"; rewriting a band to half-open

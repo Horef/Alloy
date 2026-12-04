@@ -408,7 +408,7 @@ def rule_personas(
     rules but not between runs. Which side of the rule a persona is on is classified here by the same
     evaluator the question stage uses, never assumed from how the persona was built.
     A persona sitting exactly on an edge that `other_rules` share with this rule (`band_edge_conflicts`,
-    D57) is never used as one that meets the rule: both bands would claim it. If every value that meets
+    D57, D72) is never used as one that meets the rule: both bands would claim it. If every value that meets
     the rule is such an edge the rule is skipped as `band_edge_conflict`.
     A persona holding an enum value that the schema's `covered_by` says one of the rule's values usually
     covers (`near_value_conflicts`, D61) is never used for any role: the documents do not say whether the

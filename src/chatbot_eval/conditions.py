@@ -649,9 +649,10 @@ def _ordered_value(schema: ProfileSchema, key: str, profile: dict, derived: dict
     return None
 
 
-def _edges(schema: ProfileSchema, rule: ProfileRule) -> dict[str, set]:
-    """Per key, the thresholds of the rule's ordered predicates (lt, lte, gt, gte) as numbers or dates."""
-    out: dict[str, set] = {}
+def _edges(schema: ProfileSchema, rule: ProfileRule) -> dict[str, dict[Any, set[str]]]:
+    """Per key, the thresholds of the rule's ordered predicates (lt, lte, gt, gte) as numbers or dates, each
+    with the side the rule bounds from there: "upper" for lt and lte, "lower" for gt and gte."""
+    out: dict[str, dict[Any, set[str]]] = {}
     for predicate in rule.when:
         key = predicate.key.strip()
         kind, _ = _field_kind(schema, key)
@@ -659,25 +660,54 @@ def _edges(schema: ProfileSchema, rule: ProfileRule) -> dict[str, set]:
             continue
         value = _parse_number(predicate.values[0]) if kind == "number" else _parse_iso(predicate.values[0])
         if value is not None:
-            out.setdefault(key, set()).add(value)
+            out.setdefault(key, {}).setdefault(value, set()).add("upper" if predicate.op in {"lt", "lte"} else "lower")
     return out
+
+
+def _source_key(schema: ProfileSchema, key: str) -> str:
+    derived = _derived(schema, key)
+    return derived.source if derived else key
+
+
+def _rest_holds(
+    schema: ProfileSchema, other: ProfileRule, key: str, profile: dict, as_of: dt.date, own: set[str] | None,
+) -> bool:
+    """Whether the profile meets the rest of `other`'s conditions (all but those on `key`).
+
+    `own` is None for a finished profile: the rest must hold. For a profile still being built it holds the
+    fields the rule under test reads: the finished persona will take those from the rule, so they count as
+    met, and only the conditions on other fields are read from the profile.
+    """
+    rest = [p for p in other.when if p.key.strip() != key]
+    groups = list(other.any_of)
+    if own is not None:
+        rest = [p for p in rest if _source_key(schema, p.key.strip()) not in own]
+        groups = [g for g in groups if not any(_source_key(schema, p.key.strip()) in own for p in g.predicates)]
+    return _both(
+        evaluate_predicates(schema, rest, profile, as_of) if rest else True,
+        evaluate_any_of(schema, groups, profile, as_of),
+    ) is True
 
 
 def band_edge_conflicts(
     schema: ProfileSchema, rule: ProfileRule, profile: dict, as_of: dt.date, others: list[ProfileRule], *,
     decided: bool = True,
 ) -> list[ProfileRule]:
-    """Other rules whose band overlaps the rule's exactly on the profile's own value (D57).
+    """Other rules whose band meets the rule's exactly on the profile's own value (D57, D72).
 
     The source says "up to 35" in one place and "35 to 45" in another and the extractor encodes both edges
     inclusive, so a profile at 35 meets both bands and the two consequences contradict. A rule conflicts
-    when, on some ordered key, the profile's value is a threshold of both rules, both predicates on that key
-    hold, and the rest of the conditions are the same (the same table, not an unrelated right under the same
-    age). `decided` asks the rest to hold for the profile; otherwise it only must not fail (a profile that is
-    still being built).
+    when, on some ordered key, the profile's value is a threshold of both rules, one bounds from above and
+    the other from below there (two bands that both start at 35 do not split anything), both predicates on that key hold, and the
+    profile also meets the rest of the other rule's conditions: it then belongs to both. The rests need not be
+    equal (D72): the rule with a parent's child count and the rule with only the child's age are one table
+    for a parent whose child sits on the edge. `decided` asks the profile to meet this rule's rest too;
+    otherwise that rest only must not fail (a profile that is still being built), and the other rule's rest is
+    read only on the fields this rule does not read.
     """
     derived = derive(schema, profile, as_of)
     mine = _edges(schema, rule)
+    own = None if decided else {_source_key(schema, p.key.strip()) for p in all_predicates(rule)}
     found = []
     for other in others:
         if other.id == rule.id or other.unexpressed_conditions:
@@ -687,20 +717,19 @@ def band_edge_conflicts(
             value = _ordered_value(schema, key, profile, derived)
             if value is None or value not in mine[key] or value not in theirs[key]:
                 continue
-            rest = [p for p in rule.when if p.key.strip() != key]
-            if normalized_conditions(schema, rest, rule.any_of) != normalized_conditions(
-                schema, [p for p in other.when if p.key.strip() != key], other.any_of,
-            ):
+            if not ("upper" in mine[key][value] and "lower" in theirs[key][value]
+                    or "lower" in mine[key][value] and "upper" in theirs[key][value]):
                 continue
             here = [p for p in rule.when if p.key.strip() == key]
             there = [p for p in other.when if p.key.strip() == key]
             if not (evaluate_predicates(schema, here, profile, as_of) and evaluate_predicates(schema, there, profile, as_of)):
                 continue
+            rest = [p for p in rule.when if p.key.strip() != key]
             verdict = _both(
                 evaluate_predicates(schema, rest, profile, as_of) if rest else True,
                 evaluate_any_of(schema, rule.any_of, profile, as_of),
             )
-            if verdict if decided else verdict is not False:
+            if (verdict if decided else verdict is not False) and _rest_holds(schema, other, key, profile, as_of, own):
                 found.append(other)
                 break
     return found

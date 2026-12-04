@@ -7,7 +7,7 @@ import pytest
 from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.conditions import (
     AnyOf, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
-    evaluate_rule,
+    band_edge_conflicts, evaluate_rule,
     normalized_conditions,
     rule_id,
     extract_rules, mentions_profile, near_value_conflicts, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
@@ -895,3 +895,53 @@ def test_a_time_given_in_another_unit_states_the_derived_field_s_number(key, op,
 ])
 def test_a_positive_alias_states_at_least_one(op, value, quote, stated):
     assert predicate_stated(_duration_schema(), RulePredicate(key="children", op=op, values=[value]), quote) is stated
+
+
+def _on_the_edge(**extra) -> dict:
+    return {"birth": "27/10/1991", **extra}  # turns 35 on AS_OF
+
+
+def test_two_bands_with_different_other_conditions_still_share_an_edge_a_persona_meets_both_on():
+    """D72: "up to 2" and "2 to 6 for a parent" are one table; a parent with a child of 2 belongs to both."""
+    schema = _schema()
+    up_to = _band("R-up", ("age", "lte", ["35"]))
+    from_35 = _band("R-from", ("age", "gte", ["35"]), ("lone", "eq", ["true"]))
+    lone, other = _on_the_edge(lone=True), _on_the_edge(lone=False)
+    assert [r.id for r in band_edge_conflicts(schema, up_to, lone, AS_OF, [up_to, from_35])] == ["R-from"]
+    assert [r.id for r in band_edge_conflicts(schema, from_35, lone, AS_OF, [up_to, from_35])] == ["R-up"]
+    assert not band_edge_conflicts(schema, up_to, other, AS_OF, [up_to, from_35])  # this persona fails the other rest
+    assert not band_edge_conflicts(schema, up_to, _on_the_edge(), AS_OF, [up_to, from_35])  # and one without the field is not known to meet it
+
+
+def test_a_band_that_is_still_being_built_reads_the_other_rest_only_on_fields_it_does_not_read_itself():
+    schema = _schema()
+    up_to = _band("R-up", ("age", "lte", ["35"]), ("kind", "in", ["חובה", "קבע"]))
+    from_35 = _band("R-from", ("age", "gte", ["35"]), ("kind", "eq", ["קבע"]), ("lone", "eq", ["true"]))
+    candidate = _on_the_edge(kind="חובה", lone=False)
+    # `lone` is not read by up_to, so its value counts; `kind` is, and the finished persona may take קבע for it.
+    assert not band_edge_conflicts(schema, up_to, candidate, AS_OF, [from_35], decided=False)
+    assert band_edge_conflicts(schema, up_to, {**candidate, "lone": True}, AS_OF, [from_35], decided=False)
+    assert not band_edge_conflicts(schema, up_to, {**candidate, "lone": True}, AS_OF, [from_35])  # a finished persona with kind חובה
+
+
+def test_two_bands_that_both_start_at_the_value_do_not_split_anything_there():
+    schema = _schema()
+    first = _band("R-1", ("age", "gte", ["35"]))
+    second = _band("R-2", ("age", "gte", ["35"]), ("lone", "eq", ["true"]))
+    assert not band_edge_conflicts(schema, first, _on_the_edge(lone=True), AS_OF, [first, second])
+    ends = _band("R-3", ("age", "lte", ["35"]), ("lone", "eq", ["true"]))
+    assert [r.id for r in band_edge_conflicts(schema, first, _on_the_edge(lone=True), AS_OF, [first, ends])] == ["R-3"]
+
+
+def test_personas_stay_off_an_edge_that_a_neighbour_with_other_conditions_shares():
+    schema = _schema()
+    up_to = _band("R-up", ("age", "lte", ["35"]))
+    from_35 = _band("R-from", ("age", "gte", ["35"]), ("age", "lte", ["45"]), ("lone", "eq", ["true"]))
+    base, _ = synthesize_personas(schema, AS_OF, seed=1)
+    for rule in (up_to, from_35):
+        personas, skipped = rule_personas(schema, rule, AS_OF, base, seed=1, limit=8, other_rules=[up_to, from_35])
+        assert skipped is None
+        for item in personas:
+            profile = item.persona.profile
+            met = evaluate_rule(schema, up_to, profile, AS_OF) and evaluate_rule(schema, from_35, profile, AS_OF)
+            assert not met, f"{item.role} meets both bands at age {derive(schema, profile, AS_OF)['age']}"
