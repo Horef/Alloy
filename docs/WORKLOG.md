@@ -4,6 +4,17 @@ Earlier history: `git log` (commit bodies explain each change) and `docs/archive
 
 Earlier months: `docs/worklog/YYYY-MM.md`.
 
+## 2026-12-04 - Personal round 7 live
+
+Changed: personal questions round 7 (D74-D78), built by a helper on a branch and merged by the lead: a value two touching bands leave uncovered is no counterexample of either band; a clarification never asks for a field whose absence means "no record"; `date_state` and `date_order` persona constraints (corpus A schema: end-of-service dates coherent with the service type, owner to confirm); same-band duplicates merge inside a file; schema `value_labels` show English enum values in Hebrew, and clearer `user_label`s. Owner decision (2026-12-04): in corpus A, rules for compulsory service do not cover the near service type.
+
+| Verification | Result |
+|---|---|
+| `python -m pytest -q`; `python tools/docmap.py check` | 890 passed, 4 deselected; 0 errors |
+| Live `generate-personal` round 7 (A run 3a40112e, B run 427b6fee; 0.08M tokens: the extraction calls were round 6b's, served from the call cache, since round 7 changed only code after them) | A 89 rules / 102 questions, B 280 / 257; samples 24 OK / 1 weak / 0 wrong in each; the 36-month gap pair now uses 35 and 37; 0 clarifications for "no record" fields; corpus A end-of-service incoherences 7/43/48/12 → 0; no English enum value in question or answer text; 2 correct new merges per corpus and 1 likely false one (corpus B, two populations of one refund) |
+
+Decisions: D74-D78. Next: owner reads the v7 Excel files and confirms the corpus A constraints; fix cross-file merges across populations; live E2 run; corpus D generation.
+
 ## 2026-12-04 - Personal rounds 6 and 6b live, E2 judge samples, v5 judge on corpus B
 
 Changed: personal questions round 6 (D59-D66: field descriptions and an "express before giving up" rule prompt, `as_of` date values, `covered_by` near enum values with own-value does-not-apply answers, numeric band merge across files, `any_of` alternatives, `user_label`, `same_as` gives the dependent field an agreeing value, `absent_means = "none"`) and round 6b (D70-D73: the quote check no longer counts a field's derived twin against its label words, reads plural gender forms, units of time and `positive_aliases`; band-edge avoidance compares a persona with the other rule's conditions; an enum alternative needs its label or every value). Backlog E2 (D67-D69): judge samples whose contradicted claims are united by quote span and checked by one verification call replace the second vote (supersedes D20, partly D19). Helpers built each change on a branch; the lead reviewed and merged. Owner decisions (2026-12-04): the family-status mapping of corpus A's `same_as` constraint; rules for career service also cover the two near service types in corpus B (`covered_by`). Git-ignored schemas: descriptions from the cookie database, `covered_by`, `user_label`, `absent_means`, gender and "parent" wordings.
