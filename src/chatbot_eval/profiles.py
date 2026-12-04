@@ -16,7 +16,7 @@ Contracts: no LLM and no I/O beyond reading the schema file. Keys are the chatbo
 a dotted key (`service.type`) addresses a nested object. Identifier fields (names, ID numbers) can
 never be conditions. Optional `aliases` (enum value -> words the documents use) and `label_aliases`
 (other words for a field) feed rule extraction; `[[constraints]]` (`count_matches_entries`,
-`date_gap`, `min_age`, `absent_when`, `same_as`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
+`date_gap`, `date_order`, `date_state`, `min_age`, `absent_when`, `same_as`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
 values, so a real profile checked locally does not leak into logs.
 """
 from __future__ import annotations
@@ -161,8 +161,28 @@ class SameAsConstraint(BaseModel):
     mapping: dict[str, list[str]]
 
 
+class DateOrderConstraint(BaseModel):
+    """The `later` date is not before the `earlier` date (the planned release after the end of compulsory service)."""
+    kind: Literal["date_order"]
+    earlier: str
+    later: str
+
+
+class DateStateConstraint(BaseModel):
+    """While `field` holds one of `values` (enum, or bool as "true"/"false") or at least `at_least` (number), the
+    date field `date` has not passed the as-of date (`state` "not_passed": the end of a service that is still
+    running) or has passed it (`state` "passed")."""
+    kind: Literal["date_state"]
+    field: str
+    values: list[str] = Field(default_factory=list)
+    at_least: float | None = None
+    date: str
+    state: Literal["not_passed", "passed"]
+
+
 Constraint = Annotated[
-    CountConstraint | GapConstraint | MinAgeConstraint | AbsentWhenConstraint | SameAsConstraint,
+    CountConstraint | GapConstraint | MinAgeConstraint | AbsentWhenConstraint | SameAsConstraint
+    | DateOrderConstraint | DateStateConstraint,
     Field(discriminator="kind"),
 ]
 
@@ -313,6 +333,14 @@ def _constraint_errors(schema: ProfileSchema) -> list[str]:
             errors += _absent_when_errors(schema, constraint, field_type)
         elif isinstance(constraint, SameAsConstraint):
             errors += _same_as_errors(schema, constraint, field_type)
+        elif isinstance(constraint, DateStateConstraint):
+            errors += _date_state_errors(schema, constraint, field_type)
+        elif isinstance(constraint, DateOrderConstraint):
+            for role in ("earlier", "later"):
+                if field_type(getattr(constraint, role)) != "date":
+                    errors.append(f"constraint {constraint.kind}: {role} {getattr(constraint, role)!r} must be a date field that is not excluded")
+            if constraint.earlier == constraint.later:
+                errors.append(f"constraint {constraint.kind}: earlier and later must differ")
         else:
             for role in ("earlier", "later"):
                 if field_type(getattr(constraint, role)) != "date":
@@ -341,6 +369,16 @@ def _absent_when_errors(schema: ProfileSchema, constraint: AbsentWhenConstraint,
         errors.append(f"{name} `absent` must name fields of the schema that are not excluded")
     elif constraint.field in constraint.absent:
         errors.append(f"{name} {constraint.field!r} cannot also be in `absent`")
+    return errors
+
+
+def _date_state_errors(schema: ProfileSchema, constraint: DateStateConstraint, field_type) -> list[str]:
+    name, errors = f"constraint {constraint.kind}:", []
+    errors += _trigger_errors(schema, constraint, name, field_type)
+    if field_type(constraint.date) != "date":
+        errors.append(f"{name} date {constraint.date!r} must be a date field that is not excluded")
+    elif constraint.date == constraint.field:
+        errors.append(f"{name} date and field must differ")
     return errors
 
 
@@ -531,9 +569,19 @@ def apply_constraints(
     are counted at that date).
     """
     out = dict(profile)
-    for constraint in schema.constraints:
-        if isinstance(constraint, GapConstraint):
-            _apply_gap(schema, out, constraint, pinned)
+    for _ in range(_MAX_PASSES):  # one repair may break another constraint (a changed service type needs its own dates)
+        before = dict(out)
+        _constraint_pass(schema, out, pinned, as_of)
+        if out == before:
+            break
+    return out
+
+
+_MAX_PASSES = 4
+
+
+def _constraint_pass(schema: ProfileSchema, out: dict, pinned, as_of: dt.date | None) -> None:
+    _apply_date_constraints(schema, out, pinned)
     for constraint in schema.constraints:
         if isinstance(constraint, MinAgeConstraint):
             if as_of is None:
@@ -542,6 +590,11 @@ def apply_constraints(
     for constraint in schema.constraints:
         if isinstance(constraint, AbsentWhenConstraint):
             _apply_absent_when(schema, out, constraint, pinned)
+    for constraint in schema.constraints:
+        if isinstance(constraint, DateStateConstraint):
+            if as_of is None:
+                raise ValueError("apply_constraints needs as_of for a date_state constraint")
+            _apply_date_state(schema, out, constraint, pinned, as_of)
     for constraint in schema.constraints:
         if isinstance(constraint, SameAsConstraint):
             _apply_same_as(schema, out, constraint, pinned)
@@ -556,7 +609,6 @@ def apply_constraints(
             else:
                 for key in present:
                     out.pop(key, None)
-    return out
 
 
 def _min_age_applies(constraint: MinAgeConstraint | AbsentWhenConstraint, value: Any) -> bool:
@@ -642,6 +694,71 @@ def _apply_gap(schema: ProfileSchema, profile: dict, constraint: GapConstraint, 
         profile[constraint.earlier] = _add_years(later, -(constraint.min_years + 1)).strftime(earlier_item.date_format)
     else:
         profile.pop(constraint.later, None)
+
+
+def _apply_date_constraints(schema: ProfileSchema, profile: dict, pinned) -> None:
+    """Settle every `date_gap` and `date_order` constraint, working outward from the pinned dates.
+
+    A constraint with a pinned side is repaired first, and the date it moves then counts as pinned for the
+    others, so a chain (birth, end of service, release) is settled from the date the caller chose and the
+    free dates give way, whatever the order of the entries. The constraints that no pinned date reaches
+    follow, each by its own rule (the later date moves).
+    """
+    dated = [c for c in schema.constraints if isinstance(c, (GapConstraint, DateOrderConstraint))]
+    anchored = set(pinned)
+
+    def repair(constraint) -> set[str]:
+        before = dict(profile)
+        (_apply_gap if isinstance(constraint, GapConstraint) else _apply_date_order)(schema, profile, constraint, anchored)
+        return {key for key in before.keys() | profile.keys() if before.get(key) != profile.get(key)}
+
+    for _ in range(len(dated) + 1):
+        progressed = False
+        for constraint in dated:
+            if constraint.earlier in anchored or constraint.later in anchored:
+                changed = repair(constraint) - anchored
+                anchored |= changed
+                progressed = progressed or bool(changed)
+        if not progressed:
+            break
+    for constraint in dated:
+        repair(constraint)
+
+
+def _apply_date_order(schema: ProfileSchema, profile: dict, constraint: DateOrderConstraint, pinned) -> None:
+    earlier_item, later_item = schema.field(constraint.earlier), schema.field(constraint.later)
+    earlier = _parse_date(earlier_item, profile_value(profile, constraint.earlier))
+    later = _parse_date(later_item, profile_value(profile, constraint.later))
+    if earlier is None or later is None or later >= earlier:
+        return
+    if constraint.later not in pinned:
+        profile[constraint.later] = earlier.strftime(later_item.date_format)
+    elif constraint.earlier not in pinned:
+        profile[constraint.earlier] = later.strftime(earlier_item.date_format)
+    else:
+        profile.pop(constraint.later, None)
+
+
+_STATE_MARGIN = dt.timedelta(days=180)  # how far from the as-of date a repaired date is put
+
+
+def _apply_date_state(schema: ProfileSchema, profile: dict, constraint: DateStateConstraint, pinned, as_of: dt.date) -> None:
+    item = schema.field(constraint.date)
+    day = _parse_date(item, profile_value(profile, constraint.date))
+    if day is None or not _min_age_applies(constraint, profile_value(profile, constraint.field)):
+        return
+    if (day >= as_of) == (constraint.state == "not_passed"):
+        return
+    if constraint.field not in pinned and constraint.date in pinned and (
+        (value := _outside_min_age(schema, constraint)) is not _MISSING
+    ):
+        profile[constraint.field] = value  # the date is the point: the controlling field takes a value that has no such state
+    elif constraint.date not in pinned:
+        profile[constraint.date] = (as_of + _STATE_MARGIN if constraint.state == "not_passed" else as_of - _STATE_MARGIN).strftime(item.date_format)
+    elif constraint.field not in pinned:
+        profile.pop(constraint.field, None)
+    else:
+        profile.pop(constraint.date, None)
 
 
 def _months_between(start: dt.date, end: dt.date) -> int:

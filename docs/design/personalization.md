@@ -98,7 +98,10 @@ earlier (a child's birth date after the parent's). `min_age` (`birth`, `field`, 
 as-of date (a married persona, or a parent, is not a child; one entry per status or tier; D25).
 `absent_when` (`field`, `values` or `at_least`, `absent`): while the controlling `field` holds one of `values`
 (or is at least `at_least`), every field in `absent` is empty (no recruitment date for an exempt or deferred
-service type; D53). `same_as` (`field`, `other`, `mapping`): two enum fields that describe one thing never
+service type; D53). `date_order` (`earlier`, `later`): the later date is not before the earlier (the planned release is not before the
+end of compulsory service; D76). `date_state` (`field`, `values` or `at_least`, `date`, `state`): while the controlling
+`field` holds one of `values` (or is at least `at_least`), the `date` field has not passed the as-of date
+(`not_passed`: a conscript's end of compulsory service is still ahead) or has passed it (`passed`; D76). `same_as` (`field`, `other`, `mapping`): two enum fields that describe one thing never
 contradict; `mapping` gives, per value of `field`, the values of `other` that agree, and an unlisted value of
 `field` limits nothing (D58; round 4 live: a general and a second family-status field contradicted in about a
 third of corpus A personas). Round 3 personas were recruited at 12 and carried recruitment dates on exempt types because the
@@ -115,8 +118,17 @@ with `field`; else an unpinned `field` takes the first of its values that agrees
 does); when both are pinned `other` takes the first value `mapping` lists for `field`'s value (D65: it is not
 dropped, so no persona loses its general status). The persona generator settles the conflict one step earlier,
 among the agreeing values choosing the one that adds the most pairs not yet covered, ties to the mapping's order.
-`as_of` is required when the schema has
-a `min_age` entry. Gaps apply before ages, ages before absences, absences before `same_as`, `same_as` before counts.
+For `date_state` an unpinned controlling field takes a value outside `values` when the pinned date breaks the state
+(a pinned past end date turns the service type `חובה` into `חובה בתנאי קבע`); otherwise an unpinned date moves 180 days to the
+right side of the as-of date, and a pair that is both pinned loses the date. For `date_order` the unpinned side moves onto
+the other date. `date_gap` and `date_order` entries are settled from the pinned date outward: an entry with a pinned
+side is repaired first and the date it moves counts as pinned for the others, so a chain (birth, end of service,
+release) keeps the date the rule fixed and the free dates give way, whatever the order of the entries. The whole set of
+constraints is applied again until the profile stops changing (at most four passes), since one repair can need another
+(an exempt persona given an end date becomes a conscript through `absent_when`, then, the date being past, a
+career-terms one through `date_state`). `as_of` is required when the schema has
+a `min_age` or `date_state` entry. Dates apply before ages, ages before absences, absences before dates' states,
+states before `same_as`, `same_as` before counts.
 
 `condition_keys()` is the vocabulary a later rule-extraction stage may use: condition fields plus
 derived fields. `schema_fingerprint` (SHA-256 of the canonical JSON) will key the caches of the
@@ -157,7 +169,7 @@ child dates). With the schema's `[[constraints]]` (section 22.2) every row of th
 every rule persona passes through `apply_constraints`; personas that become equal are merged. A pair
 the constraints forbid (age 22 with a 12-year-old child) is thus not generated, so `pair_coverage`
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
-(section 22.4); `PERSONA_VERSION` 3 marks this behavior in the cache keys.
+(section 22.4); `PERSONA_VERSION` 4 marks this behavior in the cache keys (3 until the date constraints and repeated passes of D76).
 
 ## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`, `hebrew_text.py`)
 

@@ -16,7 +16,7 @@ the same personas (D16). Identifier fields get values that cannot be mistaken fo
 ("בדיקה-<id>", "SYNTH-<id>"); excluded fields are left out. Every persona passes
 `profiles.profile_errors` and the schema's `constraints` (`profiles.apply_constraints`: a count of
 children matches the child fields, a child is born years after its parent, a married or parent persona is
-old enough); a combination the
+old enough, a conscript's end of service is still ahead); a combination the
 constraints forbid is not generated, so pair coverage over such pairs stays below 100%.
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ from .profiles import (
     same_as_choices, schema_fingerprint,
 )
 
-PERSONA_VERSION = 3
+PERSONA_VERSION = 4  # 4: constraints repeat until stable and date_state / date_order exist (D76)
 
 
 class Persona(BaseModel):

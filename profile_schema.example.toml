@@ -191,6 +191,22 @@ sample_values = [18, 21, 26]
 # values = ["פטור", "דחוי"]
 # absent = ["recruitmentDate"]
 #
+# A conscript is still serving, so the end of compulsory service has not passed (`date_state` with
+# `state = "not_passed"`, or "passed" for the opposite), and the planned release is not before it
+# (`date_order`). A date_gap from birth to the end date (recruitment age plus the shortest service)
+# keeps a persona old enough to have finished.
+# [[constraints]]
+# kind = "date_state"
+# field = "serviceType"
+# values = ["חובה"]
+# date = "endMandatoryService"
+# state = "not_passed"
+#
+# [[constraints]]
+# kind = "date_order"
+# earlier = "endMandatoryService"
+# later = "releaseDate"
+#
 # `same_as` ties two enum fields that describe one thing, such as a general family status and the
 # platform's second family-status field, so a persona never carries contradicting values. `mapping`
 # gives, per value of `field`, the values of `other` that agree with it (a value not listed limits

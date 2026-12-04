@@ -383,7 +383,7 @@ def test_date_gap_between_birth_and_a_service_date_moves_the_unpinned_side():
 
 def test_example_schema_documents_the_service_date_constraints():
     text = EXAMPLE.read_text(encoding="utf-8")
-    assert "absent_when" in text and "date_gap" in text and "same_as" in text
+    assert all(kind in text for kind in ("absent_when", "date_gap", "date_state", "date_order", "same_as"))
 
 
 TWO_STATUS_FIELDS = {
@@ -441,3 +441,87 @@ def test_positive_aliases_are_for_number_fields_and_leave_the_fingerprint_alone(
     assert any("positive_aliases applies only to number fields" in error for error in schema_errors(on_enum))
     blank = ProfileSchema.model_validate({"fields": [{**number, "positive_aliases": [" "]}]})
     assert any("positive_aliases must be nonempty words" in error for error in schema_errors(blank))
+
+
+SERVICE_END = {
+    "fields": [
+        {"key": "birth", "label": "תאריך לידה", "type": "date"},
+        {"key": "service", "label": "סוג שירות", "type": "enum", "values": ["compulsory", "career_terms", "exempt"]},
+        {"key": "end", "label": "תאריך שחרור חובה", "type": "date"},
+        {"key": "release", "label": "תאריך שחרור", "type": "date"},
+    ],
+    "constraints": [
+        {"kind": "date_state", "field": "service", "values": ["compulsory"], "date": "end", "state": "not_passed"},
+        {"kind": "date_order", "earlier": "end", "later": "release"},
+        {"kind": "absent_when", "field": "service", "values": ["exempt"], "absent": ["end", "release"]},
+        {"kind": "date_gap", "earlier": "birth", "later": "end", "min_years": 19},
+    ],
+}
+
+
+@pytest.mark.parametrize("constraint, message", [
+    ({"kind": "date_state", "field": "nope", "values": ["compulsory"], "date": "end", "state": "passed"}, "must be an enum, bool or number field"),
+    ({"kind": "date_state", "field": "service", "values": ["gone"], "date": "end", "state": "passed"}, "not one of the values"),
+    ({"kind": "date_state", "field": "service", "date": "end", "state": "passed"}, "needs `values`"),
+    ({"kind": "date_state", "field": "service", "values": ["compulsory"], "date": "service", "state": "passed"}, "must be a date field"),
+    ({"kind": "date_state", "field": "service", "values": ["compulsory"], "date": "nope", "state": "passed"}, "must be a date field"),
+    ({"kind": "date_order", "earlier": "end", "later": "end"}, "earlier and later must differ"),
+    ({"kind": "date_order", "earlier": "end", "later": "service"}, "later 'service' must be a date field"),
+])
+def test_date_state_and_date_order_constraints_are_validated(constraint, message):
+    schema = ProfileSchema.model_validate({**SERVICE_END, "constraints": [constraint]})
+    assert any(message in error for error in schema_errors(schema)), schema_errors(schema)
+    assert schema_errors(ProfileSchema.model_validate(SERVICE_END)) == []
+    with pytest.raises(ValueError, match="date_state"):
+        apply_constraints(ProfileSchema.model_validate(SERVICE_END), {"service": "compulsory"})
+
+
+def test_a_service_that_is_still_running_has_an_end_date_that_has_not_passed():
+    """Round 6b, corpus A: a persona with service type "חובה" and a compulsory-service end date in the past."""
+    schema = ProfileSchema.model_validate(SERVICE_END)
+    fix = lambda profile, *pinned: apply_constraints(schema, profile, set(pinned), as_of=AS_OF)
+    base = {"birth": "1990-01-01", "service": "compulsory", "end": "2020-01-01"}
+    other = fix(base, "end")  # the date is the point: the service type becomes one that may have ended
+    assert other["end"] == "2020-01-01" and other["service"] == "career_terms"
+    moved = fix(base, "service")  # the service type is the point: the date moves to the future
+    assert moved["service"] == "compulsory" and moved["end"] > AS_OF.isoformat()
+    assert "end" not in fix(base, "service", "end")  # both pinned: the pair cannot exist
+    assert fix({**base, "end": "2099-01-01"}, "end") == {**base, "end": "2099-01-01"}  # not passed: nothing to repair
+    assert fix({"birth": "1990-01-01", "service": "compulsory"}, "service") == {"birth": "1990-01-01", "service": "compulsory"}  # nothing invented
+    ended = ProfileSchema.model_validate({**SERVICE_END, "constraints": [{**SERVICE_END["constraints"][0], "state": "passed"}]})
+    assert apply_constraints(ended, {**base, "end": "2099-01-01"}, {"service"}, AS_OF)["end"] < AS_OF.isoformat()
+    on_the_day = {**base, "end": AS_OF.isoformat()}
+    assert fix(on_the_day, "end") == on_the_day  # the as-of day itself has not passed
+
+
+def test_repairs_that_trigger_each_other_settle_in_a_few_passes():
+    """An exempt persona given an end date becomes compulsory (absent_when), then, the date being past, a career-terms one."""
+    schema = ProfileSchema.model_validate(SERVICE_END)
+    fixed = apply_constraints(schema, {"birth": "1990-01-01", "service": "exempt", "end": "2020-01-01"}, {"end"}, AS_OF)
+    assert fixed["service"] == "career_terms" and fixed["end"] == "2020-01-01"
+    young = apply_constraints(schema, {"birth": "2008-05-03", "service": "career_terms", "end": "2026-05-05"}, {"end"}, AS_OF)
+    assert young["birth"] <= "2006-05-05"  # service ends at 19 at the earliest: the unpinned birth date gives way
+
+
+def test_a_release_date_is_not_before_the_end_of_compulsory_service():
+    schema = ProfileSchema.model_validate(SERVICE_END)
+    fix = lambda profile, *pinned: apply_constraints(schema, profile, set(pinned), as_of=AS_OF)
+    early = {"birth": "1990-01-01", "service": "career_terms", "end": "2030-01-01", "release": "2029-01-01"}
+    assert fix(early, "end")["release"] == "2030-01-01" and fix(early, "end")["end"] == "2030-01-01"
+    assert fix(early, "release")["end"] == "2029-01-01"
+    assert "release" not in fix(early, "end", "release")
+    assert fix({**early, "release": "2031-01-01"}, "end") == {**early, "release": "2031-01-01"}
+
+
+def test_a_chain_of_dates_is_settled_from_the_pinned_date_whatever_the_order_of_the_entries():
+    """Round 7: a pinned release date pulled the free end date back, and the gap from birth then pushed it forward again."""
+    entries = SERVICE_END["constraints"]
+    order, gap = entries[1], entries[3]
+    profile = {"birth": "2008-05-03", "service": "career_terms", "end": "2028-05-03", "release": "2026-11-08"}
+    for constraints in ([order, gap], [gap, order]):
+        schema = ProfileSchema.model_validate({**SERVICE_END, "constraints": constraints})
+        fixed = apply_constraints(schema, profile, {"release"}, AS_OF)
+        assert fixed["release"] == "2026-11-08" and fixed["end"] == "2026-11-08"  # the free end date follows the pinned release
+        assert fixed["birth"] <= "2006-11-08"  # and the free birth date follows the end
+        pulled = apply_constraints(schema, {**profile, "end": "2020-01-01", "release": "2030-01-01"}, {"end"}, AS_OF)
+        assert pulled["end"] == "2020-01-01" and pulled["birth"] <= "2000-12-31" and pulled["release"] == "2030-01-01"
