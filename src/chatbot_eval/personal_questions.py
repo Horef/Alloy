@@ -42,7 +42,7 @@ from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
-from .profiles import ProfileSchema, derive, profile_value, user_label
+from .profiles import ProfileSchema, derive, no_record, profile_value, user_label
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +222,8 @@ def own_reason(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of
         key = predicate.key.strip()
         label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
         actual = derived.get(key) if key in derived else profile_value(persona.profile, key)
-        return (f"{label} שלך: {_display(actual)} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} "
+        shown = "אין רשומה כזו" if no_record(schema, key, persona.profile) else _display(actual)  # D66
+        return (f"{label} שלך: {shown} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} "
                 f"{', '.join(_AS_OF_TEXT if v.strip() == AS_OF else v for v in predicate.values)})")
 
     parts = [

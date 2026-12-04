@@ -71,6 +71,11 @@ class ProfileField(BaseModel):
     # ("מפרט את הסיבה לסוג השירות"). Used in the question, clarify and answer text, never in the profile
     # line the platform renders (`label` is what the platform shows) (D64).
     user_label: str = ""
+    # What an absent value of the field means. "unknown" (the default): the platform did not send it, so a
+    # condition on it is undecided and the chatbot should ask. "none": the platform leaves it empty exactly
+    # when there is no such record (no valid certificate, no date of death), so absence is a known answer:
+    # a condition on it fails, apart from `ne`/`not_in`, which hold (D66).
+    absent_means: Literal["unknown", "none"] = "unknown"
 
 
 class DerivedField(BaseModel):
@@ -82,6 +87,13 @@ class DerivedField(BaseModel):
     sample_values: list[int] = Field(default_factory=list)
     label_aliases: list[str] = Field(default_factory=list, description="Other words for the field itself")
     user_label: str = ""  # as on ProfileField (D64)
+
+
+def no_record(schema: ProfileSchema, key: str, profile: dict) -> bool:
+    """Whether `key` (a field, or a derived field through its source) is absent and its absence means "no such record"."""
+    derived = next((item for item in schema.derived if item.key == key), None)
+    item = schema.field(derived.source if derived else key)
+    return item is not None and item.use == "condition" and item.absent_means == "none" and profile_value(profile, item.key) is None
 
 
 def user_label(item: ProfileField | DerivedField | None, fallback: str = "") -> str:
@@ -136,7 +148,8 @@ class SameAsConstraint(BaseModel):
 
     `mapping` lists, for each value of `field`, the values of `other` that agree with it; a value of
     `field` that is not listed puts no limit on `other`. Nothing about the fields is known to code: the
-    schema says which values mean the same.
+    schema says which values mean the same. When a caller chose both values on purpose and they
+    disagree, `other` takes the first value `mapping` lists for the chosen one (D65).
     """
     kind: Literal["same_as"]
     field: str
@@ -178,6 +191,8 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
             errors.append(f"{name}: label is empty")
         if item.user_label and not item.user_label.strip():
             errors.append(f"{name}: user_label must be empty or text")
+        if item.absent_means == "none" and item.use != "condition":
+            errors.append(f"{name}: absent_means applies only to condition fields")
         if item.type == "enum":
             if len(set(item.values)) < 2 or any(not value.strip() for value in item.values):
                 errors.append(f"{name}: an enum needs at least two distinct nonempty values")
@@ -497,7 +512,8 @@ def apply_constraints(
     `pinned` are the keys the caller chose on purpose (a persona's condition values) and wants kept.
     A conflict is settled by changing the side that is not pinned; when both are pinned the
     combination cannot exist, so the dependent side (the later date, the count's entries, the field
-    that needs an age) is dropped and the caller sees the condition on it as missing. Fields that are
+    that needs an age) is dropped and the caller sees the condition on it as missing; the exception is
+    `same_as`, where `other` is given a value that agrees with `field` (D65). Fields that are
     absent are never invented. `as_of` is required when the schema has a `min_age` constraint (ages
     are counted at that date).
     """
@@ -580,6 +596,11 @@ def _same_as_agrees(constraint: SameAsConstraint, value: Any, other: Any) -> boo
     return allowed is None or other in allowed
 
 
+def same_as_choices(constraint: SameAsConstraint, value: Any) -> list[str]:
+    """The values of the constraint's `other` field that agree with `value` of its `field`, in mapping order."""
+    return list(constraint.mapping.get(value, [])) if isinstance(value, str) else []
+
+
 def _apply_same_as(schema: ProfileSchema, profile: dict, constraint: SameAsConstraint, pinned) -> None:
     value, other = profile_value(profile, constraint.field), profile_value(profile, constraint.other)
     if value is None or other is None or _same_as_agrees(constraint, value, other):
@@ -592,8 +613,8 @@ def _apply_same_as(schema: ProfileSchema, profile: dict, constraint: SameAsConst
             profile[constraint.field] = agreeing[0]
         else:
             profile.pop(constraint.field, None)
-    else:
-        profile.pop(constraint.other, None)
+    else:  # both chosen on purpose: the first agreeing value of `other` replaces its value (D65)
+        profile[constraint.other] = same_as_choices(constraint, value)[0]
 
 
 def _apply_gap(schema: ProfileSchema, profile: dict, constraint: GapConstraint, pinned) -> None:

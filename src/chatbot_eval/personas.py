@@ -37,7 +37,8 @@ from .conditions import (
     evaluate_rule, near_value_conflicts,
 )
 from .profiles import (
-    ProfileField, ProfileSchema, apply_constraints, derive, profile_errors, render_user_info, schema_fingerprint,
+    ProfileField, ProfileSchema, SameAsConstraint, apply_constraints, derive, profile_errors, render_user_info,
+    same_as_choices, schema_fingerprint,
 )
 
 PERSONA_VERSION = 3
@@ -165,6 +166,29 @@ def _finish_persona(
     )
 
 
+def _pairs(chosen: dict[str, Any]) -> set[tuple]:
+    return {(a, chosen[a], b, chosen[b]) for a, b in combinations(chosen, 2)}
+
+
+def _settle_same_as(schema: ProfileSchema, chosen: dict[str, Any], covered: set[tuple]) -> None:
+    """Make the chosen values of two `same_as` fields agree by changing `other`, never dropping it (D65).
+
+    Of the values that agree with `field`'s, the one that adds the most value pairs not yet covered by
+    earlier personas is taken; ties go to the first the constraint lists, so the choice is deterministic.
+    """
+    for constraint in schema.constraints:
+        if not isinstance(constraint, SameAsConstraint) or constraint.field not in chosen or constraint.other not in chosen:
+            continue
+        choices = same_as_choices(constraint, chosen[constraint.field])
+        if not choices or chosen[constraint.other] in choices:
+            continue
+
+        def gain(value: Any) -> int:
+            return len(_pairs({**chosen, constraint.other: value}) - covered)
+
+        chosen[constraint.other] = max(choices, key=lambda value: (gain(value), -choices.index(value)))
+
+
 def synthesize_personas(
     schema: ProfileSchema, as_of: dt.date, *, seed: int = 0, strength: int = 2, max_personas: int = 200,
 ) -> tuple[list[Persona], dict]:
@@ -174,8 +198,10 @@ def synthesize_personas(
     derived_by_key = {item.key: item for item in schema.derived}
     fingerprint = schema_fingerprint(schema)
     personas = []
+    covered: set[tuple] = set()
     for row in rows:
         chosen = {key: values[index] for (key, values), index in zip(dims, row)}
+        _settle_same_as(schema, chosen, covered)
         profile: dict[str, Any] = {}
         for key, value in chosen.items():
             if key in derived_by_key:
@@ -192,6 +218,7 @@ def synthesize_personas(
         persona = _finish_persona(schema, profile, as_of, fingerprint, expected)
         if persona.id not in {existing.id for existing in personas}:
             personas.append(persona)
+            covered |= _pairs(chosen)
     diagnostics = {
         "persona_version": PERSONA_VERSION,
         "as_of": as_of.isoformat(),
@@ -323,6 +350,8 @@ def _candidate_updates(
                     continue
                 day = dt.date.fromisoformat(value.strip())
                 out += [({variable: (day + dt.timedelta(days=step)).strftime(item.date_format)}, False) for step in (0, -1, 1)]
+    if item.absent_means == "none":
+        out.append(({variable: _UNSET}, False))  # no such record: a known answer, not a missing field (D66)
     seen: set[str] = set()
     unique = []
     for update, edge in out:
@@ -396,11 +425,16 @@ def rule_personas(
     viol: dict[str, dict[str, Any]] = {}
     edges: dict[str, dict[str, dict[str, Any]]] = {}
     clashing: set[str] = set()
+    absent: dict[str, dict[str, Any]] = {}
     for variable, predicates in groups.items():
         for update, edge in _candidate_updates(schema, variable, predicates, as_of):  # middle values come first
             profile = apply_constraints(schema, _apply(base, update), set(update), as_of)
             verdict = evaluate_predicates(schema, predicates, profile, as_of)
             if verdict is None:
+                continue
+            if update.get(variable) is _UNSET:  # a field whose absence means "no record": a deliberate counterexample
+                if verdict is False:
+                    absent.setdefault(variable, update)
                 continue
             if any(key == variable for key, _, _ in near_value_conflicts(schema, rule, profile)):
                 continue  # a value the rule's value usually covers is neither side (D61)
@@ -438,6 +472,8 @@ def rule_personas(
         if first in viol and rule.exclusive:
             specs.append(("violates", first, {**all_sat, **viol[first]}))
         specs.append(("missing", first, {**all_sat, **missing(first)}))
+        if first in absent and rule.exclusive:
+            specs.append(("violates", first, {**all_sat, **absent[first]}))
     else:
         rest = []
         fields = decisive_fields(schema, rule)
@@ -451,6 +487,8 @@ def rule_personas(
     for variable in rest:
         if variable in viol and rule.exclusive:
             specs.append(("violates", variable, {**all_sat, **viol[variable]}))
+        if variable in absent and rule.exclusive:
+            specs.append(("violates", variable, {**all_sat, **absent[variable]}))
         if rule.exclusive:  # one clarification per non-exclusive rule is enough
             specs.append(("missing", variable, {**all_sat, **missing(variable)}))
 

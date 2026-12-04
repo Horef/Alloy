@@ -59,6 +59,15 @@ platform renders for the chatbot; the rule-extraction prompt keeps `label` and `
 documents are matched to the database's words. `user_label` is in the schema fingerprint, so adding one
 re-keys the rule cache and persona ids (D64).
 
+**Absent values (D66).** By default an absent field is unknown: a condition on it is undecided and the chatbot
+should ask. `absent_means = "none"` on a field says the platform leaves it empty exactly when there is no such record
+(no valid certificate, no date of death), so absence is a known answer: every predicate on it, and on a derived field
+computed from it, is False except `ne` and `not_in`. A rule on `certificate date gte as_of` then gets a deliberate
+counterexample persona with the field absent (role `violates`, after the lapsed-date one) instead of a clarify
+persona, and the does-not-apply answer says the user has no such record. The rule prompt marks the field
+`when_absent`. It is a claim about the platform, set per field only where the database description says so
+(limitations item 13).
+
 **Aliases.** The documents rarely print the platform's label or value: they say "מוסלמית" for
 `Islamic` or "גברים" for `זכר`. `aliases` and `label_aliases` list those words; the rule prompt shows
 them (`also_called`), the prefilter counts them as field terms and the quote check accepts them. They
@@ -84,13 +93,16 @@ schema declared neither a `date_gap` from birth to recruitment nor this constrai
 mechanism is data-driven, so new relations are
 new schema entries. `apply_constraints(schema, profile, pinned, as_of)` repairs a profile: it changes the
 side that is not pinned (fields a rule's predicates fix), drops the dependent side when both are
-pinned, and never invents an absent field. For `min_age` an unpinned birth date moves to
+pinned (except `same_as`, below), and never invents an absent field. For `min_age` an unpinned birth date moves to
 `min_years + 1` years before `as_of`; otherwise an unpinned field takes a value that needs no age
 (an enum value outside `values`, the other bool, `at_least - 1`), and a pair that is both pinned loses
 the field. For `absent_when` an unpinned controlling field takes a value outside `values` when a pinned
 field in `absent` is present, otherwise the fields in `absent` are dropped. For `same_as` an unpinned `other` takes the first value that agrees
 with `field`; else an unpinned `field` takes the first of its values that agrees with `other` (or is dropped when none
-does); when both are pinned `other` is dropped. `as_of` is required when the schema has
+does); when both are pinned `other` takes the first value `mapping` lists for `field`'s value (D65: it is not
+dropped, so no persona loses its general status). The persona generator settles the conflict one step earlier,
+among the agreeing values choosing the one that adds the most pairs not yet covered, ties to the mapping's order.
+`as_of` is required when the schema has
 a `min_age` entry. Gaps apply before ages, ages before absences, absences before `same_as`, `same_as` before counts.
 
 `condition_keys()` is the vocabulary a later rule-extraction stage may use: condition fields plus

@@ -73,3 +73,8 @@ mitigate them.
    with C") has no form, and band-edge avoidance (D57) and band merging (D62) read `when` only. Numeric
    bands from two files merge on text similarity (threshold chosen on one replay), so a pair of different
    rights can still be merged, or a duplicate kept apart.
+13. **`absent_means = "none"` is a claim about the platform (D66).** It is set per field from the database
+   description ("empty means no valid certificate"); if the platform can also leave such a date empty for "not
+   sent", a does-not-apply answer for that user is wrong and no clarify persona tests the case. Dates whose
+   absence is undocumented stay `unknown`. An absent date also cannot say "the certificate expired": that is a
+   present, lapsed date.

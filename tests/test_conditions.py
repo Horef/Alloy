@@ -767,3 +767,40 @@ def test_a_rule_with_when_and_a_group_keeps_a_persona_per_when_condition_too():
     assert skipped is None and {"satisfies", "satisfies_via", "violates", "missing"} <= {item.role for item in personas}
     wanted = {"satisfies": True, "satisfies_via": True, "boundary_satisfies": True, "violates": False, "boundary_violates": False, "missing": None}
     assert all(evaluate_rule(schema, rule, item.persona.profile, AS_OF) is wanted[item.role] for item in personas)
+
+
+def _record_schema(absent_means="none") -> ProfileSchema:
+    return _schema(fields=[
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע", "מילואים"]},
+        {"key": "cert", "label": "תאריך תפוגת תעודה", "type": "date", "absent_means": absent_means},
+    ], derived=[{"key": "cert_days", "label": "ימים עד תפוגת תעודה", "source": "cert", "derivation": "days_until"}])
+
+
+@pytest.mark.parametrize("predicate, verdict", [
+    (("cert", "gte", ["as_of"]), False), (("cert", "lt", ["as_of"]), False), (("cert", "ne", ["2026-01-01"]), True),
+    (("cert_days", "gte", ["0"]), False),
+])
+def test_an_absent_field_that_means_no_record_is_decided_not_missing(predicate, verdict):
+    rule = _rule(predicate)
+    assert evaluate_rule(_record_schema(), rule, {"kind": "קבע"}, AS_OF) is verdict
+    assert evaluate_rule(_record_schema("unknown"), rule, {"kind": "קבע"}, AS_OF) is None
+    assert evaluate_rule(_record_schema(), rule, {"cert": "2027-01-01"}, AS_OF) is (predicate[1] in {"gte", "ne"})  # a present value is judged as always
+
+
+def test_a_rule_on_a_no_record_field_gets_a_deliberate_absent_counterexample_not_a_clarify_persona():
+    schema, rule = _record_schema(), _rule(("cert", "gte", ["as_of"]))
+    personas, skipped = _personas_for(rule, schema)
+    assert skipped is None
+    assert "missing" not in {item.role for item in personas}
+    absent = [item for item in personas if item.role == "violates" and "cert" not in item.persona.profile]
+    assert len(absent) == 1 and evaluate_rule(schema, rule, absent[0].persona.profile, AS_OF) is False
+    assert any(item.role == "violates" and "cert" in item.persona.profile for item in personas)  # a lapsed date too
+    unknown_schema = _record_schema("unknown")
+    assert "missing" in {item.role for item in _personas_for(rule, unknown_schema)[0]}
+    assert not any(item.role == "violates" and "cert" not in item.persona.profile for item in _personas_for(rule, unknown_schema)[0])
+
+
+def test_the_rule_prompt_says_what_absence_of_a_no_record_field_means():
+    lines = profile_field_lines(_record_schema())
+    assert sum("when_absent" in line for line in lines) == 2  # the date and the days derived from it
+    assert not any("when_absent" in line for line in profile_field_lines(_record_schema("unknown")))

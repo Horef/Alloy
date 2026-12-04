@@ -289,3 +289,24 @@ def test_two_family_status_fields_never_contradict_in_personas():
     )
     chosen, skipped = rule_personas(schema, rule, AS_OF, personas, seed=1, limit=8)
     assert skipped is None and chosen and all(coherent(item.persona) for item in chosen)
+
+
+def test_same_as_conflicts_keep_both_fields_and_prefer_pairs_not_yet_covered():
+    schema = ProfileSchema.model_validate({
+        "fields": [
+            {"key": "status", "label": "סטטוס", "type": "enum", "values": ["נשוי", "גרוש", "רווק"]},
+            {"key": "tash", "label": "סטטוס תש", "type": "enum", "values": ["נשוי בפועל", "ידוע בציבור", "פרוד", "עקד"]},
+            {"key": "kind", "label": "סוג", "type": "enum", "values": ["חובה", "קבע", "מילואים"]},
+        ],
+        "constraints": [{
+            "kind": "same_as", "field": "tash", "other": "status",
+            "mapping": {"נשוי בפועל": ["נשוי"], "ידוע בציבור": ["נשוי"], "פרוד": ["גרוש", "נשוי"]},
+        }],
+    })
+    personas, _ = synthesize_personas(schema, AS_OF)
+    assert all("status" in persona.profile and "tash" in persona.profile for persona in personas)
+    allowed = schema.constraints[0].mapping
+    assert all(persona.profile["status"] in allowed.get(persona.profile["tash"], [persona.profile["status"]]) for persona in personas)
+    again, _ = synthesize_personas(schema, AS_OF)
+    assert [persona.id for persona in again] == [persona.id for persona in personas]
+    assert {persona.profile["status"] for persona in personas if persona.profile["tash"] == "פרוד"} == {"גרוש", "נשוי"}  # both agreeing values are used

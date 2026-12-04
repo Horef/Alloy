@@ -318,3 +318,16 @@ def test_a_user_label_is_used_in_prompt_clarify_answer_and_basic_question_but_no
     basic = [q for q in result.questions if q.question_type == QuestionType.PERSONAL_BASIC]
     assert basic and all(q.expected_answer.startswith("לפי הפרופיל שלך, ") for q in basic)
     assert any("מפרט את הסיבה" in q.user_info for q in result.questions if q.persona_verdict == "applies")
+
+
+def test_a_no_record_counterexample_is_answered_with_its_own_absence():
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+        {"key": "cert", "label": "תאריך תפוגת תעודה", "type": "date", "absent_means": "none"},
+    ]})
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="cert", op="gte", values=["as_of"])]})
+    result = _build(FakeLLM(), rule=rule, schema=schema, personas_per_rule=8)
+    personas = {persona.id: persona for persona in result.personas}
+    refused = [q for q in result.questions if q.persona_verdict == "does_not_apply" and "cert" not in personas[q.persona_id].profile]
+    assert len(refused) == 1 and "תאריך תפוגת תעודה שלך: אין רשומה כזו" in refused[0].expected_answer
+    assert not [q for q in result.questions if q.persona_verdict == "clarify"]  # nothing to ask: no record is a known answer

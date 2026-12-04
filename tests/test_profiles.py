@@ -187,6 +187,17 @@ def test_covered_by_is_validated_and_part_of_the_fingerprint(field, message):
     assert schema_fingerprint(plain) != schema_fingerprint(schema)
 
 
+def test_absent_means_is_validated_and_part_of_the_fingerprint():
+    field = {"key": "cert", "label": "תעודה", "type": "date"}
+    schema = ProfileSchema.model_validate({"fields": [{**field, "absent_means": "none"}]})
+    assert schema_errors(schema) == []
+    assert schema_fingerprint(schema) != schema_fingerprint(ProfileSchema.model_validate({"fields": [field]}))
+    excluded = ProfileSchema.model_validate({"fields": [{**field, "absent_means": "none", "use": "excluded"}]})
+    assert any("absent_means applies only to condition fields" in error for error in schema_errors(excluded))
+    with pytest.raises(ValueError):
+        ProfileSchema.model_validate({"fields": [{**field, "absent_means": "empty"}]})
+
+
 def test_a_user_label_replaces_the_label_in_question_text_only_and_is_validated():
     data = {
         "fields": [{"key": "why", "label": "מפרט את הסיבה לסוג השירות", "user_label": " סיבת סוג השירות ", "type": "text"},
@@ -412,7 +423,8 @@ def test_same_as_keeps_two_fields_that_describe_one_thing_consistent():
     assert fix({"status": "married", "tash": "wed"}) == {"status": "married", "tash": "wed"}
     assert fix(clash, "status") == {"status": "married", "tash": "wed"}  # the other field gives way
     assert fix(clash, "tash") == {"status": "single", "tash": "bachelor"}  # the first value that allows it
-    assert fix(clash, "status", "tash") == {"status": "married"}  # both pinned: the pair cannot exist
+    assert fix(clash, "status", "tash") == {"status": "married", "tash": "wed"}  # both pinned: `other` is given an agreeing value (D65)
+    assert fix({"status": "divorced", "tash": "bachelor"}, "status", "tash") == {"status": "divorced", "tash": "split"}
     assert fix({"status": "divorced", "tash": "wed"}, "tash")["status"] == "married"
     assert fix({"status": "married"}, "status") == {"status": "married"}  # nothing invented
     assert fix({"tash": "split", "reserve": True}, "tash") == {"tash": "split", "reserve": True}

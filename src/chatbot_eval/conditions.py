@@ -62,7 +62,7 @@ from .hebrew_text import (
     tokenize,
 )
 from .llm import StructuredLLM
-from .profiles import ProfileField, ProfileSchema, derive, profile_value, schema_fingerprint
+from .profiles import ProfileField, ProfileSchema, derive, no_record, profile_value, schema_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +237,8 @@ def profile_field_lines(schema: ProfileSchema) -> list[str]:
                 entry["value_also_called"] = {value: list(words) for value, words in item.aliases.items()}
         if item.type == "date":
             entry["format"] = "compare as YYYY-MM-DD, or as_of"
+        if item.absent_means == "none":
+            entry["when_absent"] = "there is no such record: a condition on this field is false"
         lines.append(json.dumps(entry, ensure_ascii=False))
     units = {"years_since": "completed years", "months_since": "completed months",
              "days_since": "days", "days_until": "days"}
@@ -248,6 +250,8 @@ def profile_field_lines(schema: ProfileSchema) -> list[str]:
         }
         if derived.label_aliases:
             entry["also_called"] = list(derived.label_aliases)
+        if source is not None and source.absent_means == "none":
+            entry["when_absent"] = "there is no such record: a condition on this field is false"
         lines.append(json.dumps(entry, ensure_ascii=False))
     return lines
 
@@ -488,8 +492,12 @@ def evaluate_predicate(
 ) -> bool | None:
     """Whether `profile` satisfies one predicate; None when the field is absent or unreadable.
 
-    A date compared with `as_of` needs the pinned date; without it the predicate is undecided."""
+    A date compared with `as_of` needs the pinned date; without it the predicate is undecided.
+    A field whose absence means "no such record" (`absent_means = "none"`, D66) is decided: every
+    predicate on it fails except `ne` and `not_in`, which hold."""
     key = predicate.key.strip()
+    if no_record(schema, key, profile):
+        return predicate.op in {"ne", "not_in"}
     kind, item = _field_kind(schema, key)
     values = [value.strip() for value in predicate.values]
     if kind == "number":
