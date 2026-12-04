@@ -67,6 +67,10 @@ class ProfileField(BaseModel):
     # never a counterexample to a rule that names the covering value, and never an "applies" persona for
     # it: the documents do not say (D61).
     covered_by: dict[str, list[str]] = Field(default_factory=dict, description="Enum value -> values whose rules usually cover it")
+    # How a person would name the field in a question, when `label` is the database's description of it
+    # ("מפרט את הסיבה לסוג השירות"). Used in the question, clarify and answer text, never in the profile
+    # line the platform renders (`label` is what the platform shows) (D64).
+    user_label: str = ""
 
 
 class DerivedField(BaseModel):
@@ -77,6 +81,14 @@ class DerivedField(BaseModel):
     # Values personas may take (e.g. ages); personas set the source date so the field has that value.
     sample_values: list[int] = Field(default_factory=list)
     label_aliases: list[str] = Field(default_factory=list, description="Other words for the field itself")
+    user_label: str = ""  # as on ProfileField (D64)
+
+
+def user_label(item: ProfileField | DerivedField | None, fallback: str = "") -> str:
+    """The name of the field to use in question text: its `user_label`, else its `label`, else `fallback`."""
+    if item is None:
+        return fallback
+    return item.user_label.strip() or item.label
 
 
 class CountConstraint(BaseModel):
@@ -164,6 +176,8 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
             errors.append(f"{name}: key must be nonempty, without surrounding spaces or empty dotted parts")
         if not item.label.strip():
             errors.append(f"{name}: label is empty")
+        if item.user_label and not item.user_label.strip():
+            errors.append(f"{name}: user_label must be empty or text")
         if item.type == "enum":
             if len(set(item.values)) < 2 or any(not value.strip() for value in item.values):
                 errors.append(f"{name}: an enum needs at least two distinct nonempty values")
@@ -199,6 +213,8 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
         source = schema.field(item.source)
         if not item.label.strip():
             errors.append(f"{item.key}: label is empty")
+        if item.user_label and not item.user_label.strip():
+            errors.append(f"{item.key}: user_label must be empty or text")
         if any(not alias.strip() for alias in item.label_aliases):
             errors.append(f"{item.key}: label_aliases must be nonempty")
         if source is None or source.type != "date" or source.use == "excluded":

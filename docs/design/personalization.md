@@ -49,6 +49,16 @@ certificate's validity, whether someone has passed away, a child's own fields, a
 from a number or date field. It is part of the schema fingerprint and of the prompt, so changing it
 re-extracts the rules. It is never sent to the chatbot or used by the persona generator.
 
+**User labels (D64).** `label` is the database's description of a field and can read badly in a question
+("מפרט את הסיבה לסוג השירות": "what is the reason ... of my service type?"). An optional `user_label` (also on
+`[[derived]]`) is how a person names it; `profiles.user_label(item)` returns it or the label. The question
+stage uses it where a person reads the text: the "any one of"/condition lines of the draft prompt, the
+clarification ("כדי לקבוע ... אני צריך לדעת: ..."), the topic, the "does not apply" reason (`own_reason`) and
+the basic question and its claim. The profile line `user_info` keeps `label`, because that is what the
+platform renders for the chatbot; the rule-extraction prompt keeps `label` and `also_called` too, since the
+documents are matched to the database's words. `user_label` is in the schema fingerprint, so adding one
+re-keys the rule cache and persona ids (D64).
+
 **Aliases.** The documents rarely print the platform's label or value: they say "מוסלמית" for
 `Islamic` or "גברים" for `זכר`. `aliases` and `label_aliases` list those words; the rule prompt shows
 them (`also_called`), the prefilter counts them as field terms and the quote check accepts them. They

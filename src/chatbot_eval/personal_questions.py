@@ -42,7 +42,7 @@ from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
-from .profiles import ProfileSchema, derive, profile_value
+from .profiles import ProfileSchema, derive, profile_value, user_label
 
 logger = logging.getLogger(__name__)
 
@@ -128,8 +128,7 @@ question. Examples of the form: "מה מצבי המשפחתי?", "מתי נול�
 
 def describe_predicate(schema: ProfileSchema, predicate) -> str:
     key = predicate.key.strip()
-    item = schema.field(key) or next((d for d in schema.derived if d.key == key), None)
-    label = item.label if item else key
+    label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
     values = ", ".join(_AS_OF_TEXT if value.strip() == AS_OF else value for value in predicate.values)
     return f"{label} ({key}) {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {values}"
 
@@ -193,8 +192,7 @@ def _claims(items: list[str]) -> list[str]:
 def _topic(schema: ProfileSchema, rule: ProfileRule) -> str:
     labels = []
     for key in decisive_fields(schema, rule):
-        item = schema.field(key)
-        labels.append(item.label if item else key)
+        labels.append(user_label(schema.field(key), key))
     return "פרופיל: " + ", ".join(labels)
 
 
@@ -207,8 +205,7 @@ def clarification_for(schema: ProfileSchema, rule: ProfileRule, persona: Persona
     labels = []
     for key in decisive_fields(schema, rule):
         if profile_value(persona.profile, key) is None:
-            item = schema.field(key)
-            labels.append(item.label if item else key)
+            labels.append(user_label(schema.field(key), key))
     purpose = f"לקבוע {' '.join(decision.split())}" if decision.strip() else "לענות לך"
     return f"כדי {purpose} אני צריך לדעת: {', '.join(labels)}."
 
@@ -223,8 +220,7 @@ def own_reason(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of
 
     def part(predicate) -> str:
         key = predicate.key.strip()
-        item = schema.field(key) or next((d for d in schema.derived if d.key == key), None)
-        label = item.label if item else key
+        label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
         actual = derived.get(key) if key in derived else profile_value(persona.profile, key)
         return (f"{label} שלך: {_display(actual)} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} "
                 f"{', '.join(_AS_OF_TEXT if v.strip() == AS_OF else v for v in predicate.values)})")
@@ -290,9 +286,10 @@ def _display(value) -> str:
 def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona) -> SilverQuestion:
     item = schema.field(key)
     value = _display(profile_value(persona.profile, key))
-    claim = f"{item.label}: {value}"
+    label = user_label(item)
+    claim = f"{label}: {value}"
     return SilverQuestion(
-        id="Q0000", topic="פרופיל: " + item.label, question=" ".join(text.split()),
+        id="Q0000", topic="פרופיל: " + label, question=" ".join(text.split()),
         expected_answer=f"לפי הפרופיל שלך, {claim}", answerable=True, difficulty="easy",
         rationale="Answered from the user's own profile; no document is involved.",
         question_type=QuestionType.PERSONAL_BASIC, question_form=QuestionForm.CANONICAL,
@@ -384,7 +381,7 @@ def build_personal_questions(
                 continue
             basic_calls += 1
             try:
-                texts[key] = llm.generate(BASIC_PROMPT.format(label=schema.field(key).label), BasicDraft, model).question
+                texts[key] = llm.generate(BASIC_PROMPT.format(label=user_label(schema.field(key))), BasicDraft, model).question
             except Exception as exc:
                 logger.warning("personal_basic_draft_failed field=%s error=%s", key, type(exc).__name__)
                 texts[key] = None

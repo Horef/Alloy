@@ -8,7 +8,7 @@ import pytest
 from chatbot_eval import cli
 from chatbot_eval.profiles import (
     ProfileSchema, apply_constraints, derive, load_profile_schema, missing_keys, profile_errors, profile_value,
-    render_user_info, schema_errors, schema_fingerprint, unknown_keys, unlisted_value_keys,
+    render_user_info, schema_errors, schema_fingerprint, unknown_keys, unlisted_value_keys, user_label,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -185,6 +185,23 @@ def test_covered_by_is_validated_and_part_of_the_fingerprint(field, message):
     assert (not errors) if message is None else any(message in error for error in errors)
     plain = ProfileSchema.model_validate({"fields": [{k: v for k, v in field.items() if k != "covered_by"}]})
     assert schema_fingerprint(plain) != schema_fingerprint(schema)
+
+
+def test_a_user_label_replaces_the_label_in_question_text_only_and_is_validated():
+    data = {
+        "fields": [{"key": "why", "label": "מפרט את הסיבה לסוג השירות", "user_label": " סיבת סוג השירות ", "type": "text"},
+                   {"key": "birth", "label": "תאריך לידה", "type": "date"}],
+        "derived": [{"key": "age", "label": "גיל במלאות", "user_label": "גיל", "source": "birth", "derivation": "years_since"}],
+    }
+    schema = ProfileSchema.model_validate(data)
+    assert not schema_errors(schema)
+    assert user_label(schema.field("why")) == "סיבת סוג השירות" and user_label(schema.derived[0]) == "גיל"
+    assert user_label(schema.field("birth")) == "תאריך לידה" and user_label(None, "k") == "k"
+    assert render_user_info(schema, {"why": "x"}) == "מפרט את הסיבה לסוג השירות: x"  # the platform's own label
+    data["fields"][0]["user_label"] = "   "
+    assert any("user_label must be empty or text" in error for error in schema_errors(ProfileSchema.model_validate(data)))
+    data["fields"][0].pop("user_label")
+    assert schema_fingerprint(ProfileSchema.model_validate(data)) != schema_fingerprint(schema)
 
 
 def test_aliases_are_part_of_the_schema_fingerprint():

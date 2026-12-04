@@ -14,6 +14,8 @@
 # sample_values: values personas take for a date or number field, or for a derived field.
 # covered_by (enum): value -> values whose rules usually cover it, e.g. covered_by = { "reserve-permanent" = ["permanent"] };
 #   a persona holding the covered value is never a counterexample to, nor the "applies" persona of, a rule on the covering value.
+# user_label: how a person names the field in a question when `label` is the database's description of
+#   it; used in question, clarify and answer text, never in the profile line the platform renders.
 # aliases / label_aliases: other words the documents use for an enum value / for the field itself.
 # description: what the field means (an expiry date, a status), shown to the rule-extraction prompt so it
 #   can express a passage's condition with the field. A date field may be compared with "as_of" (the

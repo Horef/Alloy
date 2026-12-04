@@ -299,3 +299,22 @@ def test_a_rule_with_alternatives_shows_them_as_one_line_and_names_every_failed_
             assert "סוג שירות שלך: חובה" in question.expected_answer
     assert set(sides) == {True, False, None}
     assert sides[None].expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: חייל בודד, סוג שירות."
+
+
+def test_a_user_label_is_used_in_prompt_clarify_answer_and_basic_question_but_not_in_user_info():
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "why", "label": "מפרט את הסיבה לסוג השירות", "user_label": "סיבת סוג השירות", "type": "enum", "values": ["א", "ב"]},
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+    ]})
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="why", op="eq", values=["א"])], "quote": "מי שסיבת השירות שלו א זכאי למענק"})
+    assert "סיבת סוג השירות (why) = א" in build_prompt(schema, rule, CHUNK)
+    llm = FakeLLM()
+    result = _build(llm, rule=rule, schema=schema, personas_per_rule=8, personal_basic=2)
+    by_behavior = {q.expected_behavior: q for q in result.questions if q.question_type == QuestionType.PERSONAL_INTEGRATION}
+    assert by_behavior[ExpectedBehavior.CLARIFY].expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: סיבת סוג השירות."
+    assert by_behavior[ExpectedBehavior.CLARIFY].topic == "פרופיל: סיבת סוג השירות"
+    refused = [q for q in result.questions if q.persona_verdict == "does_not_apply"]
+    assert refused and all("סיבת סוג השירות שלך: " in q.expected_answer and "מפרט" not in q.expected_answer for q in refused)
+    basic = [q for q in result.questions if q.question_type == QuestionType.PERSONAL_BASIC]
+    assert basic and all(q.expected_answer.startswith("לפי הפרופיל שלך, ") for q in basic)
+    assert any("מפרט את הסיבה" in q.user_info for q in result.questions if q.persona_verdict == "applies")
