@@ -39,6 +39,7 @@ import datetime as dt
 import hashlib
 import json
 import logging
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -924,6 +925,10 @@ SAME_OUTCOME = 0.35  # consequence plus the closing band's `otherwise`, when bot
 SAME_OUTCOME_FLOOR = 0.25  # the consequences alone must still share this much, so a shared closing band never merges two rights
 SAME_BAND_OUTCOME = 0.2  # a numeric band's consequence plus `otherwise`, when one copy only omits the other's details
 SAME_BAND_FLOOR = 0.12  # the consequences alone must still share this much
+SAME_BAND_TABLE = 0.15  # the same bar when the two files already share a merged band of this table (D77)
+SAME_FILE_QUOTE_SIMILARITY = 0.3  # numeric band restated in another chunk of one file under a shared quote (D77)
+SAME_FILE_SIMILARITY = 0.4  # the same, with no shared quote: it then also needs SAME_FILE_NUMBERS shared numbers
+SAME_FILE_NUMBERS = 2
 def consequence_similarity(first: str, second: str, *, nested_numbers: bool = False) -> float:
     """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers.
 
@@ -990,7 +995,63 @@ def _is_band(schema: ProfileSchema, rule: ProfileRule) -> bool:
     ) and not rule.any_of
 
 
-def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | None:
+def _contained(part: str, whole: str) -> float:
+    """The share of the stemmed tokens of `part` that `whole` also has."""
+    mine = {rough_stem(token) for token in dedup_tokens(part)}
+    return len(mine & {rough_stem(token) for token in dedup_tokens(whole)}) / len(mine) if mine else 0.0
+
+
+SAME_SPLIT = 0.8  # each consequence is at least this contained in the other's `otherwise`
+
+
+def _two_sides_of_one_split(rule: ProfileRule, other: ProfileRule) -> bool:
+    """Whether the two are the two sides of one rule, not two copies of it (D77).
+
+    "Under 40: the new model; otherwise the current rules" and "40 or more: the current rules; otherwise the
+    new model" have the same `when` once the age is unexpressed, and their consequences are alike, but each one's
+    consequence is the other's `otherwise`. The check wants both consequences to sit inside the other copy's
+    `otherwise` (at least `SAME_SPLIT`) and closer to it than to the other copy's consequence, so a short
+    consequence that merely repeats its own `otherwise` ("entitled" / "not entitled") is not mistaken for it.
+    """
+    if not (rule.otherwise.strip() and other.otherwise.strip()):
+        return False
+    pairs = ((rule.consequence, other.otherwise, other.consequence), (other.consequence, rule.otherwise, rule.consequence))
+    return all(
+        _contained(consequence, closing) >= SAME_SPLIT and _contained(consequence, closing) > _contained(consequence, same)
+        for consequence, closing, same in pairs
+    )
+
+
+def _numbers(text: str) -> set[str]:
+    """The numbers written in digits ("1,000" is 1000, "1.75" one number), for counting what two texts state alike."""
+    return set(re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)))
+
+
+def _band_keys(schema: ProfileSchema, rule: ProfileRule) -> set[str]:
+    """The ordered keys (number, derived, date) of the rule's band bounds."""
+    return {
+        predicate.key.strip() for predicate in rule.when
+        if predicate.op in _ORDERED and _field_kind(schema, predicate.key.strip())[0] in {"number", "date"}
+    }
+
+
+def _band_tables(schema: ProfileSchema, rules: list[ProfileRule]) -> set[tuple[frozenset[str], str]]:
+    """(the two files, an ordered key) for every numeric band already merged across files: one table seen in both."""
+    tables = set()
+    for rule in rules:
+        if not _is_band(schema, rule):
+            continue
+        for source in rule.other_sources:
+            other_file = source.split("#", 1)[0]
+            if other_file != rule.file:
+                tables |= {(frozenset({rule.file, other_file}), key) for key in _band_keys(schema, rule)}
+    return tables
+
+
+def _same_rule(
+    schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule,
+    tables: set[tuple[frozenset[str], str]] = frozenset(),
+) -> ProfileRule | None:
     """The accepted rule `rule` repeats: equal normalized conditions and the same outcome, from any chunk.
 
     The outcome is the same when the consequences are equal or similar (`SAME_CONSEQUENCE`), or, for
@@ -1002,8 +1063,14 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
     band above it in matching words too (D56). For a numeric band (an ordered bound in `when`) the same
     table row quoted from another file (two rights in one file under one band stay apart) may state details the first copy leaves out (times, amounts), so
     numbers need only nest, and consequence plus `otherwise` need only be `SAME_BAND_OUTCOME` similar,
-    with the consequences alone at least `SAME_BAND_FLOOR` (D62). The most similar candidate wins; a tie
-    goes to the first.
+    with the consequences alone at least `SAME_BAND_FLOOR` (D62). When the two files already share a merged
+    band on the same key (`tables`, D77) the table is one and the bar is `SAME_BAND_TABLE`. A numeric band
+    restated in another chunk of the SAME file (a chunk lists each right once, so a second copy under the same
+    conditions is a restatement or another right) merges only when the numbers nest and the facts agree: the
+    quotes overlap and the consequences are `SAME_FILE_QUOTE_SIMILARITY` similar with a shared number, or
+    they share `SAME_FILE_NUMBERS` numbers and are `SAME_FILE_SIMILARITY` similar (D77). The most similar
+    candidate wins; a tie goes to the first. Two copies that are the two sides of one split, each one's consequence
+    being the other's `otherwise`, are never merged (`_two_sides_of_one_split`, D77).
     """
     when = normalized_conditions(schema, rule.when, rule.any_of)
     best, best_score = None, 0.0
@@ -1012,6 +1079,8 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
             continue
         if quote_normalized(other.consequence) == quote_normalized(rule.consequence):
             return other
+        if _two_sides_of_one_split(rule, other):
+            continue
         score = consequence_similarity(rule.consequence, other.consequence)
         enough = score >= SAME_CONSEQUENCE or (
             score >= SAME_QUOTE_CONSEQUENCE and other.source_id != rule.source_id
@@ -1024,7 +1093,16 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
             plain = consequence_similarity(rule.consequence, other.consequence, nested_numbers=True)
             joint = consequence_similarity(
                 f"{rule.consequence} {rule.otherwise}", f"{other.consequence} {other.otherwise}", nested_numbers=True)
-            enough, score = plain >= SAME_BAND_FLOOR and joint >= SAME_BAND_OUTCOME, max(score, joint)
+            corroborated = any((frozenset({rule.file, other.file}), key) in tables for key in _band_keys(schema, rule))
+            enough = plain >= SAME_BAND_FLOOR and joint >= (SAME_BAND_TABLE if corroborated else SAME_BAND_OUTCOME)
+            score = max(score, joint)
+        if not enough and other.file == rule.file and other.source_id != rule.source_id and _is_band(schema, rule):
+            plain = consequence_similarity(rule.consequence, other.consequence, nested_numbers=True)
+            shared = len(_numbers(rule.consequence) & _numbers(other.consequence))
+            enough = (
+                plain >= SAME_FILE_QUOTE_SIMILARITY and shared >= 1 and _quotes_overlap(rule.quote, other.quote)
+            ) or (plain >= SAME_FILE_SIMILARITY and shared >= SAME_FILE_NUMBERS)
+            score = max(score, plain)
         if enough and score > best_score:
             best, best_score = other, score
     return best
@@ -1053,6 +1131,30 @@ def merge_duplicate(first: ProfileRule, rule: ProfileRule) -> None:
         first.otherwise = rule.otherwise
     elif not _decided(first) and not first.otherwise_reason.strip():
         first.otherwise_reason = rule.otherwise_reason
+
+
+def consolidate_duplicates(schema: ProfileSchema, rules: list[ProfileRule]) -> int:
+    """Merge duplicates that only became recognisable after later merges; returns how many were folded in (D77).
+
+    `_same_rule` judges a rule once, when it arrives. A copy that arrived without an `otherwise`, and gained one
+    when a later passage of its own file was folded into it (D52), was never compared with the band it repeats in
+    another file. This pass repeats the comparison over the finished list, in list order, until nothing merges,
+    and gives it the tables the first pass found (`_band_tables`). The earlier rule always survives, so the
+    result depends on the order of the list only, as the first pass does.
+    """
+    folded = 0
+    changed = True
+    while changed:
+        changed = False
+        tables = _band_tables(schema, rules)
+        for index in range(1, len(rules)):
+            first = _same_rule(schema, rules[:index], rules[index], tables)
+            if first is not None:
+                merge_duplicate(first, rules.pop(index))
+                folded += 1
+                changed = True
+                break
+    return folded
 
 
 def spread_over_files(rules: list[ProfileRule], limit: int, seed: int = 0) -> list[ProfileRule]:
@@ -1088,7 +1190,7 @@ def extract_rules(
     copy that decided exclusivity supplies it, D52). `max_rules` > 0 keeps
     that many rules round-robin across files, the file order set by `seed`. Diagnostics count chunks
     skipped by the prefilter, sent, served from the cache and failed, candidates per rejection
-    reason, duplicates merged, and rules kept.
+    reason, duplicates merged (also a second pass over the finished list, D77), and rules kept.
     """
     fingerprint = schema_fingerprint(schema)
     terms = profile_terms(schema)
@@ -1140,6 +1242,7 @@ def extract_rules(
             else:
                 rules.append(rule)
                 unlisted += was_unlisted
+    merged += consolidate_duplicates(schema, rules)
     capped = 0
     if max_rules > 0 and len(rules) > max_rules:
         capped = len(rules) - max_rules

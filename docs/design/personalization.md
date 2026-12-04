@@ -270,8 +270,21 @@ vs 180,000) scores 0 and stays apart, so different amounts are never merged. A n
 bound on a number or date in `when`) quoted from another **file** also merges when one copy only omits the
 other's details (D62): the digit tokens then need only nest (one copy lists times the other leaves out),
 and consequence plus `otherwise` reach `SAME_BAND_OUTCOME` 0.2 with the consequences alone at
-`SAME_BAND_FLOOR` 0.12. The file condition is what keeps two rights of one file under one band apart (the
-round 5 replay found two false merges in one file at any threshold that also merged the true pairs). `max_rules` then picks rules round-robin by file, in a seeded order, so
+`SAME_BAND_FLOOR` 0.12. The file condition keeps two rights of one file under one band apart (the round 5
+replay found two false merges in one file at any threshold that also merged the true pairs), so a restatement
+within one file needs stronger evidence than text similarity (D77). It must come from another chunk (a chunk lists
+each right once; two rights in one chunk are two rights), its digit tokens must nest, and either its quote overlaps
+the other's and the consequences are `SAME_FILE_QUOTE_SIMILARITY` 0.3 similar with a number in common (the
+sick-child quota table found in two overlapping chunks), or the consequences state `SAME_FILE_NUMBERS` 2 numbers
+in common (digits only; "1,000" is one number) and are `SAME_FILE_SIMILARITY` 0.4 similar (the 32-month table row
+and the sentence that repeats it). A right that overlaps another and mentions the same two numbers but is a
+different right scored 0.32 on the replay and stays apart. Two further changes remove order dependence (D77):
+`consolidate_duplicates` repeats the comparison over the finished list until nothing merges, since a copy that
+arrived without an `otherwise` and gained one from a later passage of its own file was never compared with the other
+file's copy; and two files that already share a merged band on one key (`_band_tables`) are one table, so another band
+on that key merges at `SAME_BAND_TABLE` 0.15 instead of 0.2 (the second training-duty band after the first was
+merged). Two copies that are the two sides of one split ("under 40: the new model" and "40 or more: the current
+rules": each one's consequence sits inside the other's `otherwise`) are never merged. `max_rules` then picks rules round-robin by file, in a seeded order, so
 a cap no longer spends itself on the first document. Rules are extracted before the cap, so the cap
 saves question calls, not rule calls.
 

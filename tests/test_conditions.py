@@ -1075,3 +1075,139 @@ def test_an_any_of_of_a_no_record_field_and_an_askable_one_gets_a_clarify_person
     missing = [item for item in personas if item.role == "missing"]
     assert [item.variable for item in missing] == ["kind"]
     assert "cert" not in missing[0].persona.profile and evaluate_rule(schema, rule, missing[0].persona.profile, AS_OF) is None
+
+
+def _file_chunk(file: str, number: int, text: str) -> Chunk:
+    return Chunk(f"{file}#chunk-{number}", file, "document", text)
+
+
+SICK_A = "ילדים עד גיל 16 זכאים ל-18 ימי מחלה"
+SICK_B = "בטבלה: ילדים עד גיל 16 זכאים ל-18 ימי מחלה בשנה"
+
+
+def _sick_copies():
+    first = _candidate(
+        values=("16",), op="lte", quote=SICK_A, consequence="מכסת ימי מחלת ילד שנתית עד גיל 16 היא 18 ימי מחלה",
+        otherwise="לבעלי ילד אחד המכסה היא 16 ימי מחלה",
+    )
+    second = _candidate(
+        values=("16",), op="lte", quote=SICK_B, consequence="מכסת ימי מחלת הילד השנתית היא 18 ימי מחלה על חשבון ימי המחלה הצבורים",
+        otherwise="למשרת עם ילד אחד המכסה היא 16 ימי מחלה",
+    )
+    return first, second
+
+
+def test_a_numeric_band_restated_in_another_chunk_of_one_file_merges_when_the_quote_is_shared_and_the_numbers_nest():
+    """D77. Round 6 corpus B: the sick-child quota table, found in two overlapping chunks of one file, gave two question sets."""
+    first, second = _sick_copies()
+    assert consequence_similarity(first.consequence, second.consequence) == 0.0  # the numbers (16, 18) and (18) differ
+    chunks = [_file_chunk("a.md", 1, SICK_A + "."), _file_chunk("a.md", 2, SICK_B + ".")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [second]}), "m")
+    assert len(result.rules) == 1 and result.rules[0].other_sources == ["a.md#chunk-2"]
+    different_quote = second.model_copy(update={"quote": "מכסת ימי מחלה לילדים עד גיל 16"})  # no shared quote, one shared number: apart
+    chunks = [_file_chunk("a.md", 1, SICK_A + "."), _file_chunk("a.md", 2, "מכסת ימי מחלה לילדים עד גיל 16. " + SICK_B + ".")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [different_quote]}), "m")
+    assert len(result.rules) == 2
+
+
+def test_two_rights_of_one_band_in_one_chunk_or_with_different_numbers_stay_apart_in_one_file():
+    first, second = _sick_copies()
+    same_chunk = [_file_chunk("a.md", 1, SICK_A + ". " + SICK_B + ".")]
+    assert len(extract_rules(same_chunk, _schema(), _ByChunk({"a.md#chunk-1": [first, second]}), "m").rules) == 2  # a chunk lists a right once
+    other_amount = second.model_copy(update={"consequence": second.consequence.replace("18", "20")})
+    chunks = [_file_chunk("a.md", 1, SICK_A + "."), _file_chunk("a.md", 2, SICK_B + ".")]
+    assert len(extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [other_amount]}), "m").rules) == 2
+
+
+MONTHS_A = "חייל עד גיל 30 זכאי לתגמול כספי פי 2 בחודשים ה-31 וה-32 לשירות"
+MONTHS_B = "עד גיל 30 דמי הקיום הבסיסיים בחודשים ה-31 וה-32 לשירותו מוכפלים"
+
+
+def test_a_band_restated_without_a_shared_quote_merges_only_with_two_shared_numbers_and_similar_facts():
+    """D77. The 32-month extension: a table row and the sentence that restates it share the months, not the wording."""
+    first = _candidate(values=("30",), op="lte", quote=MONTHS_A, consequence="זכאי לתגמול כספי בגובה פי 2 בחודשים ה-31 וה-32 לשירות")
+    second = _candidate(values=("30",), op="lte", quote=MONTHS_B, consequence="זכאי לכפל דמי הקיום הבסיסיים בחודשים ה-31 וה-32 לשירותו")
+    chunks = [_file_chunk("a.md", 1, MONTHS_A + "."), _file_chunk("a.md", 2, MONTHS_B + ".")]
+
+    def rules_of(other):
+        return extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [other]}), "m").rules
+
+    assert len(rules_of(second)) == 1
+    one_number = second.model_copy(update={"consequence": "זכאי לכפל דמי הקיום הבסיסיים בחודש ה-31 לשירותו"})
+    assert len(rules_of(one_number)) == 2  # only one number in common
+    other_right = second.model_copy(update={"consequence": "זכאי לשהות בבית החייל עד 3 חודשים, ובחודשים ה-31 וה-32 לשירות מקבל תגמול כספי"})
+    assert len(rules_of(other_right)) == 2  # the numbers do not nest: another right that mentions the same months
+
+
+def test_a_band_copy_that_gained_its_closing_band_later_is_compared_again_with_the_other_file():
+    """D77: the copy arrived without `otherwise`, got one from a later passage of its own file, and was never compared again."""
+    first, second = _two_band_copies()
+    bare = first.model_copy(update={"otherwise": "", "otherwise_reason": "the text names who gets it"})
+    chunks = [_file_chunk("a.md", 1, BAND_A + "."), _file_chunk("b.md", 1, BAND_B + "."), _file_chunk("a.md", 2, BAND_A + ".")]
+    llm = _ByChunk({"a.md#chunk-1": [bare], "b.md#chunk-1": [second], "a.md#chunk-2": [first]})
+    result = extract_rules(chunks, _schema(), llm, "m")
+    assert len(result.rules) == 1 and set(result.rules[0].other_sources) == {"a.md#chunk-2", "b.md#chunk-1"}
+    assert result.diagnostics["rules_merged_duplicates"] == 2
+
+
+TRAIN_A = "חייל עד גיל 50 מחויב בקורס ההכשרה הבסיסי"
+TRAIN_B = "עד גיל 50 חובה להשלים את קורסי ההכשרה"
+
+
+def test_a_second_band_of_a_table_seen_in_both_files_merges_at_a_lower_bar():
+    """D77. Round 6b corpus B: the training-duty table was merged for its first band and kept twice for the next."""
+    first, second = _two_band_copies()
+    third = _candidate(
+        values=("50",), op="lte", quote=TRAIN_A, otherwise="מי שמעל גיל 50 פטור מקורס ההכשרה אם אופיו אינו מאפשר זאת",
+        consequence="מחויב בקורס ההכשרה הבסיסי כפי שייקבע ואינו מחויב בקורסים שאינם קשורים לתפקידו",
+    )
+    fourth = _candidate(
+        values=("50",), op="lte", quote=TRAIN_B, otherwise="משרת בגיל מעל 50 חייב בכל הקורסים וללא הקלות בשחרור לבית",
+        consequence="חובה להשלים את קורסי ההכשרה הנדרשים לתפקיד, ובקורס עם לינה יש שחרור לביתו בימי חמישי",
+    )
+    plain = consequence_similarity(third.consequence, fourth.consequence, nested_numbers=True)
+    joint = consequence_similarity(f"{third.consequence} {third.otherwise}", f"{fourth.consequence} {fourth.otherwise}", nested_numbers=True)
+    assert 0.12 <= plain and 0.15 <= joint < 0.2  # below the D62 bar, above the corroborated one
+
+    def rules_of(*pairs):
+        chunks = [_file_chunk("a.md", 1, ". ".join(c.quote for c, _ in pairs) + "."), _file_chunk("b.md", 1, ". ".join(c.quote for _, c in pairs) + ".")]
+        llm = _ByChunk({"a.md#chunk-1": [a for a, _ in pairs], "b.md#chunk-1": [b for _, b in pairs]})
+        return extract_rules(chunks, _schema(), llm, "m").rules
+
+    assert len(rules_of((third, fourth))) == 2  # no other band of this table merged: the D62 bar applies
+    both = rules_of((first, second), (third, fourth))
+    assert len(both) == 2 and all(rule.other_sources == ["b.md#chunk-1"] for rule in both)
+
+
+def _split_sides(otherwise_a: str = "מי שמלאו לו 40 זכאי לרכיב ההשלמה בהתאם לכללים הקיימים"):
+    under = _candidate(
+        key="kind", op="eq", values=("קבע",), quote="משרת קבע שטרם מלאו לו 40 זכאי לרכיב ההשלמה בהתאם למודל החדש",
+        consequence="זכאי לרכיב ההשלמה בהתאם למודל החדש", otherwise=otherwise_a, unexpressed_conditions=["טרם מלאו לו 40"],
+    )
+    over = _candidate(
+        key="kind", op="eq", values=("קבע",), quote="משרת קבע שמלאו לו 40 זכאי לרכיב ההשלמה בהתאם לכללים הקיימים",
+        consequence="זכאי לרכיב ההשלמה בהתאם לכללים הקיימים",
+        otherwise="משרת קבע שטרם מלאו לו 40 זכאי לרכיב ההשלמה בהתאם למודל החדש", unexpressed_conditions=["מלאו לו 40"],
+    )
+    return under, over
+
+
+def test_the_two_sides_of_one_split_are_not_merged_as_duplicates_even_when_their_conditions_read_alike():
+    """D77. Round 6b corpus B: "under 40: the new model" and "40 or more: the current rules" were one rule."""
+    under, over = _split_sides()
+    assert consequence_similarity(under.consequence, over.consequence) >= 0.5  # alike enough to pass D56's bar
+    chunks = [_file_chunk("a.md", 1, under.quote + "."), _file_chunk("a.md", 2, over.quote + ".")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [under], "a.md#chunk-2": [over]}), "m")
+    assert len(result.rules) == 2 and result.diagnostics["rules_merged_duplicates"] == 0
+
+
+def test_a_short_consequence_that_repeats_inside_its_own_closing_band_still_merges_with_its_copy():
+    first = _candidate(
+        key="kind", op="eq", values=("קבע",), quote="משרת קבע זכאי למענק", consequence="זכאי למענק", otherwise="מי שאינו משרת קבע אינו זכאי למענק",
+    )
+    second = _candidate(
+        key="kind", op="eq", values=("קבע",), quote="לקבע מגיע מענק חודשי", consequence="זכאי למענק חודשי", otherwise="מי שאינו משרת קבע אינו זכאי למענק חודשי",
+    )
+    chunks = [_file_chunk("a.md", 1, "משרת קבע זכאי למענק."), _file_chunk("a.md", 2, "לקבע מגיע מענק חודשי.")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [second]}), "m")
+    assert len(result.rules) == 1
