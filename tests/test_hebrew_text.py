@@ -7,11 +7,13 @@ import pytest
 import chatbot_eval.hebrew_text as hebrew_text
 from chatbot_eval.hebrew_text import (
     digit_groups,
+    find_durations,
     find_numbers,
     long_words,
     normalize_entity,
     normalize_text,
     parse_number_word,
+    plural_forms,
     prefix_forms,
     prefix_stems,
     quote_normalized,
@@ -108,3 +110,26 @@ def test_compound_numbers_are_one_mention(text, expected):
 def test_a_compound_spans_all_its_tokens():
     (mention,) = find_numbers("בעל עשרים ושלוש שנות ותק")
     assert (mention.value, mention.end - mention.start) == (23, 2)
+
+
+def test_a_plural_keeps_its_own_gender():
+    assert plural_forms("חייל") == {"חייל", "חיילים"}
+    assert plural_forms("חיילת") == {"חיילת", "חיילות"}
+    assert plural_forms("ישראלית") == {"ישראלית", "ישראליות"}  # never the other gender's singular
+    assert "חיילת" not in plural_forms("חייל") and "חיילים" not in plural_forms("חיילת")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("מי שנגמר לו 3 שנים", [(3, "year", "plain")]),
+    ("שנתיים בשירות", [(2, "year", "plain")]),
+    ("ששת החודשים הראשונים", [(6, "month", "plain")]),  # the construct form of six
+    ("ותק של שנה בקבע", [(1, "year", "bare")]),
+    ("5 פעמים בשנה", []),  # "per year" is not a length of time
+    ("3 שנים ו-9 חודשים", [(45, "month", "sum")]),
+    ("שנה וארבעה חודשים לפחות", [(16, "month", "sum")]),
+    ("שבוע ושלושה ימים", [(10, "day", "sum")]),
+    ("שנתיים ושלושה ימים", [(2, "year", "plain"), (3, "day", "plain")]),  # a year and days are not summed
+    ("גיל 21 ומעלה", []),
+])
+def test_durations_are_numbers_with_their_unit_of_time(text, expected):
+    assert [(item.value, item.unit, item.kind) for item in find_durations(text)] == expected

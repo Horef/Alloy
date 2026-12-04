@@ -11,14 +11,17 @@ Every other module takes its text rules from here, so two parts of Alloy never d
   (ו ה ב ל כ מ ש) removed; a stem is trusted only when the other side contains it as a word of its
   own. `dedup_tokens` and `token_similarity` are the near-duplicate measure built on it.
 - Word stems. `prefix_forms`, `same_stem` and `rough_stem` compare words that differ by prefixes and
-  endings (נשוי ~ נשואים), for the profile-rule checks; `long_words`, `quote_words`, `digit_groups`,
+  endings (נשוי ~ נשואים), for the profile-rule checks, and `plural_forms` gives a word's regular plural of
+  its own gender (חייל ~ חיילים, חיילת ~ חיילות); `long_words`, `quote_words`, `digit_groups`,
   `word_set` and `tokenize` are the tokenizers.
 - Number words. `find_numbers(text)` returns one `NumberMention(value, start, end)` per number in
   token order, for digits (`21`, `3.5`) and for number words: units in both genders (אחד/אחת,
   שלושה/שלוש), the two forms of two (שניים/שתיים, the construct שני/שתי), the dual time words (שנתיים,
   חודשיים, שבועיים, יומיים, שעתיים), עשר, tens, אפס, מאה, מאתיים, and compounds (אחד עשר, עשרים ושלוש,
   מאה ועשרים, שלוש מאות). A leading prefix letter (up to two) is ignored. `parse_number_word(word)`
-  reads a single word; `tokenize(text)` is the tokenization the positions refer to.
+  reads a single word; `tokenize(text)` is the tokenization the positions refer to. `find_durations(text)`
+  returns the lengths of time a text states with their unit (year, month, week, day): "3 שנים", "שנתיים",
+  a bare "שנה", and sums such as "שנה וארבעה חודשים" (`time_unit` is the unit of one number mention).
 
 Contracts: no I/O, no model, no other `chatbot_eval` import. "שנים" alone is "years", not two, so it
 counts only before עשר/עשרה (שנים עשר, twelve). Ambiguous words that are also ordinary Hebrew (אחד
@@ -154,6 +157,18 @@ def same_stem(first: str, second: str) -> bool:
     return False
 
 
+def plural_forms(word: str) -> set[str]:
+    """The word and its regular plural of the same gender: חייל gives חיילים, חיילת gives חיילות.
+
+    A noun ending in ת or ה takes the feminine plural (the ending replaced by ות), any other noun the
+    masculine one (ים added). It never gives the other gender's singular, so it can tell two values
+    that share a stem apart (חייל and חיילת).
+    """
+    if len(word) >= 4 and word[-1] in "תה":
+        return {word, word[:-1] + "ות"}
+    return {word, word + "ים"}
+
+
 def rough_stem(token: str) -> str:
     """A rough Hebrew stem for comparing two phrasings: prefix letters and up to two endings dropped (זכאים ~ זכאות)."""
     if not _HEBREW_WORD.fullmatch(token):
@@ -179,11 +194,17 @@ _UNITS = {
     "ארבע": 4, "ארבעה": 4, "חמש": 5, "חמישה": 5, "שש": 6, "שישה": 6,
     "שבע": 7, "שבעה": 7, "שמונה": 8, "תשע": 9, "תשעה": 9,
 }
+_CONSTRUCT = {"שלושת": 3, "ארבעת": 4, "חמשת": 5, "ששת": 6, "שבעת": 7, "שמונת": 8, "תשעת": 9, "עשרת": 10}  # "ששת החודשים"
 _DUAL_TIME = {"שנתיים": 2, "חודשיים": 2, "שבועיים": 2, "יומיים": 2, "שעתיים": 2}
 _TENS = {
     "עשרים": 20, "שלושים": 30, "ארבעים": 40, "חמישים": 50, "שישים": 60, "שבעים": 70, "שמונים": 80, "תשעים": 90,
 }
-_SINGLE = {**_UNITS, **_DUAL_TIME, **_TENS, "עשר": 10, "עשרה": 10, "אפס": 0, "מאה": 100, "מאתיים": 200}
+_SINGLE = {**_UNITS, **_CONSTRUCT, **_DUAL_TIME, **_TENS, "עשר": 10, "עשרה": 10, "אפס": 0, "מאה": 100, "מאתיים": 200}
+_UNIT_WORDS = {
+    "year": {"שנה", "שנים", "שנות"}, "month": {"חודש", "חודשים", "חודשי"},
+    "week": {"שבוע", "שבועות", "שבועי"}, "day": {"יום", "ימים", "ימי"},
+}
+_DUAL_UNIT = {"שנתיים": "year", "חודשיים": "month", "שבועיים": "week", "יומיים": "day"}
 _TEEN_ONLY = {"שנים": 2}  # a number only in "שנים עשר"
 _TEN_WORDS = {"עשר", "עשרה"}
 _HUNDREDS_WORD = "מאות"
@@ -269,3 +290,69 @@ def find_numbers(text: str) -> list[NumberMention]:
         found.append(NumberMention(value, index, nxt))
         index = nxt
     return found
+
+
+@dataclass(frozen=True)
+class Duration:
+    """A length of time the text states: `value` of `unit` (year, month, week or day), over tokens start..end."""
+    value: int | float
+    unit: str
+    start: int
+    end: int
+    kind: str  # "plain": a number and its unit word ("3 שנים"); "bare": a unit word alone ("שנה"); "sum": "שנה וארבעה חודשים"
+
+
+def _unit_word(token: str) -> str | None:
+    return next((unit for unit, words in _UNIT_WORDS.items() if words & set(_variants(token))), None)
+
+
+def _unit_of(tokens: list[str], mention: NumberMention) -> tuple[str, int] | None:
+    """(unit, index after the unit) of a number mention: the dual word itself or the word after the number."""
+    if mention.end - mention.start == 1:
+        dual = next((_DUAL_UNIT[v] for v in _variants(tokens[mention.start]) if v in _DUAL_UNIT), None)
+        if dual:
+            return dual, mention.end
+    if mention.end < len(tokens) and (unit := _unit_word(tokens[mention.end])):
+        return unit, mention.end + 1
+    return None
+
+
+def time_unit(tokens: list[str], mention: NumberMention) -> str | None:
+    """The unit of time ("year", "month", "week" or "day") a number mention is given in, or None.
+
+    The unit is the dual word itself (שנתיים is two years) or the word right after the number
+    ("3 שנים", "שלוש שנות ותק"); a prefix letter on it is ignored.
+    """
+    found = _unit_of(tokens, mention)
+    return found[0] if found else None
+
+
+def find_durations(text: str) -> list[Duration]:
+    """The lengths of time `text` states, in order: "3 שנים", "שנתיים", a bare "שנה" (one year), and sums.
+
+    A year and the months that follow it ("3 שנים ו-9 חודשים", "שנה וארבעה חודשים") and a week and its days
+    are one duration in the smaller unit. A bare unit word counts only when it has no prefix letter
+    ("בשנה" is "per year"), so it is one year only as the word itself.
+    """
+    tokens = tokenize(text)
+    parts: list[Duration] = []
+    for mention in find_numbers(text):
+        found = _unit_of(tokens, mention)
+        if found:
+            parts.append(Duration(mention.value, found[0], mention.start, found[1], "plain"))
+    covered = {index for part in parts for index in range(part.start, part.end)}
+    bare = {word for words in _UNIT_WORDS.values() for word in words if word == min(words, key=len)}
+    for index, token in enumerate(tokens):
+        if index not in covered and token in bare:
+            parts.append(Duration(1, _unit_word(token), index, index + 1, "bare"))
+    parts.sort(key=lambda part: part.start)
+    merged: list[Duration] = []
+    for part in parts:
+        last = merged[-1] if merged else None
+        link = {"year": ("month", 12), "week": ("day", 7)}.get(last.unit) if last else None
+        joined = last is not None and (part.start == last.end or part.start == last.end + 1 and tokens[last.end] == "ו")
+        if link and joined and part.unit == link[0]:
+            merged[-1] = Duration(last.value * link[1] + part.value, part.unit, last.start, part.end, "sum")
+        else:
+            merged.append(part)
+    return merged

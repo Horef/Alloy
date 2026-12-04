@@ -51,8 +51,10 @@ from .hebrew_text import (
     NumberMention,
     dedup_tokens,
     digit_groups,
+    find_durations,
     find_numbers,
     long_words,
+    plural_forms,
     prefix_forms,
     quote_normalized,
     quote_words,
@@ -385,8 +387,8 @@ _NEGATIONS = {"אין", "אינו", "אינה", "ללא", "בלי", "לא"}
 
 
 def _exact_form(token: str, word: str) -> bool:
-    """Whether the token is the word itself, apart from prefix letters (חייל is not חיילת or חיילים)."""
-    return bool(prefix_forms(token) & prefix_forms(word))
+    """Whether the token is the word or its regular plural, apart from prefix letters (חיילים is חייל's, not חיילת's)."""
+    return bool(prefix_forms(token) & {form for plural in plural_forms(word) for form in prefix_forms(plural)})
 
 
 def _value_words(item: ProfileField, values: list[str]) -> dict[str, list[str]]:
@@ -399,7 +401,8 @@ def _value_named(value: str, named: dict[str, list[str]], words: set[str]) -> bo
     """Whether the text names `value` by one of its words, ignoring words that two values share a stem on.
 
     A word whose stem fits the words of several values (חייל/חיילת, one for each gender) names a value
-    only when it is exactly one of that value's words; a plural or other form names none of them.
+    only when it is exactly one of that value's words or that word's regular plural of its own gender
+    (חיילים for חייל, חיילות for חיילת, D71); any other form names none of them.
     """
     def token_names(token: str, word: str, owner: str) -> bool:
         if not same_stem(word, token):
@@ -435,6 +438,47 @@ def _number_is_stated(
     )
 
 
+_UNIT_OF = {"years_since": "year", "months_since": "month", "days_since": "day", "days_until": "day"}
+_EXACT_RATIO = {("year", "month"): 12, ("week", "day"): 7}
+_DAYS_LOW = {"day": 1, "week": 7, "month": 28, "year": 365}
+_DAYS_HIGH = {"day": 1, "week": 7, "month": 31, "year": 366}
+
+
+def _converted(value: float, source: str, target: str) -> tuple[float, float]:
+    """The range `value` of one unit of time covers in another: 3 years is 36 months, 2 months 56 to 62 days."""
+    if source == target:
+        return value, value
+    if (ratio := _EXACT_RATIO.get((source, target))) is not None:
+        return value * ratio, value * ratio
+    if (ratio := _EXACT_RATIO.get((target, source))) is not None:
+        return value / ratio, value / ratio
+    return value * _DAYS_LOW[source] / _DAYS_HIGH[target], value * _DAYS_HIGH[source] / _DAYS_LOW[target]
+
+
+def _in_field_unit(
+    derived: DerivedField | None, text: str, label_positions: list[int], wanted: set[float],
+) -> list[NumberMention]:
+    """The durations of `text` that need converting, as mentions of the derived field's own unit (D71).
+
+    "3 שנים" states 36 for a field of months, and so do "שנה" (beside a word of the field: "ותק של שנה") and
+    the sum "שנה וארבעה חודשים" states 16. The unit of the field is its derivation (`months_since`); a plain number field
+    has none, so nothing is converted. Only values in `wanted` (the thresholds the predicate could be worded with)
+    are produced; a number already in the field's unit is found by the ordinary check.
+    """
+    target = _UNIT_OF.get(derived.derivation) if derived is not None else None
+    out = []
+    for duration in find_durations(text) if target else []:
+        if duration.kind == "plain" and duration.unit == target:
+            continue
+        if duration.kind == "bare" and not any(
+            abs(duration.start - position) <= _NEAR_TOKENS for position in label_positions
+        ):
+            continue  # a bare "שנה" counts as one year only beside a word of the field
+        low, high = _converted(duration.value, duration.unit, target)
+        out.extend(NumberMention(value, duration.start, duration.end) for value in wanted if low <= value <= high)
+    return out
+
+
 def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str) -> bool:
     """Whether the (already valid) predicate's condition is named in `quote`, by cheap textual signs.
 
@@ -447,7 +491,9 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     "certificate still valid") also needs it within a few words of a word of the field, and 0 may
     be a negation there ("אין לו ילדים"); a field word alone states no number. Date predicates
     need the year, or, when compared with `as_of` ("a certificate still valid"), a word of the field
-    like an enum's. The check is a floor, not a proof: it catches a quote that never mentions the
+    like an enum's. A derived field of months, years or days also takes a time given in another unit
+    ("3 שנים" for 36 months; D71). A count field whose schema lists `positive_aliases` ("הורה" for a
+    number of children) takes any of them for "at least 1". The check is a floor, not a proof: it catches a quote that never mentions the
     condition, and wrongly rejects a condition the quote words with a synonym the schema does not
     list (add it to `aliases`).
     """
@@ -472,7 +518,12 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
         for value in values:
             number = _parse_number(value)
             near = (number - 1, number, number + 1) if predicate.op in _ORDERED else (number,)
-            if any(_number_is_stated(candidate, mentions, tokens, label_positions) for candidate in near):
+            reachable = [*mentions, *_in_field_unit(derived, text, label_positions, set(near))]
+            if any(_number_is_stated(candidate, reachable, tokens, label_positions) for candidate in near):
+                return True
+            if item is not None and _is_at_least_one(predicate.op, number) and any(
+                _words_in(form, words) for form in item.positive_aliases
+            ):
                 return True
         return False
     if kind == "date" and AS_OF not in values:
@@ -483,6 +534,11 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
         return False
     words_by_value = _value_words(item, values)
     return any(_value_named(value, words_by_value, words) for value in values)
+
+
+def _is_at_least_one(op: str, number: float) -> bool:
+    """Whether `op number` says "at least one" of a count: gte 1 or gt 0."""
+    return (op, number) in {("gte", 1), ("gt", 0)}
 
 
 def _compare(op: str, actual: Any, expected: Any) -> bool:

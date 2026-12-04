@@ -428,3 +428,16 @@ def test_same_as_keeps_two_fields_that_describe_one_thing_consistent():
     assert fix({"status": "divorced", "tash": "wed"}, "tash")["status"] == "married"
     assert fix({"status": "married"}, "status") == {"status": "married"}  # nothing invented
     assert fix({"tash": "split", "reserve": True}, "tash") == {"tash": "split", "reserve": True}
+
+
+def test_positive_aliases_are_for_number_fields_and_leave_the_fingerprint_alone():
+    """They only feed the quote check, which runs on every load, so editing them must not re-extract (D71)."""
+    number = {"key": "kids", "label": "מספר ילדים", "type": "number"}
+    plain = ProfileSchema.model_validate({"fields": [number]})
+    aliased = ProfileSchema.model_validate({"fields": [{**number, "positive_aliases": ["הורה"]}]})
+    assert schema_errors(aliased) == [] and schema_fingerprint(aliased) == schema_fingerprint(plain)
+    on_enum = ProfileSchema.model_validate({"fields": [
+        {"key": "e", "label": "x", "type": "enum", "values": ["a", "b"], "positive_aliases": ["w"]}]})
+    assert any("positive_aliases applies only to number fields" in error for error in schema_errors(on_enum))
+    blank = ProfileSchema.model_validate({"fields": [{**number, "positive_aliases": [" "]}]})
+    assert any("positive_aliases must be nonempty words" in error for error in schema_errors(blank))

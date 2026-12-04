@@ -58,6 +58,10 @@ class ProfileField(BaseModel):
     # predicates and personas still use only `values` and the label.
     aliases: dict[str, list[str]] = Field(default_factory=dict, description="Enum value -> other words for it")
     label_aliases: list[str] = Field(default_factory=list, description="Other words for the field itself")
+    # Number fields only: words that state the count is at least 1 without a number ("הורה" for a number of
+    # children). The quote check takes one of them for gte 1 / gt 0 on this field (D71). They never reach the
+    # rule prompt, so they are left out of the schema fingerprint (`schema_fingerprint`).
+    positive_aliases: list[str] = Field(default_factory=list, description="Number only: words that state at least 1")
     # What the field holds and what it can decide, in the database's words (D59). Rule extraction shows
     # it beside the label, so a concept the documents name ("lone soldier") is expressed through the
     # field that determines it before it is given up as unexpressed.
@@ -191,6 +195,10 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
             errors.append(f"{name}: label is empty")
         if item.user_label and not item.user_label.strip():
             errors.append(f"{name}: user_label must be empty or text")
+        if item.positive_aliases and item.type != "number":
+            errors.append(f"{name}: positive_aliases applies only to number fields")
+        if any(not word.strip() for word in item.positive_aliases):
+            errors.append(f"{name}: positive_aliases must be nonempty words")
         if item.absent_means == "none" and item.use != "condition":
             errors.append(f"{name}: absent_means applies only to condition fields")
         if item.type == "enum":
@@ -396,9 +404,14 @@ def load_profile_schema(path: Path) -> ProfileSchema:
     return schema
 
 
+# Keys that only the quote check reads (it runs on every load): editing them re-extracts nothing.
+_VALIDATION_ONLY = {"fields": {"__all__": {"positive_aliases"}}}
+
+
 def schema_fingerprint(schema: ProfileSchema) -> str:
     """Stable identity of the schema, for the cache keys of stages that read it."""
-    canonical = json.dumps(schema.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)
+    dump = schema.model_dump(mode="json", exclude=_VALIDATION_ONLY)
+    canonical = json.dumps(dump, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 

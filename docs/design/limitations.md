@@ -89,3 +89,11 @@ mitigate them.
    lacks) is not found. The quote-span merge counts two contradictions of one passage in different samples as one
    claim. The default of two samples and the cost per selected row are estimates from the v5 numbers and were not
    measured live.
+15. **The quote check is a floor with known false rejections (D70, D71).** It still rejects a correct condition
+   that the quote words with a synonym the schema does not list, a calendar ordinal ("שנת הקבע השנייה" for 12 months or
+   more), a fraction ("שנה וחצי"), a sum of units other than year plus months or week plus days, a bare "שנה" that
+   stands more than three words from a word of the field, and a plural noun that says "more than one" ("ילדים" for
+   `numberOfChildren gte 2`). Time units convert only for derived fields (their unit is the derivation), and a
+   calendar month or year converted to days covers a range (28 to 31, 365 to 366). `positive_aliases` and `aliases`
+   are a word list in the schema: "הורה" matches "הורים" by stem too, so a quote about someone's parents passes for
+   `numberOfChildren gte 1`. The check is the only guard against that; read the rules that use such a field.

@@ -161,7 +161,10 @@ def test_a_gender_alias_sharing_a_stem_names_only_its_own_value():
     assert stated("זכר", "חייל בקבע זכאי") and not stated("נקבה", "חייל בקבע זכאי")
     assert stated("נקבה", "חיילת בקבע זכאית") and not stated("זכר", "חיילת בקבע זכאית")
     assert stated("זכר", "לחייל בקבע") and not stated("נקבה", "לחייל בקבע")  # prefixes still ignored
-    assert not stated("זכר", "חיילים בקבע זכאים") and not stated("נקבה", "חיילים בקבע זכאים")  # a plural names neither
+    assert stated("זכר", "חיילים בקבע זכאים") and not stated("נקבה", "חיילים בקבע זכאים")  # the regular plural keeps its gender (D71)
+    assert stated("נקבה", "חיילות בקבע זכאיות") and not stated("זכר", "חיילות בקבע זכאיות")
+    assert stated("זכר", "לחיילים בקבע") and stated("נקבה", "הוראות לחיילות")  # prefixes still ignored
+    assert not stated("זכר", "חיילי קבע") and not stated("נקבה", "חיילי קבע")  # a construct form names neither
     assert stated("זכר", "חייל וחיילת") and stated("נקבה", "חייל וחיילת")
 
 
@@ -839,3 +842,56 @@ def test_label_words_still_count_against_unrelated_fields():
     assert not predicate_stated(schema, certificate, "תאריך תפוגת האשרה קרוב")  # only words the other expiry date shares
     assert predicate_stated(schema, visa, "תאריך תפוגת האשרה קרוב")
     assert not predicate_stated(schema, visa, "חייל בודד זכאי ליום סידורים")
+
+
+def _duration_schema() -> ProfileSchema:
+    return ProfileSchema.model_validate({
+        "fields": [
+            {"key": "entry", "label": "תאריך כניסה לקבע", "type": "date", "date_format": "%d/%m/%Y"},
+            {"key": "discharge", "label": "תאריך שחרור מהצבא", "type": "date", "date_format": "%d/%m/%Y"},
+            {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},
+            {"key": "children", "label": "מספר ילדים", "type": "number", "positive_aliases": ["הורה"]},
+        ],
+        "derived": [
+            {"key": "tenure_months", "label": "ותק בקבע בחודשים", "source": "entry", "derivation": "months_since"},
+            {"key": "tenure_years", "label": "ותק בקבע בשנים", "source": "entry", "derivation": "years_since"},
+            {"key": "left_days", "label": "ימים עד שחרור", "source": "discharge", "derivation": "days_until"},
+        ],
+    })
+
+
+@pytest.mark.parametrize("key, op, value, quote, stated", [
+    ("tenure_months", "gte", "36", "בעל ותק של 3 שנים בקבע", True),  # years for a field of months
+    ("tenure_months", "gte", "36", "בעל ותק של שלוש שנים בקבע", True),
+    ("tenure_months", "gte", "24", "ותק של שנתיים לפחות", True),
+    ("tenure_months", "gt", "35", "בעל ותק של 3 שנים בקבע", True),  # the neighbour rule works after converting
+    ("tenure_months", "gte", "38", "בעל ותק של 3 שנים בקבע", False),
+    ("tenure_months", "gte", "48", "בעל ותק של 3 שנים בקבע", False),
+    ("tenure_months", "gte", "12", "ותק של שנה בקבע לפחות", True),  # a bare "שנה" is one year beside a word of the field
+    ("tenure_months", "gte", "12", "מענק פעם בשנה לבעלי ותק", False),  # "per year" is no length of time
+    ("tenure_months", "gte", "12", "ותק קצר ולכן אחרי שנה אחת של מחלה", False),  # a year far from the field word
+    ("tenure_months", "gte", "16", "ותק של שנה וארבעה חודשים לפחות", True),  # a sum
+    ("tenure_months", "gte", "45", "ותק של 3 שנים ו-9 חודשים", True),
+    ("tenure_months", "lt", "6", "ותק של פחות מששת החודשים הראשונים", True),
+    ("tenure_years", "gte", "3", "בעל ותק של 36 חודשים", True),  # months for a field of years
+    ("tenure_years", "gte", "3", "בעל ותק של 40 חודשים", False),
+    ("left_days", "lte", "14", "נותרו שבועיים לשחרור", True),  # weeks for a field of days
+    ("left_days", "lte", "7", "נותר שבוע לשחרור", True),
+    ("left_days", "lte", "365", "נותרה שנה לשחרור", True),  # calendar units cover a range of days
+    ("left_days", "lte", "400", "נותרה שנה לשחרור", False),
+    ("children", "gte", "36", "ילדים בגיל 3 שנים", False),  # a field with no unit of time converts nothing
+])
+def test_a_time_given_in_another_unit_states_the_derived_field_s_number(key, op, value, quote, stated):
+    assert predicate_stated(_duration_schema(), RulePredicate(key=key, op=op, values=[value]), quote) is stated
+
+
+@pytest.mark.parametrize("op, value, quote, stated", [
+    ("gte", "1", "הורה לילד זכאי", True),  # the schema lists "הורה" as a word that states a parent
+    ("gte", "1", "הורים לילדים זכאים", True),  # by stem
+    ("gt", "0", "הורה לילד זכאי", True),
+    ("gte", "2", "הורה לילד זכאי", False),  # "at least 1" only
+    ("eq", "0", "הורה לילד זכאי", False),
+    ("gte", "1", "משפחה עם ילד זכאית", False),  # the label word alone still states no number
+])
+def test_a_positive_alias_states_at_least_one(op, value, quote, stated):
+    assert predicate_stated(_duration_schema(), RulePredicate(key="children", op=op, values=[value]), quote) is stated

@@ -71,8 +71,14 @@ persona, and the does-not-apply answer says the user has no such record. The rul
 **Aliases.** The documents rarely print the platform's label or value: they say "מוסלמית" for
 `Islamic` or "גברים" for `זכר`. `aliases` and `label_aliases` list those words; the rule prompt shows
 them (`also_called`), the prefilter counts them as field terms and the quote check accepts them. They
-are compared by stem, so "חייל" and "חיילת" (one stem) cannot separate male from female: use words
-that differ ("גבר", "נשים"). A gender-neutral quote ("חייל/חיילת") rightly fails the check. The
+are compared by stem, so "חייל" and "חיילת" (one stem) tell the values apart only by their exact word or its
+regular plural of the same gender (`hebrew_text.plural_forms`: חיילים is `זכר`, חיילות is `נקבה`, D71); a
+construct form ("חיילי קבע") or a gender-neutral quote ("חייל/חיילת") names neither and rightly fails the check.
+The aliases themselves belong in the schema: "חייל" for `זכר` and "חיילת" for `נקבה` are the owner's call, since
+a document that says "חייל" of everyone does not state a gender. A number field may also list `positive_aliases`
+(`["הורה"]` for a number of children): words that state "at least 1" without a number, so `gte 1` or `gt 0` passes the
+quote check on them (D71). They never reach the prompt and are left out of the schema fingerprint, since only the
+quote check reads them. The
 stem comparison is loose for short words ("אישה" would match "אישור"), so prefer aliases of four
 letters or fewer only when they are unambiguous ("אשה"), and review accepted rules.
 
@@ -206,14 +212,16 @@ The quote check is a floor, not a proof, and is cheap on purpose: an enum predic
 distinctive label words (those no unrelated field's label uses; a date field and the derived "days until" field
 computed from it share their words and do not count against each other, D70) or a listed value or alias, a boolean the label, a number or derived predicate
 the number as digits or as a Hebrew number word (`hebrew_text.py`: שנתיים, שש, עשרים ושלוש; for an
-ordered operator also its neighbour, since "מעל 24" is `gte 25`), a date the year. A threshold of 0 or
+ordered operator also its neighbour, since "מעל 24" is `gte 25`; a derived field of months, years or days also
+takes a time given in another unit, "3 שנים" for 36 months, "שנה וארבעה חודשים" for 16, `hebrew_text.find_durations`
+and `conditions._in_field_unit`, D71), a date the year. A threshold of 0 or
 1 must also stand within three words of a word of the field ("ילד אחד", "אין לו ילדים"; D26): the
 field word alone no longer states it, which had accepted a paragraph that merely mentions a child for
 `numberOfChildren >= 1`. Thresholds of 2 or more may stand anywhere, since quotes like "מי שמלאו לו 18"
 do not repeat the field word. Words are compared by stem
 (Hebrew prefixes and plural endings ignored), except that a word whose stem fits the aliases of two
-values (חייל for זכר, חיילת for נקבה) names a value only as that value's exact word, so a plural
-or a gender-neutral "חיילים" names neither gender. Known false rejections: a synonym the schema does
+values (חייל for זכר, חיילת for נקבה) names a value only as that value's exact word or its regular
+plural of the same gender (חיילים, חיילות), so a construct form or a gender-neutral quote names neither gender. Known false rejections: a synonym the schema does
 not list (the text says "גברים", the value is `זכר`), a number written as a fraction or an ordinal,
 and a table row naming the value only by a
 section heading. Synonyms are now covered by schema `aliases` (section 22.2). On the 44 candidates cached from the pilot (made with the older prompt, which did
