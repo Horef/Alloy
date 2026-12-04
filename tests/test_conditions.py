@@ -1044,3 +1044,34 @@ def test_a_persona_never_stands_on_the_gap_of_two_touching_bands_as_a_counterexa
         counterexamples = [derive(schema, item.persona.profile, AS_OF)["age"] for item in personas if item.role.endswith("violates")]
         assert counterexamples and 35 not in counterexamples
         assert all(evaluate_rule(schema, rule, item.persona.profile, AS_OF) is not None for item in personas if item.role != "missing")
+
+
+def test_the_clarify_persona_of_a_rule_is_missing_a_field_the_chatbot_may_ask_for_never_a_no_record_one():
+    """D75: with a certificate date (absent = no record) read first, the rule once got no clarify persona at all."""
+    schema = _record_schema()
+    rule = _rule(("cert", "gte", ["as_of"]), ("kind", "eq", ["קבע"]), exclusive=True)
+    personas, skipped = _personas_for(rule, schema)
+    assert skipped is None
+    missing = [item for item in personas if item.role == "missing"]
+    assert [item.variable for item in missing] == ["kind"]
+    assert "kind" not in missing[0].persona.profile and "cert" in missing[0].persona.profile
+    assert evaluate_rule(schema, rule, missing[0].persona.profile, AS_OF) is None
+    unknown = _personas_for(rule, _record_schema("unknown"))[0]
+    assert [item.variable for item in unknown if item.role == "missing"] == ["cert", "kind"]  # unchanged where absence is unknown
+    only_certificate = _rule(("cert", "gte", ["as_of"]))
+    assert not [item for item in _personas_for(only_certificate, schema)[0] if item.role == "missing"]
+
+
+def test_an_any_of_of_a_no_record_field_and_an_askable_one_gets_a_clarify_persona_for_the_askable_field():
+    schema = _schema(fields=[
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע", "מילואים"]},
+        {"key": "cert", "label": "תאריך תפוגת תעודה", "type": "date", "absent_means": "none"},
+    ], derived=[])
+    rule = _rule().model_copy(update={"when": [], "any_of": [AnyOf(predicates=[
+        RulePredicate(key="kind", op="eq", values=["קבע"]), RulePredicate(key="cert", op="gte", values=["as_of"]),
+    ])]})
+    personas, skipped = _personas_for(rule, schema)
+    assert skipped is None
+    missing = [item for item in personas if item.role == "missing"]
+    assert [item.variable for item in missing] == ["kind"]
+    assert "cert" not in missing[0].persona.profile and evaluate_rule(schema, rule, missing[0].persona.profile, AS_OF) is None

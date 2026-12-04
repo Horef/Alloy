@@ -251,6 +251,12 @@ def _variables(schema: ProfileSchema, rule: ProfileRule) -> dict[str, list[RuleP
     return groups
 
 
+def _is_no_record_field(schema: ProfileSchema, key: str) -> bool:
+    """Whether the field's absence means "no such record" (`absent_means = "none"`, D66): it is never asked for."""
+    item = schema.field(key)
+    return item is not None and item.use == "condition" and item.absent_means == "none"
+
+
 def _alternative_updates(
     schema: ProfileSchema, predicate: RulePredicate, base: dict[str, Any], as_of: dt.date, rule: ProfileRule,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str]:
@@ -472,17 +478,19 @@ def rule_personas(
         for plan, group in zip(plans, rule.any_of):  # every alternative fails: the group is violated
             if plan.violated is not None:
                 specs.append(("violates", decisive_fields(schema, rule.model_copy(update={"when": [], "any_of": [group]}))[0], {**all_sat, **plan.violated}))
+    askable = [variable for variable in variables if not _is_no_record_field(schema, variable)]  # D75
     if variables:
         first, rest = variables[0], variables[1:]
         if first in viol and rule.exclusive:
             specs.append(("violates", first, {**all_sat, **viol[first]}))
-        specs.append(("missing", first, {**all_sat, **missing(first)}))
+        if askable:  # the chatbot asks only for a field whose absence is unknown, never for a "no record" one (D75)
+            specs.append(("missing", askable[0], {**all_sat, **missing(askable[0])}))
         if first in absent and rule.exclusive:
             specs.append(("violates", first, {**all_sat, **absent[first]}))
     else:
         rest = []
         fields = decisive_fields(schema, rule)
-        specs.append(("missing", fields[0], {**all_sat, **{key: _UNSET for key in fields}}))
+        specs.append(("missing", next((key for key in fields if not _is_no_record_field(schema, key)), fields[0]), {**all_sat, **{key: _UNSET for key in fields}}))
     for variable in variables:
         if variable in edges:
             if "sat" in edges[variable]:
@@ -494,7 +502,7 @@ def rule_personas(
             specs.append(("violates", variable, {**all_sat, **viol[variable]}))
         if variable in absent and rule.exclusive:
             specs.append(("violates", variable, {**all_sat, **absent[variable]}))
-        if rule.exclusive:  # one clarification per non-exclusive rule is enough
+        if rule.exclusive and variable in askable and variable != askable[0]:  # one clarification per non-exclusive rule is enough
             specs.append(("missing", variable, {**all_sat, **missing(variable)}))
 
     fingerprint = schema_fingerprint(schema)

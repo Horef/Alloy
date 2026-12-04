@@ -68,6 +68,13 @@ persona, and the does-not-apply answer says the user has no such record. The rul
 `when_absent`. It is a claim about the platform, set per field only where the database description says so
 (limitations item 13).
 
+**Clarifications skip no-record fields (D75).** A field with `absent_means = "none"` is never asked for. Every
+place that builds a clarification checks the schema, not a field name: `rule_personas` builds the `missing` persona
+on the first field the chatbot may ask for (before, a rule whose first field was a no-record certificate got no
+clarify persona at all, because the persona without the certificate was decided, not missing), and
+`personal_questions.clarification_for` leaves such a field out of "אני צריך לדעת: ..." (an `any_of` of a city and a
+certificate date asked for both; the date is empty exactly when there is no certificate, so only the city is asked).
+
 **Aliases.** The documents rarely print the platform's label or value: they say "מוסלמית" for
 `Islamic` or "גברים" for `זכר`. `aliases` and `label_aliases` list those words; the rule prompt shows
 them (`also_called`), the prefilter counts them as field terms and the quote check accepts them. They

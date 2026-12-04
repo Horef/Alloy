@@ -331,3 +331,18 @@ def test_a_no_record_counterexample_is_answered_with_its_own_absence():
     refused = [q for q in result.questions if q.persona_verdict == "does_not_apply" and "cert" not in personas[q.persona_id].profile]
     assert len(refused) == 1 and "תאריך תפוגת תעודה שלך: אין רשומה כזו" in refused[0].expected_answer
     assert not [q for q in result.questions if q.persona_verdict == "clarify"]  # nothing to ask: no record is a known answer
+
+
+def test_a_clarification_never_asks_for_a_field_whose_absence_means_no_record():
+    """D75: an `any_of` of a city and a certificate date asked for both; the date is empty exactly when there is no certificate."""
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+        {"key": "cert", "label": "תאריך תפוגת תעודה", "type": "date", "absent_means": "none"},
+    ]})
+    rule = RULE.model_copy(update={"when": [], "any_of": [AnyOf(predicates=[
+        RulePredicate(key="kind", op="eq", values=["קבע"]), RulePredicate(key="cert", op="gte", values=["as_of"]),
+    ])]})
+    result = _build(FakeLLM(), rule=rule, schema=schema, personas_per_rule=8)
+    clarify = [q for q in result.questions if q.persona_verdict == "clarify"]
+    assert clarify and all(q.expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: סוג שירות." for q in clarify)
+    assert not any("תעודה" in q.expected_answer for q in clarify)

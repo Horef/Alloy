@@ -81,7 +81,8 @@ mitigate them.
    description ("empty means no valid certificate"); if the platform can also leave such a date empty for "not
    sent", a does-not-apply answer for that user is wrong and no clarify persona tests the case. Dates whose
    absence is undocumented stay `unknown`. An absent date also cannot say "the certificate expired": that is a
-   present, lapsed date.
+   present, lapsed date. No clarification asks for such a field (D75), so a rule whose every decisive field is
+   a no-record field has no clarify question.
 14. **The judge samples vote on claims only (E2, D67).** Extra samples of an uncertain row contribute contradicted
    claims; the row's counts, reference-claim marks, scope and `requires_verification` stay the first judge's. The
    run-to-run noise in those (the `partial_*` family, where most of the superseded D20 vote's disagreements were) is no longer

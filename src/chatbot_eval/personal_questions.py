@@ -200,11 +200,13 @@ def clarification_for(schema: ProfileSchema, rule: ProfileRule, persona: Persona
     """The follow-up that asks for exactly the decisive fields the persona's profile lacks (built from their labels).
 
     `decision` is the draft's phrase for what those fields settle ("אם מגיע לך מענק דיור"); without one
-    the sentence names only the fields.
+    the sentence names only the fields. A field whose absence means "no such record" (`absent_means`, D66) is
+    never asked for: the platform leaves it empty exactly when there is nothing to tell, so the empty field is
+    already an answer (D75).
     """
     labels = []
     for key in decisive_fields(schema, rule):
-        if profile_value(persona.profile, key) is None:
+        if profile_value(persona.profile, key) is None and not no_record(schema, key, persona.profile):  # D75
             labels.append(user_label(schema.field(key), key))
     purpose = f"לקבוע {' '.join(decision.split())}" if decision.strip() else "לענות לך"
     return f"כדי {purpose} אני צריך לדעת: {', '.join(labels)}."
