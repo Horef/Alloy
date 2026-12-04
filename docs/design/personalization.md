@@ -172,7 +172,10 @@ more single predicates]}`: the rule holds when all of `when` hold and every grou
 holds (conjunctive normal form; `when` may be empty). `evaluate_any_of` is three-valued like `evaluate_predicates`:
 a group holds when one predicate does, fails when all do, and is undecided when none holds and a field it reads
 is missing. A group needs two predicates (`invalid_any_of`) and every predicate must pass the same checks as one
-of `when`, including being named in the quote; one enum field with several values stays a single `in`. Rule ids,
+of `when`, including being named in the quote; one enum field with several values stays a single `in`. An alternative is
+one claim of its own, so an enum alternative passes the quote check only when the field's label words are in the quote or
+EVERY value it lists is named (`predicate_stated(..., alternative=True)`, D73): a rule that listed a partner's relation
+(four values, one of them in the quote) as a stand-in for "a partner or child with a disability" no longer passes. Rule ids,
 `normalized_conditions` (a group is one entry, alternatives sorted) and `_same_rule` read the groups, so copies of
 one "or" merge whatever the order; a rule without groups keeps its old id. `decisive_fields`, near-value checks and
 the draft prompt (one line "any one of: ... | ...") read every predicate. Personas (`rule_personas`): `satisfies`

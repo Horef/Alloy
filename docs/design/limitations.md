@@ -99,3 +99,9 @@ mitigate them.
    calendar month or year converted to days covers a range (28 to 31, 365 to 366). `positive_aliases` and `aliases`
    are a word list in the schema: "הורה" matches "הורים" by stem too, so a quote about someone's parents passes for
    `numberOfChildren gte 1`. The check is the only guard against that; read the rules that use such a field.
+16. **Alternatives are checked by their words only (D73).** An `any_of` alternative passes when its words are in the
+   quote, so a quote that lists benefits and names a service type in a parenthesis ("המרות שירות (חובה בתנאי קבע)")
+   still gives the alternative "service type is that value": a lexical check cannot tell a converted service from a
+   service type, and the alternatives of a bulleted list are not told from a condition. Only alternatives whose enum
+   values the quote does not name are rejected. Rules with an `any_of` and an unexpressed condition give no questions,
+   so such a rule is a wrong entry in `rules.jsonl`, not a wrong question.

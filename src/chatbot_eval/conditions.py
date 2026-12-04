@@ -479,7 +479,7 @@ def _in_field_unit(
     return out
 
 
-def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str) -> bool:
+def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str, *, alternative: bool = False) -> bool:
     """Whether the (already valid) predicate's condition is named in `quote`, by cheap textual signs.
 
     Words are compared by stem, so Hebrew prefixes and plural endings do not matter. Enum
@@ -495,7 +495,9 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     ("3 שנים" for 36 months; D71). A count field whose schema lists `positive_aliases` ("הורה" for a
     number of children) takes any of them for "at least 1". The check is a floor, not a proof: it catches a quote that never mentions the
     condition, and wrongly rejects a condition the quote words with a synonym the schema does not
-    list (add it to `aliases`).
+    list (add it to `aliases`). An `alternative` (a predicate of an `any_of` group, D73) is one claim of its
+    own, so an enum alternative needs the field's label words or EVERY listed value named in the quote: one
+    named value of an `in` list does not state the others (a partner's relation as a proxy for a disability).
     """
     text = quote_normalized(quote)
     words = set(long_words(text))
@@ -533,7 +535,8 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     if kind != "enum":
         return False
     words_by_value = _value_words(item, values)
-    return any(_value_named(value, words_by_value, words) for value in values)
+    named = [_value_named(value, words_by_value, words) for value in values]
+    return all(named) if alternative else any(named)
 
 
 def _is_at_least_one(op: str, number: float) -> bool:
@@ -808,7 +811,7 @@ def validate_candidate(
         return None, "quote_not_verbatim", False
     if not all(predicate_stated(schema, predicate, candidate.quote) for predicate in candidate.when):
         return None, "condition_not_in_quote", False
-    if not all(predicate_stated(schema, p, candidate.quote) for group in candidate.any_of for p in group.predicates):
+    if not all(predicate_stated(schema, p, candidate.quote, alternative=True) for group in candidate.any_of for p in group.predicates):
         return None, "condition_not_in_quote", False
 
     def clean(p: RulePredicate) -> RulePredicate:

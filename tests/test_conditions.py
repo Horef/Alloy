@@ -945,3 +945,38 @@ def test_personas_stay_off_an_edge_that_a_neighbour_with_other_conditions_shares
             profile = item.persona.profile
             met = evaluate_rule(schema, up_to, profile, AS_OF) and evaluate_rule(schema, from_35, profile, AS_OF)
             assert not met, f"{item.role} meets both bands at age {derive(schema, profile, AS_OF)['age']}"
+
+
+def test_an_enum_alternative_needs_every_listed_value_named_or_its_label_stated():
+    """D73: a partner's relation listed as a proxy for "a partner or child with a disability" named only one of its values."""
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "relation", "label": "קרבה לבן זוג", "type": "enum", "values": ["בעל", "אישה", "ידוע בציבור"]},
+        {"key": "disabled", "label": "ילד בעל מוגבלות", "type": "bool"},
+        {"key": "lone", "label": "חייל בודד", "type": "bool"},
+    ]})
+    quote = "בן זוג ידוע בציבור או ילד בעל מוגבלות זכאים לרכב"
+    chunk = Chunk("a.md#chunk-1", "a.md", "document", quote)
+    disabled = RulePredicate(key="disabled", op="eq", values=["true"])
+
+    def reason(*values: str, op: str = "in", where: str = "any_of") -> str | None:
+        predicate = RulePredicate(key="relation", op=op, values=list(values))
+        groups = {"when": [predicate], "any_of": []} if where == "when" else {"when": [], "any_of": [AnyOf(predicates=[predicate, disabled])]}
+        candidate = _candidate(quote=quote, consequence="זכאי לרכב").model_copy(update=groups)
+        return validate_candidate(candidate, chunk, schema, "fp")[1]
+
+    assert reason("ידוע בציבור", op="eq") is None  # the one value it lists is named
+    assert reason("בעל", "אישה", "ידוע בציבור") == "condition_not_in_quote"  # two values the quote never names
+    assert reason("ידוע בציבור", "אישה") == "condition_not_in_quote"  # naming one of them is not enough
+    assert reason("בעל", "אישה", "ידוע בציבור", where="when") is None  # a plain condition keeps the looser check
+
+
+def test_an_alternative_stated_by_its_label_needs_no_value_named():
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "celiac", "label": "צליאק", "type": "enum", "values": ["מאושר", "בבדיקה"]},
+        {"key": "food", "label": "רגישות למזון", "type": "enum", "values": ["מאושר", "בבדיקה"]},
+    ]})
+    quote = "חיילים עם רגישות למזון או צליאק זכאים להסדרי הזנה"
+    chunk = Chunk("a.md#chunk-1", "a.md", "document", quote)
+    group = AnyOf(predicates=[RulePredicate(key="food", op="in", values=["מאושר", "בבדיקה"]), RulePredicate(key="celiac", op="eq", values=["מאושר"])])
+    candidate = _candidate(quote=quote, consequence="זכאים להסדרי הזנה").model_copy(update={"when": [], "any_of": [group]})
+    assert validate_candidate(candidate, chunk, schema, "fp")[1] is None
