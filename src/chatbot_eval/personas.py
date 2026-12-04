@@ -32,7 +32,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .conditions import AS_OF, ProfileRule, RulePredicate, band_edge_conflicts, evaluate_predicates
+from .conditions import AS_OF, ProfileRule, RulePredicate, band_edge_conflicts, evaluate_predicates, near_value_conflicts
 from .profiles import (
     ProfileField, ProfileSchema, apply_constraints, derive, profile_errors, render_user_info, schema_fingerprint,
 )
@@ -318,6 +318,9 @@ def rule_personas(
     A persona sitting exactly on an edge that `other_rules` share with this rule (`band_edge_conflicts`,
     D57) is never used as one that meets the rule: both bands would claim it. If every value that meets
     the rule is such an edge the rule is skipped as `band_edge_conflict`.
+    A persona holding an enum value that the schema's `covered_by` says one of the rule's values usually
+    covers (`near_value_conflicts`, D61) is never used for any role: the documents do not say whether the
+    rule reaches it, so it is neither an "applies" persona nor a counterexample.
     """
     groups = _variables(schema, rule)
     rng = random.Random(f"{seed}:{rule.id}")
@@ -335,6 +338,8 @@ def rule_personas(
             verdict = evaluate_predicates(schema, predicates, profile, as_of)
             if verdict is None:
                 continue
+            if any(key == variable for key, _, _ in near_value_conflicts(schema, rule, profile)):
+                continue  # a value the rule's value usually covers is neither side (D61)
             if verdict and other_rules and band_edge_conflicts(schema, rule, profile, as_of, other_rules, decided=False):
                 clashing.add(variable)
                 continue
@@ -377,6 +382,10 @@ def rule_personas(
         if len(out) >= limit:
             break
         profile = apply_constraints(schema, _apply(base, updates), set(updates), as_of)
+        if near_value_conflicts(schema, rule, profile):
+            if role == "satisfies":
+                return [], "near_value_conflict"
+            continue
         if wanted[role] and other_rules and band_edge_conflicts(schema, rule, profile, as_of, other_rules):
             if role == "satisfies":
                 return [], "band_edge_conflict"

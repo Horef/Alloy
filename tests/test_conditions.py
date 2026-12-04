@@ -8,7 +8,7 @@ from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.conditions import (
     ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
     evaluate_rule,
-    extract_rules, mentions_profile, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
+    extract_rules, mentions_profile, near_value_conflicts, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
     validate_candidate,
 )
 from chatbot_eval.documents import Chunk
@@ -618,3 +618,43 @@ def test_personas_for_an_as_of_rule_sit_on_both_sides_and_on_the_edge():
     verdicts = {item.role: evaluate_rule(schema, rule, item.persona.profile, AS_OF) for item in personas}
     assert verdicts["satisfies"] is True and verdicts["violates"] is False and verdicts["missing"] is None
     assert verdicts["boundary_satisfies"] is True and verdicts["boundary_violates"] is False
+
+
+def _near_schema() -> ProfileSchema:
+    return _schema(fields=[
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע", "מילואים בת קבע"],
+         "covered_by": {"מילואים בת קבע": ["קבע"]}},
+        {"key": "lone", "label": "חייל בודד", "type": "bool"},
+    ], derived=[])
+
+
+@pytest.mark.parametrize("op, values", [("eq", ["קבע"]), ("ne", ["קבע"]), ("in", ["קבע", "חובה"]), ("not_in", ["קבע"])])
+def test_a_value_a_rules_value_usually_covers_is_in_no_persona_role(op, values):
+    schema, rule = _near_schema(), _rule(("kind", op, values), ("lone", "eq", ["true"]))
+    personas, skipped = _personas_for(rule, schema)
+    assert skipped is None and personas
+    assert all(item.persona.profile.get("kind") != "מילואים בת קבע" for item in personas)
+    assert {item.role for item in personas} >= {"satisfies", "missing"}
+
+
+def test_a_rule_that_names_the_near_value_itself_may_use_it():
+    schema, rule = _near_schema(), _rule(("kind", "eq", ["מילואים בת קבע"]))
+    personas, _ = _personas_for(rule, schema)
+    assert next(item for item in personas if item.role == "satisfies").persona.profile["kind"] == "מילואים בת קבע"
+
+
+def test_near_value_conflicts_name_the_key_the_value_and_the_covering_value():
+    schema = _near_schema()
+    assert near_value_conflicts(schema, _rule(("kind", "eq", ["קבע"])), {"kind": "מילואים בת קבע"}) == [("kind", "מילואים בת קבע", "קבע")]
+    assert not near_value_conflicts(schema, _rule(("kind", "eq", ["קבע"])), {"kind": "חובה"})
+    assert not near_value_conflicts(schema, _rule(("kind", "eq", ["חובה"])), {"kind": "מילואים בת קבע"})
+    assert not near_value_conflicts(schema, _rule(("kind", "eq", ["קבע"])), {})
+
+
+def test_a_rule_whose_only_counterexample_is_a_near_value_gets_no_violating_persona_and_is_not_skipped():
+    schema = _schema(fields=[
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["קבע", "חובה", "מילואים בת קבע"],
+         "covered_by": {"מילואים בת קבע": ["קבע"]}},
+    ], derived=[])
+    personas, skipped = _personas_for(_rule(("kind", "in", ["קבע", "חובה"])), schema)
+    assert skipped is None and "violates" not in {item.role for item in personas}

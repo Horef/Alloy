@@ -171,6 +171,22 @@ def test_aliases_are_validated(field, message):
     assert any(message in error for error in schema_errors(schema))
 
 
+@pytest.mark.parametrize("field, message", [
+    ({"key": "e", "label": "x", "type": "enum", "values": ["a", "b", "c"], "covered_by": {"c": ["a"]}}, None),
+    ({"key": "e", "label": "x", "type": "enum", "values": ["a", "b"], "covered_by": {"z": ["a"]}}, "not one of the values"),
+    ({"key": "e", "label": "x", "type": "enum", "values": ["a", "b"], "covered_by": {"b": ["z"]}}, "names 'z'"),
+    ({"key": "e", "label": "x", "type": "enum", "values": ["a", "b"], "covered_by": {"b": []}}, "at least one value"),
+    ({"key": "e", "label": "x", "type": "enum", "values": ["a", "b"], "covered_by": {"b": ["b"]}}, "by itself"),
+    ({"key": "t", "label": "x", "type": "bool", "covered_by": {"a": ["b"]}}, "only enum fields take covered_by"),
+])
+def test_covered_by_is_validated_and_part_of_the_fingerprint(field, message):
+    schema = ProfileSchema.model_validate({"fields": [field]})
+    errors = schema_errors(schema)
+    assert (not errors) if message is None else any(message in error for error in errors)
+    plain = ProfileSchema.model_validate({"fields": [{k: v for k, v in field.items() if k != "covered_by"}]})
+    assert schema_fingerprint(plain) != schema_fingerprint(schema)
+
+
 def test_aliases_are_part_of_the_schema_fingerprint():
     plain = {"fields": [{"key": "e", "label": "x", "type": "enum", "values": ["a", "b"]}]}
     aliased = {"fields": [{"key": "e", "label": "x", "type": "enum", "values": ["a", "b"], "aliases": {"a": ["w"]}}]}

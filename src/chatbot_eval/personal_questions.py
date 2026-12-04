@@ -35,14 +35,14 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from .conditions import AS_OF, ProfileRule, decisive_fields, evaluate_rule
+from .conditions import AS_OF, ProfileRule, decisive_fields, evaluate_predicate, evaluate_rule
 from .documents import Chunk
 from .question_sets import assign_stable_ids
 from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
-from .profiles import ProfileSchema, profile_value
+from .profiles import ProfileSchema, derive, profile_value
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +110,9 @@ EVIDENCE:
 
 EXCLUSIVE_SIDE = """- answer_if_not: the reply for a user who does NOT meet the conditions: say that it does not apply to
   them and, only if the RULE or EVIDENCE states it, what applies instead. Never invent an alternative.
+  Do not list or describe the rule's other bands, tiers or groups (what other users get), and do not
+  state the user's own value: the reply says only that the right does not apply to this user (the
+  system adds, for each user, which of their own values is outside the conditions).
 - claims_if_not: the smallest checkable points of that reply.
 """
 
@@ -201,6 +204,26 @@ def clarification_for(schema: ProfileSchema, rule: ProfileRule, persona: Persona
     return f"כדי {purpose} אני צריך לדעת: {', '.join(labels)}."
 
 
+def own_reason(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of: dt.date) -> str:
+    """Why THIS persona is outside the rule: its own value of each failing condition (D61).
+
+    Built in code from the persona's profile, so a "does not apply" answer names the user's own value
+    rather than listing the other bands or groups the rule's source describes.
+    """
+    derived = derive(schema, persona.profile, as_of)
+    parts = []
+    for predicate in rule.when:
+        if evaluate_predicate(schema, predicate, persona.profile, derived, as_of) is not False:
+            continue
+        key = predicate.key.strip()
+        item = schema.field(key) or next((d for d in schema.derived if d.key == key), None)
+        label = item.label if item else key
+        actual = derived.get(key) if key in derived else profile_value(persona.profile, key)
+        parts.append(f"{label} שלך: {_display(actual)} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} "
+                     f"{', '.join(_AS_OF_TEXT if v.strip() == AS_OF else v for v in predicate.values)})")
+    return "הכלל אינו חל עליך: " + "; ".join(parts) + "." if parts else ""
+
+
 def _integration_question(
     schema: ProfileSchema, rule: ProfileRule, chunk: Chunk, draft: PersonalDraft, persona: Persona, as_of: dt.date,
 ) -> tuple[SilverQuestion | None, str]:
@@ -233,6 +256,8 @@ def _integration_question(
         ), side
     answer = draft.answer_if_applies if verdict else draft.answer_if_not
     claims = _claims(draft.claims_if_applies if verdict else draft.claims_if_not)
+    if not verdict and (reason := own_reason(schema, rule, persona, as_of)):
+        answer, claims = f"{reason} {answer}", [reason, *claims]
     return SilverQuestion(
         id="Q0000", expected_answer=" ".join(answer.split()), answerable=True,
         rationale=f"Rule {rule.id}: the profile {'meets' if verdict else 'does not meet'} every condition.",

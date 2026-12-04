@@ -6,7 +6,7 @@ from chatbot_eval.conditions import ProfileRule, RulePredicate, evaluate_rule
 from chatbot_eval.documents import Chunk
 from chatbot_eval.io import read_questions, write_questions
 from chatbot_eval.models import ExpectedBehavior, QuestionForm, QuestionType
-from chatbot_eval.personal_questions import BasicDraft, PersonalDraft, build_personal_questions, build_prompt, draft_error
+from chatbot_eval.personal_questions import BasicDraft, PersonalDraft, build_personal_questions, build_prompt, draft_error, own_reason
 from chatbot_eval.personas import synthesize_personas
 from chatbot_eval.profiles import ProfileSchema
 from chatbot_eval.review import write_review_file
@@ -64,7 +64,11 @@ def test_each_persona_gets_the_side_its_profile_decides_and_a_missing_field_gets
             assert question.expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: תאריך לידה." and "תאריך לידה" not in question.user_info
         else:
             assert question.expected_behavior == ExpectedBehavior.ANSWER
-            assert question.expected_answer == (DRAFT.answer_if_applies if verdict else DRAFT.answer_if_not)
+            if verdict:
+                assert question.expected_answer == DRAFT.answer_if_applies
+            else:  # the reply names this persona's own value first (D61), then the draft's wording
+                assert question.expected_answer == f"{own_reason(SCHEMA, RULE, persona, AS_OF)} {DRAFT.answer_if_not}"
+                assert question.expected_answer.startswith("הכלל אינו חל עליך: גיל שלך: ")
             assert question.reference_claims[-1] == DRAFT.general_rule_claim
     assert {"applies", "does_not_apply", "missing_field"} <= set(result.diagnostics["questions_by_side"])
     assert len({q.id for q in result.questions}) == len(result.questions)

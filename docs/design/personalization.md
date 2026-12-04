@@ -235,6 +235,21 @@ rule as `band_edge_conflict` when every satisfying value is such an edge. Person
 rule are unaffected: a profile outside one band cannot contradict it. The "safer" choice for an unavoidable
 conflict is no question rather than a guess; `build_personal_questions` passes all its rules.
 
+**Near values (D61).** A rule written for service type "קבע" usually also reaches "מילואים בת קבע", but the
+passage does not say so. The schema's per-field `covered_by` (`{"מילואים בת קבע" = ["קבע"]}`) declares that
+a value is usually covered by another. `conditions.near_value_conflicts` finds, for a profile, the
+predicates that name a covering value (any operator) while the profile holds the covered one and the
+rule does not name it. `rule_personas` never uses such a profile for any role: not as the persona that
+meets the rule (it might not), not as a counterexample (it might), so the rule's persona set avoids it
+and a rule with no other value is skipped as `near_value_conflict`.
+
+**Why a persona does not meet the rule (D61).** The draft's `answer_if_not` is one text for every
+persona outside the rule, and in round 5 it often described the rule's other bands rather than the
+user's own situation. The draft prompt now forbids listing other bands or groups and the user's own
+value, and `own_reason` adds, in code, a first sentence and claim for each persona: "הכלל אינו חל עליך:
+<label> שלך: <own value> (הכלל חל על <label> <operator> <values>)", from the persona's profile and
+the predicates that fail.
+
 **Questions.** One call per rule (`PersonalDraft`): the question, the answer if the rule applies,
 for an exclusive rule the answer if not, claims for each, and one general-rule claim. A draft is
 rejected when an answer or claims are missing or the question states the condition's value

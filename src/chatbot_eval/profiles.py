@@ -62,6 +62,11 @@ class ProfileField(BaseModel):
     # it beside the label, so a concept the documents name ("lone soldier") is expressed through the
     # field that determines it before it is given up as unexpressed.
     description: str = ""
+    # Enum only: value -> the values a rule written for one of them usually also covers ({"מילואים בת קבע":
+    # ["קבע"]}: a rule on "קבע" probably reaches the first value too). A persona holding such a value is
+    # never a counterexample to a rule that names the covering value, and never an "applies" persona for
+    # it: the documents do not say (D61).
+    covered_by: dict[str, list[str]] = Field(default_factory=dict, description="Enum value -> values whose rules usually cover it")
 
 
 class DerivedField(BaseModel):
@@ -189,6 +194,7 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
             else:
                 errors.append(f"{name}: only date and number fields take sample_values")
         errors += _alias_errors(item)
+        errors += _covered_by_errors(item)
     for item in schema.derived:
         source = schema.field(item.source)
         if not item.label.strip():
@@ -225,6 +231,25 @@ def _alias_errors(item: ProfileField) -> list[str]:
                 errors.append(f"{item.key}: alias {word.strip()!r} of {value!r} is itself a value")
             elif owner.setdefault(word.strip(), value) != value:
                 errors.append(f"{item.key}: alias {word.strip()!r} is given to both {owner[word.strip()]!r} and {value!r}")
+    return errors
+
+
+def _covered_by_errors(item: ProfileField) -> list[str]:
+    if not item.covered_by:
+        return []
+    if item.type != "enum":
+        return [f"{item.key}: only enum fields take covered_by"]
+    errors = []
+    for value, covering in item.covered_by.items():
+        if value not in item.values:
+            errors.append(f"{item.key}: covered_by names {value!r}, which is not one of the values")
+        if not covering:
+            errors.append(f"{item.key}: covered_by of {value!r} must list at least one value")
+        for other in covering:
+            if other == value:
+                errors.append(f"{item.key}: {value!r} cannot be covered by itself")
+            elif other not in item.values:
+                errors.append(f"{item.key}: covered_by of {value!r} names {other!r}, which is not one of the values")
     return errors
 
 

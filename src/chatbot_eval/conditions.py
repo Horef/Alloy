@@ -581,6 +581,30 @@ def band_edge_conflicts(
     return found
 
 
+def near_value_conflicts(schema: ProfileSchema, rule: ProfileRule, profile: dict) -> list[tuple[str, str, str]]:
+    """(key, the profile's value, the rule's value) where the profile holds a value the schema says the rule's value covers (D61).
+
+    A rule written for service type "קבע" usually also reaches "מילואים בת קבע" (`covered_by` of the field),
+    but the passage does not say so. A profile with such a value neither meets nor violates the rule with
+    certainty, so it is neither an "applies" nor a counterexample persona for it. A rule that names the
+    profile's own value is not ambiguous on that key.
+    """
+    found = []
+    for predicate in rule.when:
+        key = predicate.key.strip()
+        item = schema.field(key)
+        if item is None or item.type != "enum" or not item.covered_by:
+            continue
+        actual = profile_value(profile, key)
+        named = {value.strip() for value in predicate.values}
+        if actual is None or str(actual).strip() in named:
+            continue
+        for covering in item.covered_by.get(str(actual).strip(), []):
+            if covering in named:
+                found.append((key, str(actual).strip(), covering))
+    return found
+
+
 def decisive_fields(schema: ProfileSchema, rule: ProfileRule) -> list[str]:
     """Profile fields a rule reads, in order of first use; a derived key stands for its source field."""
     out: list[str] = []
