@@ -44,15 +44,24 @@ second pass is reported as a card ("טענות שגויות שנסתרו בבד�
 `quote_not_found`) and `false_claims_overturned_question_ids`; they are counts of claims, not a rate
 over rows, and the hallucination metrics already use the post-verification outcome.
 
-The second vote (D20) adds `second_vote_rows` (rows judged twice), `second_vote_calls`,
-`second_vote_errors`, `votes_disagree_count` and `votes_disagree_question_ids`, shown as a card
-("הצבעות שופט שלא תאמו", only when some row had a second vote). A row's details list both outcomes, and
-`evaluation_details.csv` has the columns "הצבעות השופט לא תאמו", "סיווגי ההצבעות" and "טענות שגויות
-לפי הצבעה" (both votes' false claims). Outcome metrics use the kept vote's outcome, so the mode that ran
-would otherwise decide the headline: `misinformation_band` (D34) recomputes the misinformation rate with
-every second-vote row kept at its harsher and at its more lenient vote (`harsher_*`, `lenient_*`,
-`uncertain_rows`, `denominator`; from `vote_outcomes`, so records from before D34 count too), and the
-card "טווח אי-ודאות של השופט" shows the range; `review-export` does not export evaluation rows, so it carries no vote data.
+Judge samples (E2, D67) add `judge_mode` (rows per judging contract, `claim_union` or `second_vote` for records
+written by the superseded D20 vote), `judge_sample_rows` (rows that got extra samples), `judge_sample_calls`,
+`judge_sample_errors` (failed extra calls), `judge_sample_triggers` (rows per trigger),
+`judge_sample_added_hallucination_count` and `_question_ids` (hallucination rows none of whose confirmed claims the
+first judge proposed: what the extra samples added to recall), `judged_repeatedly_rows` (these plus superseded D20 vote rows),
+`votes_disagree_count` and `votes_disagree_question_ids` (rows with a confirmed claim not every sample proposed,
+or a superseded D20 row whose votes differed), shown as a card ("מעברי שופט שלא תאמו", only when some row was judged more than
+once). The superseded D20 counts `second_vote_rows`, `second_vote_calls` and `second_vote_errors` stay for old records. A
+row's details list, per false claim, the samples that proposed it and the failed samples' errors, and
+`evaluation_details.csv` has the columns "הצבעות השופט לא תאמו", "דגימות שופט" (samples in the union), and, for superseded D20
+records, "סיווגי ההצבעות" and "טענות שגויות לפי הצבעה". The outcome metrics use the one outcome the union gives,
+so the mode that ran would decide the headline alone: `misinformation_band` (D34, D68) gives the misinformation
+rate at both ends: `harsher_*` (the headline) counts every confirmed claim any sample proposed and `lenient_*`
+only a row with a confirmed claim that every successful sample proposed (`proposed_by` covers
+`1..judge_samples`); a row judged once is at its outcome at both ends. superseded D20 rows are read from `vote_outcomes` as
+before. `uncertain_rows` counts rows judged more than once and `denominator` the evaluable rows; the card
+"טווח אי-ודאות של השופט" shows the range. `review-export` does not export evaluation rows, so it carries no
+sample data.
 
 ## 14.2 Diagnosing the pipeline
 

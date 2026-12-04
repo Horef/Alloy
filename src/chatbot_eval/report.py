@@ -17,7 +17,7 @@ from pathlib import Path
 from .artifacts import atomic_write_text
 from .labels import (
     EXPECTED_BEHAVIOR_HEBREW, FALSE_CLAIM_VERDICT_HEBREW, FALSE_CLAIM_VERIFICATION_HEBREW, OUTCOME_COLORS, OUTCOME_HEBREW,
-    PERSONA_DELIVERY_LABELS, PERSONA_VERDICT_LABELS, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
+    PERSONA_DELIVERY_LABELS, PERSONA_VERDICT_LABELS, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, JUDGE_SAMPLES_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
 from .persona_report import summarize_personal
 from .question_ids import is_legacy_row_id, match_by_question
@@ -33,8 +33,8 @@ MIN_TOPIC_SAMPLE = 10
 
 
 def _vote_outcome(record: EvaluationRecord, mode: str) -> Outcome:
-    """The outcome a row would have under ``mode`` (`harsher` or `lenient`): the more or less severe of
-    its two votes, ties keeping the first; the recorded outcome when the row had no second vote."""
+    """D20 records only: the outcome a row would have under ``mode`` (`harsher` or `lenient`): the more or less
+    severe of its two votes, ties keeping the first; the recorded outcome when the row had no second vote."""
     votes = record.scores.vote_outcomes if record.scores else []
     if len(votes) != 2:
         return record.outcome
@@ -43,16 +43,33 @@ def _vote_outcome(record: EvaluationRecord, mode: str) -> Outcome:
     return second if (second_rank > first_rank if mode == "harsher" else second_rank < first_rank) else first
 
 
+def _hallucination_in_band(record: EvaluationRecord, mode: str) -> bool:
+    """Whether a row counts as misleading misinformation at one end of the judge-uncertainty band.
+
+    `harsher` is the headline: the outcome that was recorded (E2 rows: every claim any sample proposed and the
+    check confirmed; D20 rows: the harsher of the two votes). `lenient` for an E2 row (two or more judge samples)
+    keeps only a confirmed claim that every sample proposed, read from `proposed_by`; for a D20 row it is the
+    less severe vote; a row judged once is at its recorded outcome at both ends."""
+    scores = record.scores
+    if scores and scores.judge_samples > 1:
+        if mode == "harsher":
+            return record.outcome == Outcome.MISLEADING_HALLUCINATION
+        everyone = set(range(1, scores.judge_samples + 1))
+        return record.outcome == Outcome.MISLEADING_HALLUCINATION and any(
+            set(claim.proposed_by) >= everyone for claim in scores.false_claim_details
+        )
+    return _vote_outcome(record, mode) == Outcome.MISLEADING_HALLUCINATION
+
+
 def _misinformation_band(evaluable: list[EvaluationRecord]) -> dict:
-    """E3: the misinformation rate under both second-vote modes. Records keep one vote's scores, so the
-    mode that ran must not decide the headline alone; the gap between the two rates is the share of
-    answers the judge's own votes disagree on."""
-    counts = {
-        mode: sum(_vote_outcome(r, mode) == Outcome.MISLEADING_HALLUCINATION for r in evaluable)
-        for mode in ("harsher", "lenient")
-    }
+    """E3: the misinformation rate at both ends of the judge's uncertainty, so the headline does not hide how
+    far the judge's own passes disagree. The gap is the share of answers whose misinformation rests on a claim
+    that not every sample (or both votes, for D20 records) found."""
+    counts = {mode: sum(_hallucination_in_band(r, mode) for r in evaluable) for mode in ("harsher", "lenient")}
     return {
-        "uncertain_rows": sum(len(r.scores.vote_outcomes) == 2 for r in evaluable if r.scores),
+        "uncertain_rows": sum(
+            bool(r.scores and (r.scores.judge_samples > 1 or len(r.scores.vote_outcomes) == 2)) for r in evaluable
+        ),
         "denominator": len(evaluable),
         "harsher_count": counts["harsher"], "harsher_rate": _rate(counts["harsher"], len(evaluable)),
         "lenient_count": counts["lenient"], "lenient_rate": _rate(counts["lenient"], len(evaluable)),
@@ -383,6 +400,12 @@ def build_summary(
     checked_claims = [item for r in all_scored for item in r.scores.false_claim_verifications]
     overturned_claims = [item for item in checked_claims if item.verdict != "contradicts"]
     voted = [r for r in all_scored if r.scores.vote_outcomes]
+    sampled = [r for r in all_scored if r.scores.judge_samples > 1]
+    # E2: hallucinations the first judge alone would have missed (no confirmed claim of its own).
+    sample_gain = [
+        r for r in sampled
+        if r.outcome == Outcome.MISLEADING_HALLUCINATION and not any(1 in claim.proposed_by for claim in r.scores.false_claim_details)
+    ]
     behavior_failures = sum(r.outcome in {Outcome.MISSING_CLARIFICATION, Outcome.INCORRECT_ABSTENTION, Outcome.SHOULD_HAVE_ABSTAINED} for r in evaluable)
     infrastructure_errors = len(records) - len(evaluable)
     rate_intervals, interval_method = _rate_intervals(
@@ -458,11 +481,25 @@ def build_summary(
         "requires_verification_values_total": sum(len(r.scores.requires_verification) for r in all_scored),
         "requires_verification_question_ids": [r.question.id for r in all_scored if r.scores.requires_verification],
         "false_claim_verification_calls": sum(r.scores.verification_calls for r in all_scored),
+        "judge_mode": {
+            "claim_union": sum(bool(r.scores.judge_samples) for r in all_scored),
+            "second_vote": sum(not r.scores.judge_samples for r in all_scored),
+        },
+        "judge_sample_rows": len(sampled),
+        "judge_sample_calls": sum(r.scores.sample_calls for r in all_scored),
+        "judge_sample_errors": sum(len(r.scores.sample_errors) for r in all_scored),
+        "judge_sample_triggers": {
+            trigger: sum(trigger in r.scores.sample_triggers for r in sampled)
+            for trigger in sorted({trigger for r in sampled for trigger in r.scores.sample_triggers})
+        },
+        "judge_sample_added_hallucination_count": len(sample_gain),
+        "judge_sample_added_hallucination_question_ids": [r.question.id for r in sample_gain],
         "second_vote_rows": len(voted),
         "second_vote_calls": sum(r.scores.second_vote_calls for r in all_scored),
         "second_vote_errors": sum(bool(r.scores.second_vote_error) for r in all_scored),
-        "votes_disagree_count": sum(r.scores.votes_disagree for r in voted),
-        "votes_disagree_question_ids": [r.question.id for r in voted if r.scores.votes_disagree],
+        "judged_repeatedly_rows": len(voted) + len(sampled),
+        "votes_disagree_count": sum(r.scores.votes_disagree for r in voted + sampled),
+        "votes_disagree_question_ids": [r.question.id for r in voted + sampled if r.scores.votes_disagree],
         "false_claims_checked": len(checked_claims),
         "false_claims_confirmed": len(checked_claims) - len(overturned_claims),
         "false_claims_overturned": len(overturned_claims),
@@ -1076,7 +1113,9 @@ def _details(record: EvaluationRecord) -> str:
         claim_block += f'<section><h4>{REQUIRES_VERIFICATION_HEBREW}</h4><ul>{items}</ul></section>'
     if false_details:
         items = "".join(
-            f'<li>{_esc(claim.claim)}<br><small>{_esc(claim.contradicting_evidence)}</small></li>' for claim in false_details
+            f'<li>{_esc(claim.claim)}<br><small>{_esc(claim.contradicting_evidence)}</small>'
+            + (f'<br><small>{JUDGE_SAMPLES_HEBREW}: {", ".join(str(number) for number in claim.proposed_by)} (מתוך {scores.judge_samples})</small>' if claim.proposed_by and scores.judge_samples > 1 else "")
+            + '</li>' for claim in false_details
         )
         claim_block += f'<section><h4>טענות שגויות והראיה הסותרת</h4><ul>{items}</ul></section>'
     if scores and scores.false_claim_verifications:
@@ -1095,6 +1134,8 @@ def _details(record: EvaluationRecord) -> str:
             for number, vote in enumerate(scores.votes, 1)
         )
         claim_block += f'<section><h4>{VOTE_DETAILS_HEBREW}</h4><ul>{items}</ul></section>'
+    if scores and scores.sample_errors:
+        claim_block += f'<section><h4>דגימות שופט נוספות נכשלו (הטענות מהדגימות שהצליחו)</h4><p>{_esc("; ".join(scores.sample_errors))}</p></section>'
     if scores and scores.second_vote_error:
         claim_block += f'<section><h4>הצבעה שנייה נכשלה (נשמר הסיווג הראשון)</h4><p>{_esc(scores.second_vote_error)}</p></section>'
     verify_flag = "1" if verify_values else ""
@@ -1211,16 +1252,17 @@ def write_report(
         if show_correct_answer_metrics else ""
     )
     second_vote_card = _kpi_card(
-        "הצבעות שופט שלא תאמו", _rate(summary["votes_disagree_count"], summary["second_vote_rows"]),
-        summary["votes_disagree_count"], summary["second_vote_rows"],
-        f"משורות לא ודאיות ששופטו פעמיים (בוצעו {summary['second_vote_calls']} קריאות הצבעה שנייה). "
-        "בשורות אלה נשמר הסיווג החמור או המקל, לפי evaluation.second_vote, ושני הסיווגים מוצגים בפירוט השורה",
-    ) if summary["second_vote_rows"] else ""
+        "מעברי שופט שלא תאמו", _rate(summary["votes_disagree_count"], summary["judged_repeatedly_rows"]),
+        summary["votes_disagree_count"], summary["judged_repeatedly_rows"],
+        f"משורות לא ודאיות ששופטו יותר מפעם אחת. {summary['judge_sample_rows']} שורות נשפטו בדגימות נוספות של השופט "
+        f"(בוצעו {summary['judge_sample_calls']} קריאות דגימה, {summary['judge_sample_errors']} נכשלו; טענה סותרת מאושרת "
+        f"שלא כל הדגימות העלו נספרת כאי-תאום); {summary['second_vote_rows']} שורות מהצבעה שנייה בפורמט הישן (D20)",
+    ) if summary["judged_repeatedly_rows"] else ""
     band = summary["misinformation_band"]
     band_card = (
         f'<div class="card">טווח אי-ודאות של השופט (מידע מטעה)<b>{_pct(band["lenient_rate"])} – {_pct(band["harsher_rate"])}</b>'
-        f'<small>({band["lenient_count"]}–{band["harsher_count"]}/{band["denominator"]}) שיעור המידע המטעה אם בשורות שנשפטו פעמיים '
-        f'נשמרת ההצבעה המקלה או החמורה ({band["uncertain_rows"]} שורות).</small></div>'
+        f'<small>({band["lenient_count"]}–{band["harsher_count"]}/{band["denominator"]}) שיעור המידע המטעה אם בשורות שנשפטו יותר מפעם '
+        f'אחת נספרות רק טענות שכל הדגימות העלו (קצה תחתון) או כל טענה מאושרת שדגימה כלשהי העלתה (קצה עליון; זו הכותרת) ({band["uncertain_rows"]} שורות).</small></div>'
     ) if band["uncertain_rows"] else ""
     correct_topic_header = "<th>תשובות נכונות</th>" if show_correct_answer_metrics else ""
     behavior_cards = "".join((

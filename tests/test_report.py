@@ -1,5 +1,7 @@
 """Tests for report: metric populations, variant robustness, anchors, and strict/soft run comparison."""
-from chatbot_eval.models import ChatbotResult, EvaluationRecord, ExpectedBehavior, JudgeScores, Outcome, QuestionForm, SilverQuestion
+from chatbot_eval.models import (
+    ChatbotResult, EvaluationRecord, ExpectedBehavior, JudgeScores, Outcome, QuestionForm, SampledFalseClaim, SilverQuestion,
+)
 from chatbot_eval.report import build_comparison, build_summary, compare_evaluation_contracts, write_report
 
 
@@ -380,7 +382,7 @@ def test_second_pass_counts_are_summarized_exported_and_shown(tmp_path):
     assert "בדיקה שנייה של טענות שגויות" in csv_path.read_text(encoding="utf-8-sig").splitlines()[0]
 
 
-def test_second_vote_counts_are_summarized_exported_and_shown(tmp_path):
+def test_old_second_vote_counts_are_still_summarized_exported_and_shown(tmp_path):
     from chatbot_eval.io import write_evaluations
 
     def voted(identifier, outcomes, disagree):
@@ -402,13 +404,13 @@ def test_second_vote_counts_are_summarized_exported_and_shown(tmp_path):
     assert build_summary(records[2:])["second_vote_rows"] == 0
     _, report_path = write_report(records, tmp_path)
     report = report_path.read_text(encoding="utf-8")
-    assert "הצבעות שופט שלא תאמו" in report and "הצבעות השופט לא תאמו" in report
+    assert "מעברי שופט שלא תאמו" in report and "הצבעות השופט לא תאמו" in report
     csv_path, jsonl_path = write_evaluations(records, tmp_path)
     assert "הצבעות השופט לא תאמו" in csv_path.read_text(encoding="utf-8-sig").splitlines()[0]
     assert '"votes_disagree":true' in jsonl_path.read_text(encoding="utf-8")
 
 
-def test_misinformation_band_recomputes_the_rate_under_both_vote_modes(tmp_path):
+def test_misinformation_band_still_reads_records_with_two_votes(tmp_path):
     from chatbot_eval.io import write_evaluations
 
     def row(identifier, kept, votes=()):
@@ -435,6 +437,67 @@ def test_misinformation_band_recomputes_the_rate_under_both_vote_modes(tmp_path)
     assert "טווח אי-ודאות של השופט" in report_path.read_text(encoding="utf-8")
     csv_path, _ = write_evaluations(records, tmp_path)
     assert "הצבעות השופט לא תאמו" in csv_path.read_text(encoding="utf-8-sig").splitlines()[0]
+
+def _sampled(identifier, outcome, claims, samples=2, errors=()):
+    """A record judged by ``samples`` judge samples; ``claims`` lists, per confirmed claim, who proposed it."""
+    judged = _judged(judge_samples=samples, sample_calls=samples - 1 + len(errors), sample_errors=list(errors), sample_triggers=["false_claim"])
+    judged.false_claim_details = [SampledFalseClaim(claim=f"c{index}", contradicting_evidence="q", proposed_by=who) for index, who in enumerate(claims)]
+    judged.answer_false_claims = len(claims)
+    judged.votes_disagree = any(len(set(who)) < samples for who in claims)
+    return EvaluationRecord(
+        question=SilverQuestion(id=identifier, topic="x", question="q", expected_answer="a"),
+        result=ChatbotResult(question_id=identifier, answer="a"), scores=judged, outcome=outcome,
+    )
+
+
+def test_misinformation_band_reads_the_per_sample_claim_sets():
+    records = [
+        _sampled("1", Outcome.MISLEADING_HALLUCINATION, [[1, 2]]),  # both samples proposed it: in both ends
+        _sampled("2", Outcome.MISLEADING_HALLUCINATION, [[2]]),  # only the extra sample: upper end only
+        _sampled("3", Outcome.MISLEADING_HALLUCINATION, [[1], [2]]),  # two claims, none proposed by both
+        _sampled("4", Outcome.MISLEADING_HALLUCINATION, [[1], [1, 2]]),  # one claim proposed by both
+        _sampled("5", Outcome.CORRECT_ANSWER, []),
+        _sampled("6", Outcome.MISLEADING_HALLUCINATION, [[1]], samples=1),  # judged once: same at both ends
+    ]
+    band = build_summary(records)["misinformation_band"]
+    assert band["uncertain_rows"] == 5 and band["denominator"] == 6
+    assert (band["harsher_count"], band["lenient_count"]) == (5, 3)
+    # A sample that failed is not one of "every sample": two of three proposed it, the third failed.
+    assert build_summary([_sampled("7", Outcome.MISLEADING_HALLUCINATION, [[1, 2]], samples=2, errors=["504"])])["misinformation_band"]["lenient_count"] == 1
+
+
+def test_judge_mode_and_sample_counts_are_summarized_exported_and_shown(tmp_path):
+    from chatbot_eval.io import write_evaluations
+
+    records = [
+        _sampled("1", Outcome.MISLEADING_HALLUCINATION, [[2]], errors=["504"]),
+        _sampled("2", Outcome.MISLEADING_HALLUCINATION, [[1, 2]]),
+        _sampled("3", Outcome.CORRECT_ANSWER, []),
+        EvaluationRecord(  # written by the D20 vote
+            question=SilverQuestion(id="4", topic="x", question="q", expected_answer="a"),
+            result=ChatbotResult(question_id="4", answer="a"), outcome=Outcome.CORRECT_ANSWER,
+            scores=_judged(vote_outcomes=["correct_answer", "correct_answer"], second_vote_calls=1),
+        ),
+        EvaluationRecord(
+            question=SilverQuestion(id="5", topic="x", question="q", expected_answer="a"),
+            result=ChatbotResult(question_id="5", answer="a"), outcome=Outcome.CORRECT_ANSWER, scores=_judged(),
+        ),
+    ]
+    summary = build_summary(records)
+    assert summary["judge_mode"] == {"claim_union": 3, "second_vote": 2}
+    assert (summary["judge_sample_rows"], summary["judge_sample_calls"], summary["judge_sample_errors"]) == (3, 4, 1)
+    assert summary["judge_sample_triggers"] == {"false_claim": 3}
+    assert summary["judge_sample_added_hallucination_count"] == 1
+    assert summary["judge_sample_added_hallucination_question_ids"] == ["1"]
+    assert (summary["second_vote_rows"], summary["judged_repeatedly_rows"]) == (1, 4)
+    assert (summary["votes_disagree_count"], summary["votes_disagree_question_ids"]) == (1, ["1"])
+    _, report_path = write_report(records, tmp_path)
+    report = report_path.read_text(encoding="utf-8")
+    assert "מעברי שופט שלא תאמו" in report and "טווח אי-ודאות של השופט" in report and "דגימות שופט" in report
+    csv_path, jsonl_path = write_evaluations(records, tmp_path)
+    assert "דגימות שופט" in csv_path.read_text(encoding="utf-8-sig").splitlines()[0]
+    assert '"proposed_by":[2]' in jsonl_path.read_text(encoding="utf-8")
+
 
 
 def test_all_task_false_claims_remain_visible():

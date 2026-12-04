@@ -21,7 +21,7 @@ from typing import Iterable, Iterator, TextIO
 from .labels import (
     ANSWER_SCOPE_DERIVED_HEBREW, ANSWER_SCOPE_HEBREW, EXPECTED_BEHAVIOR_HEBREW, FALSE_CLAIM_DETAILS_HEBREW, FALSE_CLAIM_VERIFICATION_HEBREW,
     INCORRECT_TYPE_HEBREW, OUTCOME_HEBREW, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, REQUIRES_VERIFICATION_VALUES_HEBREW,
-    VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW, PERSONA_DELIVERY_HEBREW, PERSONA_ID_HEBREW,
+    VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, JUDGE_SAMPLES_HEBREW, VOTES_DISAGREE_HEBREW, PERSONA_DELIVERY_HEBREW, PERSONA_ID_HEBREW,
     PERSONA_VERDICT_HEBREW,
 )
 from .models import EvaluationRecord, EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
@@ -214,7 +214,7 @@ def write_evaluations(records: list[EvaluationRecord], output_dir: Path) -> tupl
         "הסבר האחזור", "זמן תגובה במילישניות", "שגיאת מערכת", "פירוט טענות הייחוס",
         REQUIRES_VERIFICATION_HEBREW, REQUIRES_VERIFICATION_VALUES_HEBREW, FALSE_CLAIM_DETAILS_HEBREW,
         FALSE_CLAIM_VERIFICATION_HEBREW, VOTES_DISAGREE_HEBREW, VOTE_OUTCOMES_HEBREW, VOTE_DETAILS_HEBREW,
-        ANSWER_SCOPE_DERIVED_HEBREW, PERSONA_ID_HEBREW, PERSONA_VERDICT_HEBREW, PERSONA_DELIVERY_HEBREW,
+        JUDGE_SAMPLES_HEBREW, ANSWER_SCOPE_DERIVED_HEBREW, PERSONA_ID_HEBREW, PERSONA_VERDICT_HEBREW, PERSONA_DELIVERY_HEBREW,
     ]
     with (
         staged_text_file(csv_path, encoding="utf-8-sig", newline="") as (csv_handle, csv_temporary),
@@ -265,6 +265,7 @@ def write_evaluations(records: list[EvaluationRecord], output_dir: Path) -> tupl
                 ),
                 VOTES_DISAGREE_HEBREW: ("כן" if scores.votes_disagree else "") if scores else "",
                 VOTE_OUTCOMES_HEBREW: " / ".join(scores.vote_outcomes) if scores else "",
+                JUDGE_SAMPLES_HEBREW: (scores.judge_samples or "") if scores else "",
                 ANSWER_SCOPE_DERIVED_HEBREW: ANSWER_SCOPE_HEBREW[scores.answer_scope_derived] if scores and scores.answer_scope_derived else "",
                 VOTE_DETAILS_HEBREW: json.dumps([vote.model_dump() for vote in scores.votes], ensure_ascii=False) if scores and scores.votes else "",
                 PERSONA_ID_HEBREW: record.question.persona_id,

@@ -16,7 +16,7 @@ assigns each to one stratum, first match wins:
 
 1. `outcome:misleading_hallucination`;
 2. `overturned` (a false claim the second pass found supported);
-3. `votes_disagree`;
+3. `votes_disagree` (a confirmed claim not every judge sample proposed, E2, or the two votes of a superseded D20 record);
 4. `requires_verification`;
 5. `outcome:<value>` for the rest.
 
