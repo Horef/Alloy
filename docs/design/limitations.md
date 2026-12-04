@@ -1,5 +1,5 @@
 # 19. Known limitations
-Status: current (verified 2026-11-09)
+Status: current (verified 2026-12-04)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -110,3 +110,13 @@ mitigate them.
    service type, and the alternatives of a bulleted list are not told from a condition. Only alternatives whose enum
    values the quote does not name are rejected. Rules with an `any_of` and an unexpressed condition give no questions,
    so such a rule is a wrong entry in `rules.jsonl`, not a wrong question.
+17. **Persona constraints are declared by hand and need the owner's confirmation (D53, D76).** Which relations hold
+   between dates (a conscript has not finished, release is not before the end of compulsory service, service ends at
+   19 or later) comes from the field descriptions and the shortest service in the documents, not from data; a wrong
+   declaration forbids a combination that exists or allows one that does not. A combination the constraints forbid
+   is not generated, so pair coverage drops (corpus A: 98.0% to 94.8%) and a rule that needs it gets a persona that
+   lacks the dependent field. Settling a chain of dates from the pinned one outward is a heuristic, not a solver: three
+   or more constraints that each want a different date can still leave a combination unsettled after four passes.
+18. **Display words come from the schema author (D78).** `value_labels` is hand-written (the platform's code table has
+   English descriptions only) and only reaches text built in code and the drafting prompt's condition line; a draft
+   that quotes an English value from the evidence, or a value outside the listed ones, can still reach an answer.

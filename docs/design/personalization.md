@@ -1,6 +1,6 @@
 # 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`, `persona_report.py`)
 
-Status: current (verified 2026-12-02)
+Status: current (verified 2026-12-04)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 The full plan, with research and the stages still to build, is
