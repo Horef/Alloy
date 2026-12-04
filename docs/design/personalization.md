@@ -41,6 +41,14 @@ named at once:
   `label_aliases`;
 - `[[constraints]]` (below) that name unknown fields or the wrong types.
 
+**Descriptions (D59).** An optional `description` per field says what the field means in the
+platform's terms (the cookie database's description, population and code table, plus what a value
+implies: an expiry date, a passing date, a status). The rule prompt lists it with the field, and tells
+the model to express a passage's condition with the fields before listing it as unexpressed: a
+certificate's validity, whether someone has passed away, a child's own fields, a duration worked out
+from a number or date field. It is part of the schema fingerprint and of the prompt, so changing it
+re-extracts the rules. It is never sent to the chatbot or used by the persona generator.
+
 **Aliases.** The documents rarely print the platform's label or value: they say "מוסלמית" for
 `Islamic` or "גברים" for `זכר`. `aliases` and `label_aliases` list those words; the rule prompt shows
 them (`also_called`), the prefilter counts them as field terms and the quote check accepts them. They
@@ -120,7 +128,7 @@ stays below 100% for it. Boundary values taken from document rules come from `ru
 
 **Rule extraction.** `extract_rules` shows each chunk the schema's condition fields (key, label,
 type, listed values, derived fields) and asks for rules `{when: [predicate], consequence, otherwise,
-exclusive, unexpressed_conditions, quote}`; a predicate is `{key, op, values}` with ops `eq, ne, in, not_in, gt, gte, lt, lte`. One
+exclusive, unexpressed_conditions, quote}`; a predicate is `{key, op, values}` with ops `eq, ne, in, not_in, gt, gte, lt, lte`. A date predicate's value is an ISO date or `as_of` (D60): the date the question is asked (the run's `--as-of`), so "a certificate still valid" is `gte as_of` on its expiry date and "has passed away" is `lte as_of` on the passing date. One
 call per chunk (`RuleBatch`), at most six rules per chunk. Everything the model returns is checked
 in code (`validate_candidate`): the key must exist and be a condition (not an identifier, not
 `excluded`), the operator must fit the type, values must lie in the field's domain (an `open_values`

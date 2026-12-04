@@ -58,6 +58,10 @@ class ProfileField(BaseModel):
     # predicates and personas still use only `values` and the label.
     aliases: dict[str, list[str]] = Field(default_factory=dict, description="Enum value -> other words for it")
     label_aliases: list[str] = Field(default_factory=list, description="Other words for the field itself")
+    # What the field holds and what it can decide, in the database's words (D59). Rule extraction shows
+    # it beside the label, so a concept the documents name ("lone soldier") is expressed through the
+    # field that determines it before it is given up as unexpressed.
+    description: str = ""
 
 
 class DerivedField(BaseModel):

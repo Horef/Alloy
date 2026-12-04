@@ -1,5 +1,6 @@
 """Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas."""
 import datetime as dt
+import json
 
 import pytest
 
@@ -569,3 +570,51 @@ def test_duplicates_keep_every_unexpressed_condition_found_in_any_copy():
     result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
     assert len(result.rules) == 1 and result.rules[0].unexpressed_conditions == ["לזוגות בלבד"]
     assert result.diagnostics["rules_with_unexpressed_conditions"] == 1
+
+
+CERT_TEXT = "מי שתעודת הכשירות שלו בתוקף זכאי להטבה."
+
+
+def _cert_schema() -> ProfileSchema:
+    return _schema(fields=[
+        {"key": "cert", "label": "תעודת כשירות", "type": "date", "date_format": "%d/%m/%Y",
+         "description": "תאריך  תפוגה של התעודה;\nהתעודה בתוקף כל עוד התאריך אינו עבר"},
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+    ], derived=[])
+
+
+def test_a_field_description_reaches_the_prompt_and_the_prompt_says_to_express_before_giving_up():
+    lines = [json.loads(line) for line in profile_field_lines(_cert_schema())]
+    cert = next(line for line in lines if line["key"] == "cert")
+    assert cert["description"] == "תאריך תפוגה של התעודה; התעודה בתוקף כל עוד התאריך אינו עבר"
+    assert "description" not in next(line for line in lines if line["key"] == "kind")
+    prompt = build_prompt(_cert_schema(), CHUNK)
+    assert "as_of" in prompt and "EXPRESS BEFORE YOU GIVE UP" in prompt
+
+
+def test_a_date_can_be_compared_with_the_question_date_and_is_checked_like_a_field_word():
+    schema, chunk = _cert_schema(), Chunk("a.md#chunk-1", "a.md", "document", CERT_TEXT)
+    valid = _candidate(key="cert", op="gte", values=("as_of",), quote="מי שתעודת הכשירות שלו בתוקף זכאי להטבה")
+    rule, reason, _ = validate_candidate(valid, chunk, schema, "fp")
+    assert reason is None and rule.when[0].values == ["as_of"]
+    elsewhere = _candidate(key="cert", op="gte", values=("as_of",), quote="מי שבתוקף זכאי להטבה")
+    assert validate_candidate(elsewhere, Chunk("a.md#chunk-1", "a.md", "document", "מי שבתוקף זכאי להטבה."), schema, "fp")[1] == "condition_not_in_quote"
+    assert validate_candidate(_candidate(key="cert", op="in", values=("as_of",)), chunk, schema, "fp")[1] == "invalid_operator"
+    assert validate_candidate(_candidate(key="cert", op="gte", values=("2026-13-40",)), chunk, schema, "fp")[1] == "invalid_value"
+
+
+def test_as_of_is_the_pinned_date_so_a_certificate_is_valid_through_its_last_day():
+    schema, rule = _cert_schema(), _rule(("cert", "gte", ["as_of"]))
+    assert evaluate_rule(schema, rule, {"cert": "27/10/2026"}, AS_OF) is True
+    assert evaluate_rule(schema, rule, {"cert": "26/10/2026"}, AS_OF) is False
+    assert evaluate_rule(schema, rule, {"cert": "26/10/2026"}, AS_OF + dt.timedelta(days=-1)) is True
+    assert evaluate_rule(schema, rule, {}, AS_OF) is None
+
+
+def test_personas_for_an_as_of_rule_sit_on_both_sides_and_on_the_edge():
+    schema, rule = _cert_schema(), _rule(("cert", "gte", ["as_of"]))
+    personas, skipped = _personas_for(rule, schema)
+    assert skipped is None
+    verdicts = {item.role: evaluate_rule(schema, rule, item.persona.profile, AS_OF) for item in personas}
+    assert verdicts["satisfies"] is True and verdicts["violates"] is False and verdicts["missing"] is None
+    assert verdicts["boundary_satisfies"] is True and verdicts["boundary_violates"] is False

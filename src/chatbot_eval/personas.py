@@ -32,7 +32,7 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .conditions import ProfileRule, RulePredicate, band_edge_conflicts, evaluate_predicates
+from .conditions import AS_OF, ProfileRule, RulePredicate, band_edge_conflicts, evaluate_predicates
 from .profiles import (
     ProfileField, ProfileSchema, apply_constraints, derive, profile_errors, render_user_info, schema_fingerprint,
 )
@@ -254,6 +254,10 @@ def _candidate_updates(
                 out += _derived_candidates(schema, derived_by_key[key], item, _number(predicate.values[0]), as_of)
                 continue
             for value in predicate.values:
+                if value.strip() == AS_OF:  # far from the date first (a middle value), then the day itself and its neighbours
+                    out += [({variable: (as_of + dt.timedelta(days=step)).strftime(item.date_format)}, abs(step) <= 1)
+                            for step in (180, -180, 0, -1, 1)]
+                    continue
                 day = dt.date.fromisoformat(value.strip())
                 out += [({variable: (day + dt.timedelta(days=step)).strftime(item.date_format)}, False) for step in (0, -1, 1)]
     seen: set[str] = set()

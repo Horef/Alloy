@@ -13,6 +13,9 @@
 # open_values = true: the platform may hold values not listed; personas use only the listed ones.
 # sample_values: values personas take for a date or number field, or for a derived field.
 # aliases / label_aliases: other words the documents use for an enum value / for the field itself.
+# description: what the field means (an expiry date, a status), shown to the rule-extraction prompt so it
+#   can express a passage's condition with the field. A date field may be compared with "as_of" (the
+#   question date) in a rule: "certificate still valid" is `gte as_of` on its expiry date.
 # [[constraints]] (see the end of the file) keep synthetic personas believable.
 
 version = 1

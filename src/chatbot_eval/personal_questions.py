@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from .conditions import ProfileRule, decisive_fields, evaluate_rule
+from .conditions import AS_OF, ProfileRule, decisive_fields, evaluate_rule
 from .documents import Chunk
 from .question_sets import assign_stable_ids
 from .hebrew_text import quote_normalized
@@ -49,6 +49,9 @@ logger = logging.getLogger(__name__)
 _OPERATOR_TEXT = {
     "eq": "=", "ne": "≠", "in": "אחד מ-", "not_in": "אף אחד מ-", "lt": "<", "lte": "≤", "gt": ">", "gte": "≥",
 }
+
+
+_AS_OF_TEXT = "התאריך שבו נשאלת השאלה"
 
 
 class PersonalDraft(BaseModel):
@@ -124,7 +127,8 @@ def describe_predicate(schema: ProfileSchema, predicate) -> str:
     key = predicate.key.strip()
     item = schema.field(key) or next((d for d in schema.derived if d.key == key), None)
     label = item.label if item else key
-    return f"{label} ({key}) {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {', '.join(predicate.values)}"
+    values = ", ".join(_AS_OF_TEXT if value.strip() == AS_OF else value for value in predicate.values)
+    return f"{label} ({key}) {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {values}"
 
 
 def build_prompt(schema: ProfileSchema, rule: ProfileRule, chunk: Chunk) -> str:
@@ -142,7 +146,10 @@ def _restated_values(schema: ProfileSchema, rule: ProfileRule) -> list[str]:
         kind_item = schema.field(predicate.key.strip())
         if kind_item is not None and kind_item.type in {"bool"}:
             continue
-        values += [value.strip() for value in predicate.values if len(value.strip()) >= 2 or value.strip().isdigit()]
+        values += [
+            value.strip() for value in predicate.values
+            if (len(value.strip()) >= 2 or value.strip().isdigit()) and value.strip() != AS_OF
+        ]
     return values
 
 

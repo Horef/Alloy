@@ -77,12 +77,15 @@ _ALLOWED_OPERATORS = {
     "date": _SINGLE,
 }
 _TRUE, _FALSE = "true", "false"
+AS_OF = "as_of"  # a date predicate's value meaning the question set's pinned date (D60)
 
 
 class RulePredicate(BaseModel):
     key: str = Field(description="Profile field key or derived key, exactly as listed")
     op: str = Field(description="One of eq, ne, in, not_in, lt, lte, gt, gte")
-    values: list[str] = Field(description="One value (several for in/not_in); dates as YYYY-MM-DD; booleans true/false")
+    values: list[str] = Field(
+        description="One value (several for in/not_in); dates as YYYY-MM-DD or as_of; booleans true/false",
+    )
 
 
 class RuleCandidate(BaseModel):
@@ -133,10 +136,17 @@ class ProfileRule(BaseModel):
 
 RULE_PROMPT = """Extract APPLICABILITY RULES from the EVIDENCE: statements saying that a right, benefit,
 amount, deadline, duty or procedure holds only for users whose personal profile meets conditions.
-Put in `when` the conditions that the USER PROFILE FIELDS below can decide. When the passage also makes
-the rule depend on something no listed field can decide (a decision of a committee, an event, being a
-couple, an activity level, a field not listed), still return the rule and list EACH such condition in
-unexpressed_conditions, one short Hebrew phrase each; never drop it silently, because a rule that looks
+Put in `when` the conditions that the USER PROFILE FIELDS below can decide. EXPRESS BEFORE YOU GIVE UP:
+a concept the passage names is rarely a field of that name; it is decided by the field or fields that hold
+the facts behind it. Read each field's description and look for them before you call a condition
+unexpressed: a status by the enum value that states it (a partner's work status for a couple of which
+one serves), "holds a valid certificate or right" by its expiry-date field (valid: gte as_of), "had a
+bereavement" by a passing-date field (lte as_of), a child's condition by the child's own fields, a
+settlement or area by the address or the area's certificate field, a duration by a number or a date
+field and its difference from another. Use several fields together when one is not enough. When the passage also makes
+the rule depend on something that, after that search, no listed field or combination of fields can decide (a
+decision of a committee, an event, an activity level, a field not listed), still return the rule and list EACH such condition in
+unexpressed_conditions, one short Hebrew phrase each saying what is missing; never drop it silently, because a rule that looks
 complete but omits a condition is wrong for every user it does not hold for. Skip general statements that
 hold for everyone and rules with no condition a listed field can decide. Return an empty list when the
 evidence has no such rule.
@@ -145,7 +155,9 @@ For each rule:
 - when: the conditions, ALL of which must hold. Each is {{key, op, values}} with key exactly as listed
   below, op one of eq, ne, in, not_in (enum fields), eq, ne (booleans), eq, ne, lt, lte, gt, gte
   (numbers, dates and derived fields), and values as strings: enum values exactly as listed, true or
-  false for booleans, numbers as digits, dates as YYYY-MM-DD. Use one predicate per condition; "at
+  false for booleans, numbers as digits, dates as YYYY-MM-DD, or as_of for the date of the question
+  itself: a date field with {{op: gte, values: ["as_of"]}} has not passed yet (a certificate or right
+  still valid), with lt it has passed. Use one predicate per condition; "at
   least 21" is {{key: age, op: gte, values: ["21"]}}. Use "in" for a list of alternatives.
 - consequence: what the evidence says holds when all conditions are met.
 - otherwise: DECIDE this for every rule: what the evidence says (or plainly implies) holds for users
@@ -194,6 +206,8 @@ def profile_field_lines(schema: ProfileSchema) -> list[str]:
         if item.use != "condition" or item.type in {"text", "id"}:
             continue
         entry: dict[str, Any] = {"key": item.key, "label": item.label, "type": item.type}
+        if item.description.strip():
+            entry["description"] = " ".join(item.description.split())
         if item.label_aliases:
             entry["also_called"] = list(item.label_aliases)
         if item.type == "enum":
@@ -201,7 +215,7 @@ def profile_field_lines(schema: ProfileSchema) -> list[str]:
             if item.aliases:
                 entry["value_also_called"] = {value: list(words) for value, words in item.aliases.items()}
         if item.type == "date":
-            entry["format"] = "compare as YYYY-MM-DD"
+            entry["format"] = "compare as YYYY-MM-DD, or as_of"
         lines.append(json.dumps(entry, ensure_ascii=False))
     units = {"years_since": "completed years", "months_since": "completed months",
              "days_since": "days", "days_until": "days"}
@@ -314,7 +328,7 @@ def predicate_errors(schema: ProfileSchema, predicate: RulePredicate) -> tuple[s
         elif kind == "number":
             if _parse_number(value) is None:
                 return "invalid_value", False
-        elif _parse_iso(value) is None:
+        elif value != AS_OF and _parse_iso(value) is None:
             return "invalid_value", False
     return None, unlisted
 
@@ -400,7 +414,8 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     ordered operator also accepts its neighbour: "מעל 24" may be `gte 25`). A 0 or 1 ("is a parent",
     "certificate still valid") also needs it within a few words of a word of the field, and 0 may
     be a negation there ("אין לו ילדים"); a field word alone states no number. Date predicates
-    need the year. The check is a floor, not a proof: it catches a quote that never mentions the
+    need the year, or, when compared with `as_of` ("a certificate still valid"), a word of the field
+    like an enum's. The check is a floor, not a proof: it catches a quote that never mentions the
     condition, and wrongly rejects a condition the quote words with a synonym the schema does not
     list (add it to `aliases`).
     """
@@ -428,7 +443,7 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
             if any(_number_is_stated(candidate, mentions, tokens, label_positions) for candidate in near):
                 return True
         return False
-    if kind == "date":
+    if kind == "date" and AS_OF not in values:
         return any(value[:4] in set(digit_groups(text)) for value in values)
     if any(_words_in(form, words) for form in label_forms):
         return True
@@ -448,8 +463,11 @@ def _compare(op: str, actual: Any, expected: Any) -> bool:
 
 def evaluate_predicate(
     schema: ProfileSchema, predicate: RulePredicate, profile: dict, derived: dict[str, int | None],
+    as_of: dt.date | None = None,
 ) -> bool | None:
-    """Whether `profile` satisfies one predicate; None when the field is absent or unreadable."""
+    """Whether `profile` satisfies one predicate; None when the field is absent or unreadable.
+
+    A date compared with `as_of` needs the pinned date; without it the predicate is undecided."""
     key = predicate.key.strip()
     kind, item = _field_kind(schema, key)
     values = [value.strip() for value in predicate.values]
@@ -475,7 +493,8 @@ def evaluate_predicate(
             day = dt.datetime.strptime(str(actual).strip(), item.date_format).date()
         except ValueError:
             return None
-        return _compare(predicate.op, day, _parse_iso(values[0]))
+        threshold = as_of if values[0] == AS_OF else _parse_iso(values[0])
+        return None if threshold is None else _compare(predicate.op, day, threshold)
     return None
 
 
@@ -484,7 +503,7 @@ def evaluate_predicates(
 ) -> bool | None:
     """True when every predicate holds, False when any fails, None when none fails but a field is missing."""
     derived = derive(schema, profile, as_of)
-    results = [evaluate_predicate(schema, predicate, profile, derived) for predicate in predicates]
+    results = [evaluate_predicate(schema, predicate, profile, derived, as_of) for predicate in predicates]
     if any(result is False for result in results):
         return False
     return None if any(result is None for result in results) else True

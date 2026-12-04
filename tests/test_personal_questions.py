@@ -264,3 +264,9 @@ def test_the_clarification_names_the_decision_and_a_draft_without_one_is_counted
     fallback = [q for q in bare.questions if q.expected_behavior == ExpectedBehavior.CLARIFY]
     assert [q.expected_answer for q in fallback] == ["כדי לענות לך אני צריך לדעת: תאריך לידה."]
     assert bare.diagnostics["clarify_without_decision"] == 1 and named.diagnostics["clarify_without_decision"] == 0
+
+
+def test_an_as_of_condition_is_shown_to_the_draft_as_the_question_date_and_is_not_a_restated_value():
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="birth", op="lte", values=["as_of"])]})
+    prompt = build_prompt(SCHEMA, rule, CHUNK)
+    assert "התאריך שבו נשאלת השאלה" in prompt and "lte as_of" not in prompt
