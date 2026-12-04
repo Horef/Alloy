@@ -68,3 +68,8 @@ mitigate them.
    `--persona-delivery` the real platform consumes is open (D17), the `prompt_prefix` wording is a guess
    that changes the question, `answered_for_wrong_persona` is an LLM judgment given a code-decided verdict,
    and the paired comparison with the `none` run uses the paired test of D41. Verified offline with fake LLMs.
+12. **Rule conditions are a conjunction of alternatives (D63, D62).** `any_of` groups hold alternatives of
+   single predicates, ANDed with `when`; an alternative that is itself a conjunction ("A, or B together
+   with C") has no form, and band-edge avoidance (D57) and band merging (D62) read `when` only. Numeric
+   bands from two files merge on text similarity (threshold chosen on one replay), so a pair of different
+   rights can still be merged, or a duplicate kept apart.

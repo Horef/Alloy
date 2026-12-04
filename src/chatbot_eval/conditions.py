@@ -88,8 +88,21 @@ class RulePredicate(BaseModel):
     )
 
 
+class AnyOf(BaseModel):
+    """Alternatives of which at least one must hold (D63)."""
+    predicates: list[RulePredicate] = Field(
+        description="Two or more single conditions; the group holds when ANY of them holds",
+    )
+
+
 class RuleCandidate(BaseModel):
-    when: list[RulePredicate] = Field(description="Conditions that must ALL hold for the consequence to apply")
+    when: list[RulePredicate] = Field(
+        description="Conditions that must ALL hold for the consequence to apply (may be empty when any_of carries them)",
+    )
+    any_of: list[AnyOf] = Field(
+        default_factory=list,
+        description="Groups of alternative conditions: the rule needs at least one of each group's predicates, besides all of when",
+    )
     consequence: str = Field(description="What the evidence says holds when every condition is met, in Hebrew")
     otherwise: str = Field(
         description="What the evidence says holds when the conditions are not met, in Hebrew; empty only if it says nothing about that",
@@ -122,7 +135,8 @@ class ProfileRule(BaseModel):
     source_id: str
     file: str
     location: str
-    when: list[RulePredicate]
+    when: list[RulePredicate] = Field(default_factory=list)
+    any_of: list[AnyOf] = Field(default_factory=list)
     consequence: str
     otherwise: str = ""
     otherwise_reason: str = ""
@@ -152,13 +166,20 @@ hold for everyone and rules with no condition a listed field can decide. Return 
 evidence has no such rule.
 Return at most {max_rules} rules.
 For each rule:
-- when: the conditions, ALL of which must hold. Each is {{key, op, values}} with key exactly as listed
+- when: the conditions, ALL of which must hold. (When the passage gives alternatives, "celiac or another
+  food sensitivity", put them in any_of instead, see below.) Each is {{key, op, values}} with key exactly as listed
   below, op one of eq, ne, in, not_in (enum fields), eq, ne (booleans), eq, ne, lt, lte, gt, gte
   (numbers, dates and derived fields), and values as strings: enum values exactly as listed, true or
   false for booleans, numbers as digits, dates as YYYY-MM-DD, or as_of for the date of the question
   itself: a date field with {{op: gte, values: ["as_of"]}} has not passed yet (a certificate or right
   still valid), with lt it has passed. Use one predicate per condition; "at
   least 21" is {{key: age, op: gte, values: ["21"]}}. Use "in" for a list of alternatives.
+- any_of: for a passage that says the right holds when ANY of several conditions holds ("A or B"), one
+  group {{predicates: [two or more single conditions]}}; the rule needs at least one of the group's
+  predicates besides everything in when. Use it only for a real "or" between different conditions; a list
+  of values of one enum field is a single predicate with op in, and a condition with several parts that
+  must all hold stays in when. Every predicate of a group must be named in the quote. An empty list when
+  there is no "or"; when may be empty if the whole condition is such an "or".
 - consequence: what the evidence says holds when all conditions are met.
 - otherwise: DECIDE this for every rule: what the evidence says (or plainly implies) holds for users
   who do not meet the conditions. Read for it: "only", "בלבד", a closed list of the entitled, an
@@ -509,9 +530,37 @@ def evaluate_predicates(
     return None if any(result is None for result in results) else True
 
 
+def all_predicates(rule: ProfileRule) -> list[RulePredicate]:
+    """Every predicate the rule reads: those of `when` and of each `any_of` group."""
+    return [*rule.when, *(predicate for group in rule.any_of for predicate in group.predicates)]
+
+
+def evaluate_any_of(schema: ProfileSchema, groups: list[AnyOf], profile: dict, as_of: dt.date) -> bool | None:
+    """True when each group has a predicate that holds, False when some group has none that can hold, else None
+    (no group fails outright, but one is undecided because a field it reads is missing)."""
+    derived = derive(schema, profile, as_of)
+    verdicts = []
+    for group in groups:
+        results = [evaluate_predicate(schema, predicate, profile, derived, as_of) for predicate in group.predicates]
+        verdicts.append(True if any(r is True for r in results) else None if any(r is None for r in results) else False)
+    if any(v is False for v in verdicts):
+        return False
+    return None if any(v is None for v in verdicts) else True
+
+
+def _both(first: bool | None, second: bool | None) -> bool | None:
+    """Three-valued AND: False beats None beats True."""
+    if first is False or second is False:
+        return False
+    return None if first is None or second is None else True
+
+
 def evaluate_rule(schema: ProfileSchema, rule: ProfileRule, profile: dict, as_of: dt.date) -> bool | None:
     """Whether `profile` satisfies the rule at `as_of`: True, False, or None when a decisive field is missing."""
-    return evaluate_predicates(schema, rule.when, profile, as_of)
+    return _both(
+        evaluate_predicates(schema, rule.when, profile, as_of) if rule.when else True,
+        evaluate_any_of(schema, rule.any_of, profile, as_of),
+    )
 
 
 def _ordered_value(schema: ProfileSchema, key: str, profile: dict, derived: dict[str, int | None]):
@@ -568,13 +617,18 @@ def band_edge_conflicts(
             if value is None or value not in mine[key] or value not in theirs[key]:
                 continue
             rest = [p for p in rule.when if p.key.strip() != key]
-            if normalized_conditions(schema, rest) != normalized_conditions(schema, [p for p in other.when if p.key.strip() != key]):
+            if normalized_conditions(schema, rest, rule.any_of) != normalized_conditions(
+                schema, [p for p in other.when if p.key.strip() != key], other.any_of,
+            ):
                 continue
             here = [p for p in rule.when if p.key.strip() == key]
             there = [p for p in other.when if p.key.strip() == key]
             if not (evaluate_predicates(schema, here, profile, as_of) and evaluate_predicates(schema, there, profile, as_of)):
                 continue
-            verdict = evaluate_predicates(schema, rest, profile, as_of) if rest else True
+            verdict = _both(
+                evaluate_predicates(schema, rest, profile, as_of) if rest else True,
+                evaluate_any_of(schema, rule.any_of, profile, as_of),
+            )
             if verdict if decided else verdict is not False:
                 found.append(other)
                 break
@@ -590,7 +644,7 @@ def near_value_conflicts(schema: ProfileSchema, rule: ProfileRule, profile: dict
     profile's own value is not ambiguous on that key.
     """
     found = []
-    for predicate in rule.when:
+    for predicate in all_predicates(rule):
         key = predicate.key.strip()
         item = schema.field(key)
         if item is None or item.type != "enum" or not item.covered_by:
@@ -608,7 +662,7 @@ def near_value_conflicts(schema: ProfileSchema, rule: ProfileRule, profile: dict
 def decisive_fields(schema: ProfileSchema, rule: ProfileRule) -> list[str]:
     """Profile fields a rule reads, in order of first use; a derived key stands for its source field."""
     out: list[str] = []
-    for predicate in rule.when:
+    for predicate in all_predicates(rule):
         derived = _derived(schema, predicate.key.strip())
         key = derived.source if derived else predicate.key.strip()
         if key not in out:
@@ -623,11 +677,13 @@ def _canonical_when(when: list[RulePredicate]) -> list[dict]:
     )
 
 
-def rule_id(when: list[RulePredicate], consequence: str, source_id: str) -> str:
-    payload = json.dumps(
-        {"when": _canonical_when(when), "consequence": quote_normalized(consequence), "source": source_id},
-        ensure_ascii=False, sort_keys=True,
-    )
+def rule_id(when: list[RulePredicate], consequence: str, source_id: str, any_of: list[AnyOf] = ()) -> str:
+    content = {"when": _canonical_when(when), "consequence": quote_normalized(consequence), "source": source_id}
+    if any_of:  # absent for rules without alternatives, so their ids do not change
+        content["any_of"] = sorted(
+            (json.dumps(_canonical_when(group.predicates), ensure_ascii=False, sort_keys=True) for group in any_of),
+        )
+    payload = json.dumps(content, ensure_ascii=False, sort_keys=True)
     return "R-" + hashlib.sha256(payload.encode("utf-8")).hexdigest()[:10]
 
 
@@ -635,10 +691,12 @@ def validate_candidate(
     candidate: RuleCandidate, chunk: Chunk, schema: ProfileSchema, fingerprint: str,
 ) -> tuple[ProfileRule | None, str | None, bool]:
     """(rule, rejection reason, unlisted): exactly one of rule and reason is set."""
-    if not candidate.when:
+    if not candidate.when and not candidate.any_of:
         return None, "empty_predicates", False
+    if any(len(group.predicates) < 2 for group in candidate.any_of):
+        return None, "invalid_any_of", False
     unlisted = False
-    for predicate in candidate.when:
+    for predicate in [*candidate.when, *(p for group in candidate.any_of for p in group.predicates)]:
         reason, extra = predicate_errors(schema, predicate)
         if reason:
             return None, reason, False
@@ -650,12 +708,17 @@ def validate_candidate(
         return None, "quote_not_verbatim", False
     if not all(predicate_stated(schema, predicate, candidate.quote) for predicate in candidate.when):
         return None, "condition_not_in_quote", False
-    when = [
-        RulePredicate(key=p.key.strip(), op=p.op, values=[v.strip() for v in p.values]) for p in candidate.when
-    ]
+    if not all(predicate_stated(schema, p, candidate.quote) for group in candidate.any_of for p in group.predicates):
+        return None, "condition_not_in_quote", False
+
+    def clean(p: RulePredicate) -> RulePredicate:
+        return RulePredicate(key=p.key.strip(), op=p.op, values=[v.strip() for v in p.values])
+
+    when = [clean(p) for p in candidate.when]
+    any_of = [AnyOf(predicates=[clean(p) for p in group.predicates]) for group in candidate.any_of]
     return ProfileRule(
-        id=rule_id(when, candidate.consequence, chunk.id), source_id=chunk.id, file=chunk.file,
-        location=chunk.location, when=when, consequence=candidate.consequence.strip(),
+        id=rule_id(when, candidate.consequence, chunk.id, any_of), source_id=chunk.id, file=chunk.file,
+        location=chunk.location, when=when, any_of=any_of, consequence=candidate.consequence.strip(),
         otherwise=candidate.otherwise.strip(), otherwise_reason=candidate.otherwise_reason.strip(),
         exclusive=candidate.exclusive or bool(candidate.otherwise.strip()),
         quote=candidate.quote.strip(),
@@ -690,14 +753,23 @@ def _canonical_number(value: str) -> str:
     return str(int(number)) if number == int(number) else str(number)
 
 
-def normalized_conditions(schema: ProfileSchema, when: list[RulePredicate]) -> frozenset[tuple[str, str, tuple[str, ...]]]:
+def normalized_conditions(
+    schema: ProfileSchema, when: list[RulePredicate], any_of: list[AnyOf] = (),
+) -> frozenset[tuple[str, str, tuple[str, ...]]]:
     """The conditions as a set of (field, operator, values), so equal conditions written differently compare equal.
 
     One alternative of `in`/`not_in` is `eq`/`ne`, values are sorted and numbers written one way, and
     an integer bound on a derived field (always whole: completed years, months, days) has one form:
-    `lt 31` is `lte 30`, `gt 24` is `gte 25`. Repeated predicates count once.
+    `lt 31` is `lte 30`, `gt 24` is `gte 25`. Repeated predicates count once. Each `any_of` group is one
+    entry `("any_of", "", <its normalized predicates, sorted>)`, so the order of alternatives does not matter.
     """
     out = set()
+    for group in any_of:
+        members = sorted(
+            f"{key}|{op}|{','.join(values)}"
+            for key, op, values in normalized_conditions(schema, group.predicates)
+        )
+        out.add(("any_of", "", tuple(members)))
     for predicate in when:
         key, op = predicate.key.strip(), predicate.op
         values = sorted({value.strip() for value in predicate.values})
@@ -724,7 +796,7 @@ def _is_band(schema: ProfileSchema, rule: ProfileRule) -> bool:
     return any(
         predicate.op in _ORDERED and _field_kind(schema, predicate.key.strip())[0] in {"number", "date"}
         for predicate in rule.when
-    )
+    ) and not rule.any_of
 
 
 def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule) -> ProfileRule | None:
@@ -742,10 +814,10 @@ def _same_rule(schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRul
     with the consequences alone at least `SAME_BAND_FLOOR` (D62). The most similar candidate wins; a tie
     goes to the first.
     """
-    when = normalized_conditions(schema, rule.when)
+    when = normalized_conditions(schema, rule.when, rule.any_of)
     best, best_score = None, 0.0
     for other in rules:
-        if normalized_conditions(schema, other.when) != when:
+        if normalized_conditions(schema, other.when, other.any_of) != when:
             continue
         if quote_normalized(other.consequence) == quote_normalized(rule.consequence):
             return other

@@ -2,7 +2,7 @@
 import csv
 import datetime as dt
 
-from chatbot_eval.conditions import ProfileRule, RulePredicate, evaluate_rule
+from chatbot_eval.conditions import AnyOf, ProfileRule, RulePredicate, evaluate_rule
 from chatbot_eval.documents import Chunk
 from chatbot_eval.io import read_questions, write_questions
 from chatbot_eval.models import ExpectedBehavior, QuestionForm, QuestionType
@@ -274,3 +274,28 @@ def test_an_as_of_condition_is_shown_to_the_draft_as_the_question_date_and_is_no
     rule = RULE.model_copy(update={"when": [RulePredicate(key="birth", op="lte", values=["as_of"])]})
     prompt = build_prompt(SCHEMA, rule, CHUNK)
     assert "התאריך שבו נשאלת השאלה" in prompt and "lte as_of" not in prompt
+
+
+def test_a_rule_with_alternatives_shows_them_as_one_line_and_names_every_failed_alternative_of_the_user():
+    schema = ProfileSchema.model_validate({"fields": [
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+        {"key": "lone", "label": "חייל בודד", "type": "bool"},
+    ]})
+    rule = ProfileRule(
+        id="R-or", source_id=CHUNK.id, file="a.md", location="document", consequence="זכאי לתוספת", quote="חייל בודד או חייל בשירות קבע זכאי לתוספת", exclusive=True,
+        any_of=[AnyOf(predicates=[RulePredicate(key="lone", op="eq", values=["true"]), RulePredicate(key="kind", op="eq", values=["קבע"])])],
+    )
+    assert "- any one of: חייל בודד (lone) = true | סוג שירות (kind) = קבע" in build_prompt(schema, rule, CHUNK)
+    result = _build(FakeLLM(), rule=rule, schema=schema, personas_per_rule=8)
+    personas = {persona.id: persona for persona in result.personas}
+    sides = {}
+    for question in result.questions:
+        persona = personas[question.persona_id]
+        verdict = evaluate_rule(schema, rule, persona.profile, AS_OF)
+        sides[verdict] = question
+        assert question.profile_keys == ["lone", "kind"]
+        if verdict is False:
+            assert "אף אחד מהתנאים החלופיים אינו מתקיים: חייל בודד שלך: " in question.expected_answer
+            assert "סוג שירות שלך: חובה" in question.expected_answer
+    assert set(sides) == {True, False, None}
+    assert sides[None].expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: חייל בודד, סוג שירות."

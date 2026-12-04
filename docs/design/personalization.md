@@ -138,6 +138,22 @@ condition (`condition_not_in_quote`, `predicate_stated`). Rejections are counted
 dropped silently. A rule's id is a hash of its predicates, consequence and source, so re-runs keep
 ids.
 
+**Alternatives (`any_of`, D63).** A passage that says "A or B" ("celiac, or another food sensitivity") is a
+rule that holds when ANY of several conditions holds. `any_of` is a list of groups, each `{predicates: [two or
+more single predicates]}`: the rule holds when all of `when` hold and every group has at least one predicate that
+holds (conjunctive normal form; `when` may be empty). `evaluate_any_of` is three-valued like `evaluate_predicates`:
+a group holds when one predicate does, fails when all do, and is undecided when none holds and a field it reads
+is missing. A group needs two predicates (`invalid_any_of`) and every predicate must pass the same checks as one
+of `when`, including being named in the quote; one enum field with several values stays a single `in`. Rule ids,
+`normalized_conditions` (a group is one entry, alternatives sorted) and `_same_rule` read the groups, so copies of
+one "or" merge whatever the order; a rule without groups keeps its old id. `decisive_fields`, near-value checks and
+the draft prompt (one line "any one of: ... | ...") read every predicate. Personas (`rule_personas`): `satisfies`
+meets the first alternative, `satisfies_via` (one per further alternative) meets that one while the siblings fail,
+`violates` makes every alternative of a group fail, `missing` leaves the fields out; each persona's side is still
+classified by `evaluate_rule`. A "does not apply" answer names the user's own value of every alternative
+(`own_reason`). Band edges (D57) and band merging (D62) read `when` only, and an alternative is a single
+predicate: a condition with several parts that must all hold within one alternative has no form (limitations).
+
 **Conditions no field can express (D54).** The old prompt told the model to skip a rule whose passage
 depends on anything the profile cannot decide; round 3 showed the model instead keeping the rule and
 dropping the extra condition ("couples only" gave a question that read as true for everyone; a refund rule that

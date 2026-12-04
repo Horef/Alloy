@@ -6,8 +6,10 @@ import pytest
 
 from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.conditions import (
-    ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
+    AnyOf, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
     evaluate_rule,
+    normalized_conditions,
+    rule_id,
     extract_rules, mentions_profile, near_value_conflicts, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
     validate_candidate,
 )
@@ -696,3 +698,72 @@ def test_a_rule_whose_only_counterexample_is_a_near_value_gets_no_violating_pers
     ], derived=[])
     personas, skipped = _personas_for(_rule(("kind", "in", ["קבע", "חובה"])), schema)
     assert skipped is None and "violates" not in {item.role for item in personas}
+
+
+OR_TEXT = "חייל בודד או חייל בשירות קבע זכאי לתוספת"
+
+
+def _or_rule(exclusive=True, **kw) -> ProfileRule:
+    return ProfileRule(
+        id="R-or", source_id="a#1", file="a.md", location="d", consequence="c", quote="q", exclusive=exclusive,
+        when=kw.get("when", []),
+        any_of=[AnyOf(predicates=[RulePredicate(key="lone", op="eq", values=["true"]), RulePredicate(key="kind", op="eq", values=["קבע"])])],
+    )
+
+
+def test_a_rule_holds_when_any_alternative_holds_and_is_undecided_only_when_no_alternative_does():
+    schema, rule = _schema(), _or_rule()
+    verdict = lambda **profile: evaluate_rule(schema, rule, profile, AS_OF)
+    assert verdict(lone=True, kind="חובה") is True and verdict(lone=False, kind="קבע") is True
+    assert verdict(lone=False, kind="חובה") is False
+    assert verdict(kind="קבע") is True and verdict(kind="חובה") is None and verdict() is None
+    both = _or_rule(when=[RulePredicate(key="age", op="gte", values=["21"])])
+    assert evaluate_rule(schema, both, {"kind": "קבע", "birth": "01/01/2010"}, AS_OF) is False  # when fails anyway
+    assert decisive_fields(schema, rule) == ["lone", "kind"]
+
+
+def test_alternatives_must_all_be_stated_in_the_quote_and_a_group_needs_two_of_them():
+    schema, chunk = _schema(), Chunk("a.md#chunk-1", "a.md", "document", OR_TEXT)
+    group = AnyOf(predicates=[RulePredicate(key="lone", op="eq", values=["true"]), RulePredicate(key="kind", op="eq", values=["קבע"])])
+    candidate = _candidate(quote=OR_TEXT, consequence="זכאי לתוספת").model_copy(update={"when": [], "any_of": [group]})
+    rule, reason, _ = validate_candidate(candidate, chunk, schema, "fp")
+    assert reason is None and rule.any_of == [group] and rule.when == []
+    again, _, _ = validate_candidate(
+        candidate.model_copy(update={"any_of": [AnyOf(predicates=group.predicates[::-1])]}), chunk, schema, "fp")
+    assert again.id == rule.id  # the order of the alternatives does not matter
+    plain, _, _ = validate_candidate(_candidate(quote="חייל בגיל 21 ומעלה זכאי למענק"), CHUNK, schema, "fp")
+    assert plain.any_of == [] and plain.id == rule_id(plain.when, plain.consequence, chunk.id)  # no any_of key: ids stay
+    assert validate_candidate(candidate.model_copy(update={"any_of": [AnyOf(predicates=group.predicates[:1])]}), chunk, schema, "fp")[1] == "invalid_any_of"
+    unnamed = candidate.model_copy(update={"quote": "חייל בשירות קבע זכאי לתוספת"})
+    assert validate_candidate(unnamed, Chunk("a.md#chunk-1", "a.md", "document", unnamed.quote), schema, "fp")[1] == "condition_not_in_quote"
+    assert validate_candidate(candidate.model_copy(update={"any_of": []}), chunk, schema, "fp")[1] == "empty_predicates"
+
+
+def test_rules_that_differ_only_in_the_order_of_alternatives_are_duplicates():
+    schema = _schema()
+    flipped = _or_rule().model_copy(update={"any_of": [AnyOf(predicates=_or_rule().any_of[0].predicates[::-1])]})
+    assert normalized_conditions(schema, [], _or_rule().any_of) == normalized_conditions(schema, [], flipped.any_of)
+    assert normalized_conditions(schema, [], _or_rule().any_of) != normalized_conditions(schema, [], [])
+
+
+def test_personas_meet_a_group_by_each_alternative_alone_fail_all_of_them_and_stay_consistent():
+    schema, rule = _schema(), _or_rule()
+    personas, skipped = _personas_for(rule)
+    assert skipped is None
+    by_role = {}
+    for item in personas:
+        by_role.setdefault(item.role, []).append(item.persona.profile)
+        assert evaluate_rule(schema, rule, item.persona.profile, AS_OF) is {
+            "satisfies": True, "satisfies_via": True, "violates": False, "missing": None}[item.role]
+    assert by_role["satisfies"][0].get("lone") is True and by_role["satisfies"][0].get("kind") != "קבע"
+    assert by_role["satisfies_via"][0].get("kind") == "קבע" and by_role["satisfies_via"][0].get("lone") is False
+    assert by_role["violates"][0].get("lone") is False and by_role["violates"][0].get("kind") != "קבע"
+    assert "lone" not in by_role["missing"][0] and "kind" not in by_role["missing"][0]
+
+
+def test_a_rule_with_when_and_a_group_keeps_a_persona_per_when_condition_too():
+    schema, rule = _schema(), _or_rule(when=[RulePredicate(key="age", op="gte", values=["21"])])
+    personas, skipped = _personas_for(rule)
+    assert skipped is None and {"satisfies", "satisfies_via", "violates", "missing"} <= {item.role for item in personas}
+    wanted = {"satisfies": True, "satisfies_via": True, "boundary_satisfies": True, "violates": False, "boundary_violates": False, "missing": None}
+    assert all(evaluate_rule(schema, rule, item.persona.profile, AS_OF) is wanted[item.role] for item in personas)

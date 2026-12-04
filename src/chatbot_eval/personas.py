@@ -32,7 +32,10 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .conditions import AS_OF, ProfileRule, RulePredicate, band_edge_conflicts, evaluate_predicates, near_value_conflicts
+from .conditions import (
+    AS_OF, ProfileRule, RulePredicate, band_edge_conflicts, decisive_fields, evaluate_any_of, evaluate_predicates,
+    evaluate_rule, near_value_conflicts,
+)
 from .profiles import (
     ProfileField, ProfileSchema, apply_constraints, derive, profile_errors, render_user_info, schema_fingerprint,
 )
@@ -204,8 +207,8 @@ def synthesize_personas(
 
 class RulePersona(NamedTuple):
     persona: Persona
-    role: str  # satisfies, violates, missing, boundary_satisfies, boundary_violates
-    variable: str = ""  # the profile field the role is about; empty for "satisfies"
+    role: str  # satisfies, satisfies_via, violates, missing, boundary_satisfies, boundary_violates
+    variable: str = ""  # the profile field the role is about; empty for "satisfies"; the alternative's field for "satisfies_via"
 
 
 _UNSET = object()  # an update value meaning "remove the field from the profile"
@@ -219,6 +222,66 @@ def _variables(schema: ProfileSchema, rule: ProfileRule) -> dict[str, list[RuleP
         key = predicate.key.strip()
         groups.setdefault(derived_by_key[key].source if key in derived_by_key else key, []).append(predicate)
     return groups
+
+
+def _alternative_updates(
+    schema: ProfileSchema, predicate: RulePredicate, base: dict[str, Any], as_of: dt.date, rule: ProfileRule,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str]:
+    """(update that makes the predicate hold, update that makes it fail, its profile field), each None if no
+    candidate value does; values the schema's `covered_by` makes ambiguous for the rule are never chosen."""
+    derived_by_key = {item.key: item for item in schema.derived}
+    key = predicate.key.strip()
+    variable = derived_by_key[key].source if key in derived_by_key else key
+    holds = fails = None
+    for update, _ in _candidate_updates(schema, variable, [predicate], as_of):
+        profile = apply_constraints(schema, _apply(base, update), set(update), as_of)
+        verdict = evaluate_predicates(schema, [predicate], profile, as_of)
+        if verdict is None or any(k == variable for k, _, _ in near_value_conflicts(schema, rule, profile)):
+            continue
+        if verdict and holds is None:
+            holds = update
+        if verdict is False and fails is None:
+            fails = update
+    return holds, fails, variable
+
+
+class _GroupPlan(NamedTuple):
+    met: list[tuple[str, dict[str, Any]]]  # per alternative a persona can meet: (its profile field, update)
+    violated: dict[str, Any] | None  # an update making every alternative fail, if some profile can
+
+
+def _group_plans(schema: ProfileSchema, rule: ProfileRule, base: dict[str, Any], as_of: dt.date) -> list[_GroupPlan]:
+    """Per `any_of` group, how a persona meets it by one alternative alone and how it fails it altogether (D63).
+
+    An alternative's update makes it hold and, where a profile value can, every sibling fail, so the persona
+    meets the group by that alternative only. An alternative no profile can meet is left out of `met`; a group
+    with an empty `met` cannot be satisfied.
+    """
+    plans = []
+    for group in rule.any_of:
+        steps = [_alternative_updates(schema, predicate, base, as_of, rule) for predicate in group.predicates]
+        violated: dict[str, Any] | None = {}
+        for _, fails, _ in steps:
+            if fails is None:
+                violated = None
+                break
+            violated.update(fails)
+        if violated is not None:
+            profile = apply_constraints(schema, _apply(base, violated), set(violated), as_of)
+            if evaluate_any_of(schema, [group], profile, as_of) is not False:
+                violated = None
+        met = []
+        for index, (holds, _, variable) in enumerate(steps):
+            if holds is None:
+                continue
+            update = dict(holds)
+            for other, (_, fails, _) in enumerate(steps):
+                if other != index and fails is not None:
+                    for key, value in fails.items():
+                        update.setdefault(key, value)
+            met.append((variable, update))
+        plans.append(_GroupPlan(met, violated))
+    return plans
 
 
 def _number(value: str) -> int | float:
@@ -328,6 +391,7 @@ def rule_personas(
         key: value for key, value in (rng.choice(base_personas).profile if base_personas else {}).items()
         if (field := schema.field(key)) is None or field.use != "identifier_only"
     }
+    plans = _group_plans(schema, rule, base, as_of)
     sat: dict[str, dict[str, Any]] = {}
     viol: dict[str, dict[str, Any]] = {}
     edges: dict[str, dict[str, dict[str, Any]]] = {}
@@ -349,19 +413,35 @@ def rule_personas(
                 edges.setdefault(variable, {}).setdefault(side, update)
     if any(variable not in sat for variable in groups):
         return [], "band_edge_conflict" if any(variable in clashing for variable in groups if variable not in sat) else "rule_unsatisfiable"
+    if any(not plan.met for plan in plans):
+        return [], "rule_unsatisfiable"  # a group none of whose alternatives a profile can meet
     all_sat: dict[str, Any] = {}
     for variable in groups:
         all_sat.update(sat[variable])
+    for plan in plans:
+        all_sat.update(plan.met[0][1])
 
     def missing(variable: str) -> dict[str, Any]:
         return {variable: _UNSET}
 
     specs: list[tuple[str, str, dict[str, Any]]] = [("satisfies", "", all_sat)]
     variables = list(groups)
-    first, rest = variables[0], variables[1:]
-    if first in viol and rule.exclusive:
-        specs.append(("violates", first, {**all_sat, **viol[first]}))
-    specs.append(("missing", first, {**all_sat, **missing(first)}))
+    for plan in plans:  # each further alternative of a group on its own: the others fail
+        for variable, via in plan.met[1:]:
+            specs.append(("satisfies_via", variable, {**all_sat, **via}))
+    if rule.exclusive:
+        for plan, group in zip(plans, rule.any_of):  # every alternative fails: the group is violated
+            if plan.violated is not None:
+                specs.append(("violates", decisive_fields(schema, rule.model_copy(update={"when": [], "any_of": [group]}))[0], {**all_sat, **plan.violated}))
+    if variables:
+        first, rest = variables[0], variables[1:]
+        if first in viol and rule.exclusive:
+            specs.append(("violates", first, {**all_sat, **viol[first]}))
+        specs.append(("missing", first, {**all_sat, **missing(first)}))
+    else:
+        rest = []
+        fields = decisive_fields(schema, rule)
+        specs.append(("missing", fields[0], {**all_sat, **{key: _UNSET for key in fields}}))
     for variable in variables:
         if variable in edges:
             if "sat" in edges[variable]:
@@ -375,7 +455,7 @@ def rule_personas(
             specs.append(("missing", variable, {**all_sat, **missing(variable)}))
 
     fingerprint = schema_fingerprint(schema)
-    wanted = {"satisfies": True, "boundary_satisfies": True, "violates": False, "boundary_violates": False, "missing": None}
+    wanted = {"satisfies": True, "satisfies_via": True, "boundary_satisfies": True, "violates": False, "boundary_violates": False, "missing": None}
     out: list[RulePersona] = []
     seen: set[str] = set()
     for role, variable, updates in specs:
@@ -390,7 +470,7 @@ def rule_personas(
             if role == "satisfies":
                 return [], "band_edge_conflict"
             continue
-        if evaluate_predicates(schema, rule.when, profile, as_of) is not wanted[role]:
+        if evaluate_rule(schema, rule, profile, as_of) is not wanted[role]:
             if role == "satisfies":  # the conditions cannot hold together in a consistent profile
                 return [], "rule_unsatisfiable"
             continue

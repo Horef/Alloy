@@ -1517,7 +1517,7 @@ Stages, in order (model calls in brackets):
 
 Outputs in `--output`: `silver_questions.csv` and `.jsonl` (the new columns `persona_id`, `profile_keys`,
 `user_info` and `persona_verdict` are empty for other question types), `profile_rules.jsonl` (every accepted rule with
-its source chunk, location and quote), `personas.jsonl` (only the personas used), `personal_diagnostics.json`
+its source chunk, location and quote; `when` holds the conditions that must all hold and `any_of` the groups of which at least one alternative must hold), `personas.jsonl` (only the personas used), `personal_diagnostics.json`
 and `run_manifest.json`. The diagnostics count chunks skipped by the prefilter, sent, cached and failed;
 rules rejected by reason; model calls per stage; and questions by type and by verdict side. The
 review export (`review-export`) adds a read-only `persona_readable` column with the persona's profile
