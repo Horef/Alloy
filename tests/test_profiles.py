@@ -7,7 +7,7 @@ import pytest
 
 from chatbot_eval import cli
 from chatbot_eval.profiles import (
-    ProfileSchema, apply_constraints, derive, load_profile_schema, missing_keys, profile_errors, profile_value,
+    ProfileSchema, apply_constraints, derive, display_value, load_profile_schema, missing_keys, profile_errors, profile_value,
     render_user_info, schema_errors, schema_fingerprint, unknown_keys, unlisted_value_keys, user_label,
 )
 
@@ -525,3 +525,23 @@ def test_a_chain_of_dates_is_settled_from_the_pinned_date_whatever_the_order_of_
         assert fixed["birth"] <= "2006-11-08"  # and the free birth date follows the end
         pulled = apply_constraints(schema, {**profile, "end": "2020-01-01", "release": "2030-01-01"}, {"end"}, AS_OF)
         assert pulled["end"] == "2020-01-01" and pulled["birth"] <= "2000-12-31" and pulled["release"] == "2030-01-01"
+
+
+def test_value_labels_name_enum_values_in_hebrew_and_do_not_change_the_cache_identity():
+    """D78: the platform's religion field holds English words; questions and answers show Hebrew ones."""
+    field = {"key": "religion", "label": "דת", "type": "enum", "values": ["Jewish", "Islamic", "Other"]}
+    plain = ProfileSchema.model_validate({"fields": [field]})
+    labelled = ProfileSchema.model_validate({"fields": [{**field, "value_labels": {"Jewish": "יהודי", "Islamic": " מוסלמי "}}]})
+    assert schema_errors(labelled) == []
+    assert schema_fingerprint(labelled) == schema_fingerprint(plain)  # display text only: the cached rules stay valid
+    item = labelled.fields[0]
+    assert [display_value(item, value) for value in ("Jewish", "Islamic", "Other", "Unlisted")] == ["יהודי", "מוסלמי", "Other", "Unlisted"]
+    assert display_value(None, True) == "כן" and display_value(None, 7) == "7"
+    assert display_value(ProfileSchema.model_validate({"fields": [{"key": "n", "label": "n", "type": "number"}]}).fields[0], 3) == "3"
+    for labels, message in (
+        ({"Gone": "x"}, "not one of the values"), ({"Jewish": "  "}, "must be text"),
+    ):
+        broken = ProfileSchema.model_validate({"fields": [{**field, "value_labels": labels}]})
+        assert any(message in error for error in schema_errors(broken)), schema_errors(broken)
+    on_a_date = ProfileSchema.model_validate({"fields": [{"key": "d", "label": "תאריך", "type": "date", "value_labels": {"a": "b"}}]})
+    assert any("only enum fields take value_labels" in error for error in schema_errors(on_a_date))

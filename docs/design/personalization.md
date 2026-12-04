@@ -59,6 +59,16 @@ platform renders for the chatbot; the rule-extraction prompt keeps `label` and `
 documents are matched to the database's words. `user_label` is in the schema fingerprint, so adding one
 re-keys the rule cache and persona ids (D64).
 
+**Display values (D78).** The platform's religion field holds the code table's English descriptions (`Jewish`,
+`Islamic`), and the profile line the chatbot sees keeps them. The text built in code for a Hebrew question or
+answer must not: the "does not apply" reason once read "דת שלך: Jewish (הכלל חל על דת = Islamic)". An enum field's
+`value_labels` (value -> Hebrew words) name each value for the reader. `profiles.display_value` returns the label (else
+the value, or כן/לא for a bool); `own_reason`, the `personal_basic` answer and the drafting prompt's condition line
+("Islamic (מוסלמי)") use it, and the "question restates a condition" check also looks for the Hebrew words. The raw
+value stays in rules, predicates, persona profiles and `user_info`. `value_labels` is display text only, so it is left
+out of the schema fingerprint like `positive_aliases`. The code table has no Hebrew descriptions for this field; the
+labels are the field's own `aliases` words in their base form, written by hand in the schema.
+
 **Absent values (D66).** By default an absent field is unknown: a condition on it is undecided and the chatbot
 should ask. `absent_means = "none"` on a field says the platform leaves it empty exactly when there is no such record
 (no valid certificate, no date of death), so absence is a known answer: every predicate on it, and on a derived field

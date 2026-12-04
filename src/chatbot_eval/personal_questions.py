@@ -42,7 +42,7 @@ from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
-from .profiles import ProfileSchema, derive, no_record, profile_value, user_label
+from .profiles import ProfileSchema, derive, display_value, no_record, profile_value, user_label
 
 logger = logging.getLogger(__name__)
 
@@ -129,8 +129,14 @@ question. Examples of the form: "מה מצבי המשפחתי?", "מתי נול�
 def describe_predicate(schema: ProfileSchema, predicate) -> str:
     key = predicate.key.strip()
     label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
-    values = ", ".join(_AS_OF_TEXT if value.strip() == AS_OF else value for value in predicate.values)
+    values = ", ".join(_AS_OF_TEXT if value.strip() == AS_OF else _named_value(schema, key, value) for value in predicate.values)
     return f"{label} ({key}) {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {values}"
+
+
+def _named_value(schema: ProfileSchema, key: str, value: str) -> str:
+    """A rule value as the drafting prompt shows it: with its Hebrew words when the schema gives them ("Islamic (מוסלמי)")."""
+    shown = display_value(schema.field(key), value)
+    return value if shown == value else f"{value} ({shown})"
 
 
 def describe_conditions(schema: ProfileSchema, rule: ProfileRule) -> str:
@@ -161,6 +167,8 @@ def _restated_values(schema: ProfileSchema, rule: ProfileRule) -> list[str]:
             value.strip() for value in predicate.values
             if (len(value.strip()) >= 2 or value.strip().isdigit()) and value.strip() != AS_OF
         ]
+        if kind_item is not None:  # the Hebrew words of a value are as telling as the value itself (D78)
+            values += [label for value in predicate.values if (label := display_value(kind_item, value.strip())) != value.strip()]
     return values
 
 
@@ -224,9 +232,10 @@ def own_reason(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of
         key = predicate.key.strip()
         label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
         actual = derived.get(key) if key in derived else profile_value(persona.profile, key)
-        shown = "אין רשומה כזו" if no_record(schema, key, persona.profile) else _display(actual)  # D66
-        return (f"{label} שלך: {shown} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} "
-                f"{', '.join(_AS_OF_TEXT if v.strip() == AS_OF else v for v in predicate.values)})")
+        item = schema.field(key)
+        shown = "אין רשומה כזו" if no_record(schema, key, persona.profile) else display_value(item, actual)  # D66, D78
+        values = ", ".join(_AS_OF_TEXT if v.strip() == AS_OF else display_value(item, v.strip()) for v in predicate.values)
+        return f"{label} שלך: {shown} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {values})"
 
     parts = [
         part(predicate) for predicate in rule.when
@@ -288,7 +297,7 @@ def _display(value) -> str:
 
 def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona) -> SilverQuestion:
     item = schema.field(key)
-    value = _display(profile_value(persona.profile, key))
+    value = display_value(item, profile_value(persona.profile, key))  # an enum in its Hebrew words (D78)
     label = user_label(item)
     claim = f"{label}: {value}"
     return SilverQuestion(
@@ -394,8 +403,8 @@ def build_personal_questions(
                 rejected["basic_llm_error_or_blank"] += 1
                 continue
             raw = profile_value(used[persona_id].profile, key)
-            value = _display(raw)
-            if not isinstance(raw, bool) and quote_normalized(value) in quote_normalized(text):
+            shown = {_display(raw), display_value(schema.field(key), raw)}  # the platform's value and its Hebrew words
+            if not isinstance(raw, bool) and any(quote_normalized(value) in quote_normalized(text) for value in shown):
                 rejected["basic_question_restates_value"] += 1
                 continue
             questions.append(_basic_question(schema, key, text, used[persona_id]))

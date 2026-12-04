@@ -75,6 +75,11 @@ class ProfileField(BaseModel):
     # ("מפרט את הסיבה לסוג השירות"). Used in the question, clarify and answer text, never in the profile
     # line the platform renders (`label` is what the platform shows) (D64).
     user_label: str = ""
+    # Enum only: value -> the Hebrew words that name it in question and answer text, for a platform that sends
+    # English descriptions ("Islamic" is shown as "מוסלמי"). Never used in the profile line the platform renders,
+    # in the cached rule candidates or in the quote check (`aliases` does that), so it is left out of the schema
+    # fingerprint like `positive_aliases`. A value without an entry is shown as it is (D78).
+    value_labels: dict[str, str] = Field(default_factory=dict, description="Enum value -> Hebrew display words")
     # What an absent value of the field means. "unknown" (the default): the platform did not send it, so a
     # condition on it is undecided and the chatbot should ask. "none": the platform leaves it empty exactly
     # when there is no such record (no valid certificate, no date of death), so absence is a known answer:
@@ -91,6 +96,15 @@ class DerivedField(BaseModel):
     sample_values: list[int] = Field(default_factory=list)
     label_aliases: list[str] = Field(default_factory=list, description="Other words for the field itself")
     user_label: str = ""  # as on ProfileField (D64)
+
+
+def display_value(item: ProfileField | None, value: Any) -> str:
+    """The text to show for a field's value in a Hebrew question or answer: the enum's `value_labels` entry, else the value."""
+    if item is not None and item.type == "enum" and isinstance(value, str):
+        return item.value_labels.get(value.strip(), "").strip() or value
+    if isinstance(value, bool):
+        return "כן" if value else "לא"
+    return str(value)
 
 
 def no_record(schema: ProfileSchema, key: str, profile: dict) -> bool:
@@ -219,6 +233,7 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
             errors.append(f"{name}: positive_aliases applies only to number fields")
         if any(not word.strip() for word in item.positive_aliases):
             errors.append(f"{name}: positive_aliases must be nonempty words")
+        errors += _value_label_errors(item)
         if item.absent_means == "none" and item.use != "condition":
             errors.append(f"{name}: absent_means applies only to condition fields")
         if item.type == "enum":
@@ -290,6 +305,20 @@ def _alias_errors(item: ProfileField) -> list[str]:
                 errors.append(f"{item.key}: alias {word.strip()!r} of {value!r} is itself a value")
             elif owner.setdefault(word.strip(), value) != value:
                 errors.append(f"{item.key}: alias {word.strip()!r} is given to both {owner[word.strip()]!r} and {value!r}")
+    return errors
+
+
+def _value_label_errors(item: ProfileField) -> list[str]:
+    if not item.value_labels:
+        return []
+    if item.type != "enum":
+        return [f"{item.key}: only enum fields take value_labels"]
+    errors = []
+    for value, label in item.value_labels.items():
+        if value not in item.values:
+            errors.append(f"{item.key}: value_labels name {value!r}, which is not one of the values")
+        if not label.strip():
+            errors.append(f"{item.key}: value_labels of {value!r} must be text")
     return errors
 
 
@@ -442,8 +471,9 @@ def load_profile_schema(path: Path) -> ProfileSchema:
     return schema
 
 
-# Keys that only the quote check reads (it runs on every load): editing them re-extracts nothing.
-_VALIDATION_ONLY = {"fields": {"__all__": {"positive_aliases"}}}
+# Keys that only the quote check reads (it runs on every load), or only the display text of questions and answers
+# (`value_labels`, D78): editing them re-extracts nothing.
+_VALIDATION_ONLY = {"fields": {"__all__": {"positive_aliases", "value_labels"}}}
 
 
 def schema_fingerprint(schema: ProfileSchema) -> str:

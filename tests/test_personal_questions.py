@@ -346,3 +346,33 @@ def test_a_clarification_never_asks_for_a_field_whose_absence_means_no_record():
     clarify = [q for q in result.questions if q.persona_verdict == "clarify"]
     assert clarify and all(q.expected_answer == "כדי לקבוע אם מגיע לך מענק אני צריך לדעת: סוג שירות." for q in clarify)
     assert not any("תעודה" in q.expected_answer for q in clarify)
+
+
+RELIGION = ProfileSchema.model_validate({"fields": [
+    {"key": "religion", "label": "דת", "type": "enum", "values": ["Jewish", "Islamic", "Other"],
+     "value_labels": {"Jewish": "יהודי", "Islamic": "מוסלמי", "Other": "אחר"}},
+]})
+
+
+def test_a_does_not_apply_answer_shows_an_enum_in_hebrew_while_the_profile_line_keeps_the_platform_s_word():
+    """D78. Round 6b corpus B: "דת שלך: Jewish (הכלל חל על דת = Islamic)" put raw English values in a Hebrew sentence."""
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="religion", op="eq", values=["Islamic"])]})
+    result = _build(FakeLLM(), rule=rule, schema=RELIGION, personas_per_rule=8)
+    refused = [q for q in result.questions if q.persona_verdict == "does_not_apply"]
+    assert refused
+    for question in refused:
+        assert "הכלל חל על דת = מוסלמי" in question.expected_answer
+        assert not any(word in question.expected_answer for word in ("Jewish", "Islamic", "Other"))
+        assert any(f"דת שלך: {hebrew}" in question.expected_answer for hebrew in ("יהודי", "אחר"))
+        assert any(word in question.user_info for word in ("Jewish", "Other"))  # the platform line is the platform's own text
+    assert "דת (religion) = Islamic (מוסלמי)" in build_prompt(RELIGION, rule, CHUNK)
+
+
+def test_a_basic_question_answers_with_the_enum_s_hebrew_words_and_may_not_contain_them():
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="religion", op="eq", values=["Islamic"])]})
+    result = _build(FakeLLM(basic="מהי דתי?"), rule=rule, schema=RELIGION, personas_per_rule=8, personal_basic=4)
+    basic = [q for q in result.questions if q.question_type == QuestionType.PERSONAL_BASIC]
+    assert basic and all(q.expected_answer in {f"לפי הפרופיל שלך, דת: {word}" for word in ("יהודי", "מוסלמי", "אחר")} for q in basic)
+    restating = PersonalDraft(**{**DRAFT.model_dump(), "question": "האם כמוסלמי מגיע לי מענק?"})
+    assert draft_error(restating, RELIGION, rule) == "question_restates_condition"  # the Hebrew word is as telling as the value
+    assert draft_error(PersonalDraft(**{**DRAFT.model_dump(), "question": "האם מגיע לי מענק?"}), RELIGION, rule) is None
