@@ -4,6 +4,20 @@ Earlier history: `git log` (commit bodies explain each change) and `docs/archive
 
 Earlier months: `docs/worklog/YYYY-MM.md`.
 
+## 2026-12-04 - Personal rounds 6 and 6b live, E2 judge samples, v5 judge on corpus B
+
+Changed: personal questions round 6 (D59-D66: field descriptions and an "express before giving up" rule prompt, `as_of` date values, `covered_by` near enum values with own-value does-not-apply answers, numeric band merge across files, `any_of` alternatives, `user_label`, `same_as` gives the dependent field an agreeing value, `absent_means = "none"`) and round 6b (D70-D73: the quote check no longer counts a field's derived twin against its label words, reads plural gender forms, units of time and `positive_aliases`; band-edge avoidance compares a persona with the other rule's conditions; an enum alternative needs its label or every value). Backlog E2 (D67-D69): judge samples whose contradicted claims are united by quote span and checked by one verification call replace the second vote (supersedes D20, partly D19). Helpers built each change on a branch; the lead reviewed and merged. Owner decisions (2026-12-04): the family-status mapping of corpus A's `same_as` constraint; rules for career service also cover the two near service types in corpus B (`covered_by`). Git-ignored schemas: descriptions from the cookie database, `covered_by`, `user_label`, `absent_means`, gender and "parent" wordings.
+
+| Verification | Result |
+|---|---|
+| `python -m pytest -q`; `python tools/docmap.py check` | 862 passed, 4 deselected; 0 errors |
+| Live v5 `evaluate-file`, corpus B (run be59b8a4), against v4, all checks on | 448 scored rows, 0 judge errors, 6.42M Hydrogen + 0.78M Neon; outcomes unchanged in aggregate (McNemar p = 1.0 on factual success); E7 confirmed (all 9 v4 rows with a missed point now `partial_too_little`); second vote on 34 rows (5 calls timed out), D19 checked 14 claims (4 overturned); audit agreement 19/22 (v4 19/22) |
+| E2 inputs, corpora A + B (732 rows) | Both mechanisms on 6 rows, final outcome = D19 verdict on all; vote ~21.5k Neon tokens per row vs ~4k for D19 |
+| Live `generate-personal` round 6 (medium, concurrency 6) | A 67 rules / 83 questions, B 211 / 229; the quote check rejected most new field mappings (cond_not_in_quote A 59, B 159): cause fixed in round 6b |
+| Live `generate-personal` round 6b (A run 0cc42386, B run c494a248; 4.3M tokens) | A 91 rules (40 with questions) / 104 questions, sample 24 OK / 1 weak / 0 wrong; B 281 rules (83) / 265 questions, 23 OK / 2 weak / 0 wrong; unexpressed share A 61% → 56%, B 76% → 70% (round 5 → 6b); lone-soldier rules A 17 (9 with questions, all read OK); 0 near-value personas on career-only rules; child-age-2 contradiction gone; one new contradiction at exactly 36 months of seniority (a gap neither band covers) |
+
+Decisions: D59-D73. Next: personal round 7 (gap personas, clarifications for `absent_means` fields, end-of-service personas, same-file band merge, Hebrew enum labels); live E2 run; corpus D generation.
+
 ## 2026-12-02 - Backlog waves 1-3, Gemini 4 models, personal round 3 live, corpus D conversion
 
 Changed: project-foundations scaffolding 5.6.0 → 6.2.2 (docmap package, AGENTS.md, archive, WORKLOG rotation); the whole 2026-11-15 backlog except E2, built by helpers on branches and merged by the lead: wave 1 (I-fp D21; Gemini 4 Hydrogen defaults, per-role thinking levels and Neon verify model D22-D23; personal round 3 D24-D26; evaluation E3/E4/E5/E7/E10 D32-D36; generation F1-F6, A1, A2, I1, I2, I6, I7 D28-D29), wave 2 refactors (S-text, S1, S-cli, S2, S3, S4, S-imp; S-cfg audit only), wave 3 (calibration E1 and statistics E8/E9 D40-D42; persona delivery and personal judging D44; `unsupported_answer` E6 D45; I3 D48, I4, I5, live smoke tests D49, incremental regeneration A3 D50). Lead additions: `conversion.thinking_level`; converter v2 (Hebrew text layers without spaces); generation thinking level `medium` (D51).

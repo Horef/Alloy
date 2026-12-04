@@ -1,4 +1,4 @@
-Status: in progress (2026-12-02) - approved by the owner (D16); steps 1-6 done (schema, personas, rules, generate-personal, delivery and judging, D44); metamorphic pairs and a live pilot open; platform facts in D17
+Status: in progress (2026-12-04) - approved by the owner (D16); steps 1-6 done (schema, personas, rules, generate-personal, delivery and judging, D44); quality rounds 3-6b live (D24-D26, D52-D66, D70-D73); metamorphic pairs and a live pilot open; platform facts in D17
 
 # Personalized questions: profile-aware generation and evaluation
 

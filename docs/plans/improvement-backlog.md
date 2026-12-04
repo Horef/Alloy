@@ -1,4 +1,4 @@
-Status: proposed (2026-11-15) - architecture review backlog; nothing here is decided or built yet
+Status: in progress (2026-12-04) - architecture review backlog; every item built (E2 last, D67-D69); open: a live run of E2's judge samples and the S-cfg audit
 
 # Improvement backlog from the 2026-11-15 architecture review
 
