@@ -298,6 +298,25 @@ Personas that violate or miss the rule are unaffected: a profile outside one ban
 all its rules. Two rules about unrelated rights that happen to share a child-age edge and a persona who meets both
 also count as neighbours, which costs that persona and no question.
 
+**Gaps between bands (D74).** The mirror of an edge: "over 3 years" (`gt 36`) and "under 3 years" (`lt 36`)
+touch and leave exactly 36 months. Both rules are exclusive, so the persona with 36 months was a "does not apply"
+persona of each, and their `otherwise` answers ("proportional quota", "full quota") contradicted each other,
+while the source says nothing about exactly three years (round 6b corpus B, R-f2f77f0178 and R-3fa8ec67f0).
+`conditions.band_gap_conflicts` finds, for a persona and a rule, the other rules that share an ordered key
+with it where the persona fails both rules' conditions on that key, a bound of one from above and a bound of the
+other from below leave the persona's value as the only value between them (`_gap_point`), the persona meets the
+rest of the other rule's conditions (as for edges, D72) and no third rule from the same file as either holds the
+value (another document's table may use the same number for something else). A gap point is found by counting
+in whole steps (days; numbers whose two thresholds are whole): `lt 36` with `gt 36` and `lte 35` with `gte 37` both
+leave 36; two thresholds that leave several values (`lte 34`, `gte 37`) have no gap point because the extractor
+may have missed a band there; fractional thresholds touch only as `lt t` and `gt t`; a date threshold may be
+`as_of`. `rule_personas` never uses such a persona as a counterexample (`violates`, `boundary_violates`) of either band, and drops the
+candidate while it is built; the next candidate (35 months) is a real counterexample with an answer. An "applies"
+persona cannot sit in a gap (it meets its own band there by definition), so the gap needs no skip reason and
+no rule is lost. A rule with unexpressed conditions counts as a neighbour, since it shows that the source has a
+band there. The lowest and highest band of a table have no neighbour on the open side, so "23 months, below
+the 24-month minimum" stays a counterexample.
+
 **Why the edges stay inclusive (D62).** Round 5 still extracted "up to 2", "2 to 6", "6 to 13" with inclusive
 edges. The extractor sees one chunk, and the source may well mean "inclusive"; rewriting a band to half-open
 would be a silent guess that changes the rule's evidence. So the rules stay as extracted and the personas

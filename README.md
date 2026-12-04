@@ -1490,7 +1490,7 @@ Stages, in order (model calls in brackets):
    and persona values at the exact boundary of a numeric, date or derived predicate (the last day a
    derived age or tenure holds, and the day after), except where another rule on the same table shares that
    edge (age 35 in "up to 35" and "35 to 45"): no persona that meets the rule sits there, and a rule with no
-   other value is skipped as `band_edge_conflict` (D57). A persona holding a value the schema's `covered_by` says a rule's value covers (D61) is in no role. Persona fields the rule does not mention come from
+   other value is skipped as `band_edge_conflict` (D57). A persona on the one value that two touching bands leave uncovered ("over 3 years" and "under 3 years" leave exactly 3 years) is never a counterexample of either band (D74). A persona holding a value the schema's `covered_by` says a rule's value covers (D61) is in no role. Persona fields the rule does not mention come from
    the base covering personas; the schema's `constraints` keep them consistent (children, ages).
 3. **Questions** (one call per rule, plus one per distinct field for `personal_basic`). The model drafts
    one question (which must not restate the condition), the answer when the rule applies and, for an

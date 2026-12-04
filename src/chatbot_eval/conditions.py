@@ -738,6 +738,94 @@ def band_edge_conflicts(
     return found
 
 
+def _bounds(schema: ProfileSchema, rule: ProfileRule, as_of: dt.date) -> dict[str, list[tuple[str, Any]]]:
+    """Per key, the rule's ordered predicates as (operator, threshold) with numbers or dates; `as_of` resolved."""
+    out: dict[str, list[tuple[str, Any]]] = {}
+    for predicate in rule.when:
+        key = predicate.key.strip()
+        kind, _ = _field_kind(schema, key)
+        if predicate.op not in _ORDERED or kind not in {"number", "date"} or len(predicate.values) != 1:
+            continue
+        text = predicate.values[0].strip()
+        value = as_of if kind == "date" and text == AS_OF else _parse_number(text) if kind == "number" else _parse_iso(text)
+        if value is not None:
+            out.setdefault(key, []).append((predicate.op, value))
+    return out
+
+
+def _gap_point(upper: tuple[str, Any], lower: tuple[str, Any]) -> Any:
+    """The one value that neither of two bands covers when they touch, or None.
+
+    `upper` is a band bounded from above (lt, lte), `lower` one bounded from below (gt, gte). Counting in
+    whole steps (days; numbers whose two thresholds are whole) the first value above the upper band and the
+    last value below the lower band are the same value: "lt 36" with "gt 36" leave 36, so do "lte 35" and
+    "gte 37". Other numbers touch only when both thresholds are equal and both bounds exclusive. Bands that
+    leave several values, or none, have no gap point: a wider hole may hold a band the extractor missed.
+    """
+    (upper_op, upper_t), (lower_op, lower_t) = upper, lower
+    if isinstance(upper_t, dt.date) or (float(upper_t).is_integer() and float(lower_t).is_integer()):
+        step = (lambda value: value.toordinal()) if isinstance(upper_t, dt.date) else int
+        first, last = step(upper_t) + (upper_op == "lte"), step(lower_t) - (lower_op == "gte")
+        if first != last:
+            return None
+        return dt.date.fromordinal(first) if isinstance(upper_t, dt.date) else first
+    return upper_t if upper_op == "lt" and lower_op == "gt" and upper_t == lower_t else None
+
+
+def band_gap_conflicts(
+    schema: ProfileSchema, rule: ProfileRule, profile: dict, as_of: dt.date, others: list[ProfileRule], *,
+    decided: bool = True,
+) -> list[ProfileRule]:
+    """Other rules whose band touches the rule's with a gap on the profile's own value, which no band covers (D74).
+
+    "Over 3 years" and "under 3 years" leave exactly 3 years: each says what holds for everyone else, and the
+    two answers for a user with 36 months contradict, while the source says nothing there. Generalising D57
+    from edges that two bands share to values that no band holds: a rule conflicts when, on some ordered key,
+    the profile fails the rule's conditions on that key and the other rule's, a bound of one from above and a
+    bound of the other from below leave the profile's value as the only one between them (`_gap_point`), the
+    profile meets the rest of the other rule's conditions (as in `band_edge_conflicts`, `decided` and D72), and
+    no third rule from the same file as either holds the value (another document's table may use the same
+    number for something else). Such a profile is neither an "applies" nor a counterexample persona
+    of either band: the evidence does not say which side of the rule it is on. A band with a missing
+    neighbour (the lowest or highest of a table) has no gap point, and a rule with unexpressed conditions
+    counts as a neighbour, since it shows that the source has a band there.
+    """
+    derived = derive(schema, profile, as_of)
+    mine = _bounds(schema, rule, as_of)
+    own = None if decided else {_source_key(schema, p.key.strip()) for p in all_predicates(rule)}
+    found = []
+    for other in others:
+        if other.id == rule.id:
+            continue
+        theirs = _bounds(schema, other, as_of)
+        for key in mine.keys() & theirs.keys():
+            value = _ordered_value(schema, key, profile, derived)
+            if value is None:
+                continue
+            here = [p for p in rule.when if p.key.strip() == key]
+            there = [p for p in other.when if p.key.strip() == key]
+            if evaluate_predicates(schema, here, profile, as_of) is not False or evaluate_predicates(schema, there, profile, as_of) is not False:
+                continue
+            points = {
+                _gap_point(upper, lower)
+                for ours in mine[key] for theirs_bound in theirs[key]
+                for upper, lower in ((ours, theirs_bound), (theirs_bound, ours))
+                if upper[0] in {"lt", "lte"} and lower[0] in {"gt", "gte"}
+            }
+            if value not in points or not _rest_holds(schema, other, key, profile, as_of, own):
+                continue
+            covered = any(
+                third.id not in {rule.id, other.id} and third.file in {rule.file, other.file} and (reads := [p for p in third.when if p.key.strip() == key])
+                and evaluate_predicates(schema, reads, profile, as_of) is True
+                and _rest_holds(schema, third, key, profile, as_of, own)
+                for third in others
+            )
+            if not covered:
+                found.append(other)
+                break
+    return found
+
+
 def near_value_conflicts(schema: ProfileSchema, rule: ProfileRule, profile: dict) -> list[tuple[str, str, str]]:
     """(key, the profile's value, the rule's value) where the profile holds a value the schema says the rule's value covers (D61).
 

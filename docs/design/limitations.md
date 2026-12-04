@@ -72,7 +72,9 @@ mitigate them.
    single predicates, ANDed with `when`; an alternative that is itself a conjunction ("A, or B together
    with C") has no form, and band-edge avoidance (D57, D72) and band merging (D62) read `when` only. Band-edge avoidance also treats two
    rules about unrelated rights that share an edge and that one persona meets as neighbours; it drops that persona,
-   not the question, unless every value that meets the rule is such an edge. Numeric
+   not the question, unless every value that meets the rule is such an edge. Gap detection (D74) finds only a
+   one-value gap between two touching bands; a wider hole (up to 34, from 37) is not flagged, because the
+   extractor may have missed a band in it. Numeric
    bands from two files merge on text similarity (threshold chosen on one replay), so a pair of different
    rights can still be merged, or a duplicate kept apart.
 13. **`absent_means = "none"` is a claim about the platform (D66).** It is set per field from the database

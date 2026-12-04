@@ -7,7 +7,7 @@ import pytest
 from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.conditions import (
     AnyOf, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
-    band_edge_conflicts, evaluate_rule,
+    band_edge_conflicts, band_gap_conflicts, evaluate_rule,
     normalized_conditions,
     rule_id,
     extract_rules, mentions_profile, near_value_conflicts, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
@@ -980,3 +980,67 @@ def test_an_alternative_stated_by_its_label_needs_no_value_named():
     group = AnyOf(predicates=[RulePredicate(key="food", op="in", values=["מאושר", "בבדיקה"]), RulePredicate(key="celiac", op="eq", values=["מאושר"])])
     candidate = _candidate(quote=quote, consequence="זכאים להסדרי הזנה").model_copy(update={"when": [], "any_of": [group]})
     assert validate_candidate(candidate, chunk, schema, "fp")[1] is None
+
+
+def test_two_touching_bands_leave_a_gap_on_the_one_value_neither_holds():
+    """D74: "over 35" and "under 35" say nothing about exactly 35; "up to 34" and "from 36" say nothing about 35."""
+    schema = _schema()
+    over, under = _band("R-over", ("age", "gt", ["35"])), _band("R-under", ("age", "lt", ["35"]))
+    on_the_edge, below, above = _on_the_edge(), {"birth": "27/10/1992"}, {"birth": "27/10/1990"}
+    assert [r.id for r in band_gap_conflicts(schema, over, on_the_edge, AS_OF, [over, under])] == ["R-under"]
+    assert [r.id for r in band_gap_conflicts(schema, under, on_the_edge, AS_OF, [over, under])] == ["R-over"]
+    assert not band_gap_conflicts(schema, over, below, AS_OF, [over, under])  # 34 is "under 35": a counterexample with an answer
+    assert not band_gap_conflicts(schema, under, above, AS_OF, [over, under])
+    assert not band_gap_conflicts(schema, over, above, AS_OF, [over, under])  # 36 meets the rule, no counterexample to doubt
+    up_to, from_36 = _band("R-up", ("age", "lte", ["34"])), _band("R-from", ("age", "gte", ["36"]))
+    assert [r.id for r in band_gap_conflicts(schema, up_to, on_the_edge, AS_OF, [up_to, from_36])] == ["R-from"]
+    wide = _band("R-wide", ("age", "gte", ["37"]))  # 35 and 36 are both open: a band may be missing, not a gap point
+    assert not band_gap_conflicts(schema, up_to, on_the_edge, AS_OF, [up_to, wide])
+    overlapping = _band("R-overlap", ("age", "gte", ["35"]))  # two inclusive bands share 35: an edge (D57), not a gap
+    assert not band_gap_conflicts(schema, _band("R-lte", ("age", "lte", ["35"])), on_the_edge, AS_OF, [overlapping])
+
+
+def test_a_gap_needs_the_neighbour_s_other_conditions_and_no_band_of_the_same_file_that_holds_the_value():
+    schema = _schema()
+    over = _band("R-over", ("age", "gt", ["35"]))
+    under_lone = _band("R-under", ("age", "lt", ["35"]), ("lone", "eq", ["true"]))
+    assert band_gap_conflicts(schema, over, _on_the_edge(lone=True), AS_OF, [over, under_lone])
+    assert not band_gap_conflicts(schema, over, _on_the_edge(lone=False), AS_OF, [over, under_lone])  # not a neighbour for this user
+    assert not band_gap_conflicts(schema, over, _on_the_edge(), AS_OF, [over, under_lone])  # not known to meet its rest
+    exactly = _band("R-exact", ("age", "eq", ["35"]))
+    assert not band_gap_conflicts(schema, over, _on_the_edge(lone=True), AS_OF, [over, under_lone, exactly])  # the table has a 35 band
+    elsewhere = exactly.model_copy(update={"file": "other.md"})  # another document's 35 is another table
+    assert band_gap_conflicts(schema, over, _on_the_edge(lone=True), AS_OF, [over, under_lone, elsewhere])
+    unfinished = _band("R-unfinished", ("age", "lt", ["35"])).model_copy(update={"unexpressed_conditions": ["דרגה"]})
+    assert band_gap_conflicts(schema, over, _on_the_edge(), AS_OF, [over, unfinished])  # it still shows the table has a band there
+
+
+def test_a_gap_reads_dates_against_as_of_and_fractions_only_where_both_bounds_are_exclusive():
+    schema = _schema(fields=[
+        {"key": "score", "label": "ציון", "type": "number"},
+        {"key": "valid_until", "label": "תוקף תעודה", "type": "date"},
+    ], derived=[])
+    gone, valid = _band("R-gone", ("valid_until", "lt", ["as_of"])), _band("R-valid", ("valid_until", "gt", ["as_of"]))
+    assert band_gap_conflicts(schema, gone, {"valid_until": AS_OF.isoformat()}, AS_OF, [gone, valid])  # the day itself
+    assert not band_gap_conflicts(schema, gone, {"valid_until": "2030-01-01"}, AS_OF, [gone, valid])
+    low, high = _band("R-low", ("score", "lt", ["2.5"])), _band("R-high", ("score", "gt", ["2.5"]))
+    assert band_gap_conflicts(schema, low, {"score": 2.5}, AS_OF, [low, high])
+    assert not band_gap_conflicts(schema, low, {"score": 3}, AS_OF, [low, high])
+    inclusive = _band("R-inclusive", ("score", "gte", ["2.5"]))
+    assert not band_gap_conflicts(schema, low, {"score": 2.5}, AS_OF, [low, inclusive])
+
+
+def test_a_persona_never_stands_on_the_gap_of_two_touching_bands_as_a_counterexample():
+    """Round 6b, corpus B: "over 3 years" and "under 3 years" both gave the user with exactly 36 months a "does not apply"."""
+    schema = _schema()
+    over = _band("R-over", ("age", "gt", ["35"]))
+    under = _band("R-under", ("age", "lt", ["35"]))
+    base, _ = synthesize_personas(schema, AS_OF, seed=1)
+    for rule in (over, under):
+        alone, _ = rule_personas(schema, rule, AS_OF, base, seed=1, limit=8)
+        assert any(item.role == "violates" and derive(schema, item.persona.profile, AS_OF)["age"] == 35 for item in alone)
+        personas, skipped = rule_personas(schema, rule, AS_OF, base, seed=1, limit=8, other_rules=[over, under])
+        assert skipped is None
+        counterexamples = [derive(schema, item.persona.profile, AS_OF)["age"] for item in personas if item.role.endswith("violates")]
+        assert counterexamples and 35 not in counterexamples
+        assert all(evaluate_rule(schema, rule, item.persona.profile, AS_OF) is not None for item in personas if item.role != "missing")
