@@ -804,3 +804,38 @@ def test_the_rule_prompt_says_what_absence_of_a_no_record_field_means():
     lines = profile_field_lines(_record_schema())
     assert sum("when_absent" in line for line in lines) == 2  # the date and the days derived from it
     assert not any("when_absent" in line for line in profile_field_lines(_record_schema("unknown")))
+
+
+def _certificate_schema(twin: bool = True) -> ProfileSchema:
+    data = {"fields": [
+        {"key": "cert_end", "label": "תאריך תפוגת חייל בודד", "type": "date", "date_format": "%d/%m/%Y"},
+        {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},
+        {"key": "visa_end", "label": "תאריך תפוגת אשרה", "type": "date", "date_format": "%d/%m/%Y"},
+    ], "derived": [
+        {"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since"},
+        {"key": "visa_days", "label": "ימים עד תפוגת אשרה", "source": "visa_end", "derivation": "days_until"},
+    ]}
+    if twin:
+        data["derived"].append({"key": "cert_days", "label": "ימים עד תפוגת חייל בודד", "source": "cert_end", "derivation": "days_until"})
+    return ProfileSchema.model_validate(data)
+
+
+@pytest.mark.parametrize("twin", [False, True])
+def test_a_field_s_derived_twin_does_not_take_its_label_words_from_it(twin):
+    """The days-left field computed from a date shares its words ("חייל", "בודד"); it must not make the date need its whole label (D70)."""
+    schema = _certificate_schema(twin)
+    quote = "חייל בודד זכאי ליום סידורים"
+    assert predicate_stated(schema, RulePredicate(key="cert_end", op="gte", values=["as_of"]), quote)
+    if twin:  # the twin's own check: a 1 must stand beside a distinctive word, and its source's label does not count against it
+        one = RulePredicate(key="cert_days", op="lte", values=["1"])
+        assert predicate_stated(schema, one, "חייל בודד עם יום אחד לתפוגה")
+        assert not predicate_stated(schema, one, "אשרה עם יום אחד לתפוגה")
+
+
+def test_label_words_still_count_against_unrelated_fields():
+    schema = _certificate_schema()
+    certificate = RulePredicate(key="cert_end", op="gte", values=["as_of"])
+    visa = RulePredicate(key="visa_end", op="gte", values=["as_of"])
+    assert not predicate_stated(schema, certificate, "תאריך תפוגת האשרה קרוב")  # only words the other expiry date shares
+    assert predicate_stated(schema, visa, "תאריך תפוגת האשרה קרוב")
+    assert not predicate_stated(schema, visa, "חייל בודד זכאי ליום סידורים")

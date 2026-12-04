@@ -203,7 +203,8 @@ kept as non-exclusive and counted (`rules_otherwise_undecided`; `rules_with_othe
 question shows up in the diagnostics instead of silently producing no "does not apply" questions.
 
 The quote check is a floor, not a proof, and is cheap on purpose: an enum predicate needs the field's
-distinctive label words or a listed value or alias, a boolean the label, a number or derived predicate
+distinctive label words (those no unrelated field's label uses; a date field and the derived "days until" field
+computed from it share their words and do not count against each other, D70) or a listed value or alias, a boolean the label, a number or derived predicate
 the number as digits or as a Hebrew number word (`hebrew_text.py`: שנתיים, שש, עשרים ושלוש; for an
 ordered operator also its neighbour, since "מעל 24" is `gte 25`), a date the year. A threshold of 0 or
 1 must also stand within three words of a word of the field ("ילד אחד", "אין לו ילדים"; D26): the

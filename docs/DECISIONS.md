@@ -67,6 +67,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D67 | Extra judge samples propose contradicted claims, code unites them and one check reads the union (2026-12-04; status: accepted; supersedes D20, partly supersedes D19 and refines D35) |
 | D68 | The misinformation band is read from the per-sample claim sets; records and reports name the judging mode (2026-12-04; status: accepted; refines D34) |
 | D69 | `evaluation.second_vote` is replaced by `evaluation.judge_samples` (default 2); the old keys fail loudly (2026-12-04; status: accepted; extends D67) |
+| D70 | A field's label words are distinctive against unrelated fields only; its derived twins do not count (2026-12-04; status: accepted; refines D59) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -486,3 +487,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** keep `second_vote = "off"` as the switch - two settings for one thing, with `harsher` and `lenient` meaning nothing; ignore the old keys - silent behavior change; default 3 - no evidence yet that a third pass adds claims.
 - **Consequences:** Scripts that pass `--second-vote` fail with an argparse error. Rows no trigger selects (about 5 to 10% of rows are selected) cost what they did before.
 - **Evidence / source:** `tests/test_config.py::test_judge_samples_*`, `tests/test_cli.py::test_evaluate_commands_accept_judge_samples_override`.
+
+## D70. A field's label words are distinctive against unrelated fields only; its derived twins do not count (2026-12-04; status: accepted; refines D59)
+- **Context:** Round 6 live (D59's new prompt makes the extractor express "lone soldier" and "fighter" through the certificate expiry dates): `condition_not_in_quote` rose from 40 to 59 (corpus A) and from 64 to 159 (corpus B). `_distinctive_label_words` counted the label of a date field's own derived twin (days left until that date) against it, so a certificate date had no distinctive word and the quote had to contain the whole label ("תאריך תפוגת ..."), which no sentence of a document does.
+- **Decision:** the label words a field's check needs are those that no unrelated field's label uses. A field and every derived field computed from the same source (`DerivedField.source`) are related and are left out of each other's word counts; the relation comes from the schema, never from a name. The check for a derived field leaves out its source and its siblings the same way.
+- **Alternatives:** make the schema list `label_aliases` for each certificate - works but repeats what `source` already says, for every date field of every schema; drop the whole-label fallback - lets a quote that shares only "תאריך" state any date field.
+- **Consequences:** replaying the cached round 6 candidates (no model call): corpus A 67 -> 86 rules, `condition_not_in_quote` 59 -> 40, `is_boded` in 18 predicates (was 0); corpus B (schema as of the run) 211 -> 236 rules, `condition_not_in_quote` 159 -> 129, `is_lochem` in 16 predicates, `is_arava` in 9. The check is looser only for fields that have a derived twin; unrelated fields still need their own distinctive word. No cache key changes (the quote check runs on every load).
+- **Evidence / source:** `tests/test_conditions.py::test_a_field_s_derived_twin_does_not_take_its_label_words_from_it`, `::test_label_words_still_count_against_unrelated_fields`; replay `.review-tmp/r6b/replay.py` (not tracked).

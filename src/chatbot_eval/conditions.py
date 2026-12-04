@@ -62,7 +62,7 @@ from .hebrew_text import (
     tokenize,
 )
 from .llm import StructuredLLM
-from .profiles import ProfileField, ProfileSchema, derive, no_record, profile_value, schema_fingerprint
+from .profiles import DerivedField, ProfileField, ProfileSchema, derive, no_record, profile_value, schema_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -365,12 +365,19 @@ def _words_in(term: str, words: set[str], *, every: bool = True) -> bool:
     return bool(hits) and (all(hits) if every else any(hits))
 
 
-def _distinctive_label_words(schema: ProfileSchema, label: str) -> str:
-    """The label's words that no other field's label uses ("תאריך", "ימים" are shared; "בודד" is not)."""
-    labels = [item.label for item in schema.fields] + [item.label for item in schema.derived]
+def _distinctive_label_words(schema: ProfileSchema, item: ProfileField | DerivedField) -> str:
+    """The label's words that no unrelated field's label uses ("תאריך", "ימים" are shared; "בודד" is not).
+
+    The fields computed from one source (a date and the days left until it) describe one concept and
+    share their words; they do not count against each other (D70). The relation is the derived field's
+    `source`, never a name.
+    """
+    source = item.source if isinstance(item, DerivedField) else item.key
+    related = {source, *(other.key for other in schema.derived if other.source == source)}
+    labels = [other.label for other in [*schema.fields, *schema.derived] if other.key == item.key or other.key not in related]
     counts = Counter(word for other in labels for word in set(quote_words(other)))
-    own = quote_words(label)
-    return " ".join(word for word in own if counts[word] <= 1) or label
+    own = quote_words(item.label)
+    return " ".join(word for word in own if counts[word] <= 1) or item.label
 
 
 _NEAR_TOKENS = 3  # a 0 or 1 threshold must be this close to a word of the field
@@ -452,7 +459,7 @@ def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str
     kind, _ = _field_kind(schema, key)
     values = [value.strip() for value in predicate.values]
     named = item or derived
-    label = _distinctive_label_words(schema, named.label)
+    label = _distinctive_label_words(schema, named)
     label_forms = [label, *named.label_aliases]
     if kind == "number":
         tokens = tokenize(text)
