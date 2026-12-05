@@ -606,13 +606,53 @@ def test_a_rule_keeps_the_conditions_the_profile_cannot_express_and_they_are_cou
     assert bare.id == by_age["30"].id  # the new field does not change rule ids
 
 
-def test_duplicates_keep_every_unexpressed_condition_found_in_any_copy():
+def test_duplicates_in_one_file_keep_every_unexpressed_condition_found_in_any_copy():
     first = _candidate(values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור")
     second = _candidate(values=("30",), op="lte", quote=BAND, consequence="זכאי למענק דיור", unexpressed_conditions=["לזוגות בלבד"])
-    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", BAND + ".")]
-    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
+    chunks = [_file_chunk("a.md", 1, BAND + "."), _file_chunk("a.md", 2, BAND + ".")]
+    result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [second]}), "m")
     assert len(result.rules) == 1 and result.rules[0].unexpressed_conditions == ["לזוגות בלבד"]
     assert result.diagnostics["rules_with_unexpressed_conditions"] == 1
+
+
+def _two_files(first_conditions, second_conditions, consequence="זכאי למענק דיור"):
+    first = _candidate(values=("30",), op="lte", quote=BAND, consequence=consequence, unexpressed_conditions=first_conditions)
+    second = _candidate(values=("30",), op="lte", quote=BAND, consequence=consequence, unexpressed_conditions=second_conditions)
+    chunks = [_chunk("a.md", BAND + "."), _chunk("b.md", BAND + ".")]
+    return extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "b.md#chunk-1": [second]}), "m")
+
+
+def test_copies_from_two_files_are_not_merged_when_only_one_has_a_condition_the_other_does_not_state():
+    """D84. Round 7 corpus B: a commanders' file (an unexpressed "commander" condition) absorbed the same refund
+    from a file for all servicemen, and the 4 questions of the unconditioned copy vanished."""
+    for narrow_first in (True, False):
+        conditions = (["לזוגות בלבד"], []) if narrow_first else ([], ["לזוגות בלבד"])
+        result = _two_files(*conditions)
+        assert len(result.rules) == 2 and result.diagnostics["rules_merged_duplicates"] == 0
+        assert sorted(bool(rule.unexpressed_conditions) for rule in result.rules) == [False, True]
+        assert all(not rule.other_sources for rule in result.rules)
+
+
+def test_copies_from_two_files_still_merge_when_the_other_passage_states_the_condition_in_its_own_words():
+    """The kind of training is a detail of the right, not a different population: the other file words it too."""
+    stated = "זכאי למענק דיור בכפוף לאישור הכשרה מסמיכה"
+    result = _two_files(["אישור הכשרה מסמיכה"], [], consequence=stated)
+    assert len(result.rules) == 1 and result.rules[0].other_sources == ["b.md#chunk-1"]
+    assert result.rules[0].unexpressed_conditions == ["אישור הכשרה מסמיכה"]
+
+
+def test_copies_from_two_files_with_unexpressed_conditions_on_both_sides_still_merge():
+    result = _two_files(["לזוגות בלבד"], ["לבעלי ילדים"])
+    assert len(result.rules) == 1 and result.rules[0].unexpressed_conditions == ["לזוגות בלבד", "לבעלי ילדים"]
+
+
+def test_the_second_pass_does_not_fold_a_conditioned_copy_into_another_file_either():
+    from chatbot_eval.conditions import consolidate_duplicates
+
+    result = _two_files(["לזוגות בלבד"], [])
+    narrow, wide = sorted(result.rules, key=lambda rule: not rule.unexpressed_conditions)
+    rules = [narrow, wide]
+    assert consolidate_duplicates(_schema(), rules) == 0 and len(rules) == 2
 
 
 CERT_TEXT = "מי שתעודת הכשירות שלו בתוקף זכאי להטבה."

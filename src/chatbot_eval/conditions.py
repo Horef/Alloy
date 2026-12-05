@@ -22,7 +22,8 @@ neither are counted (`rules_otherwise_undecided`) and kept non-exclusive. A rule
 condition (`condition_not_in_quote`): the field label or a value for enums, the number for numbers
 and derived fields, the year for dates, the label for booleans. The same rule found in several chunks
 (equal `normalized_conditions`, the same outcome) is kept once: `other_sources` and `other_quotes` list where
-else it was found and the copy that decided exclusivity supplies `exclusive` and `otherwise` (D52, D56).
+else it was found and the copy that decided exclusivity supplies `exclusive` and `otherwise` (D52, D56). Copies
+from different files are not one rule when only one has an unexpressed condition the other does not state (D84).
 `max_rules` picks rules round-robin across files.
 
 Contracts: values in predicates are strings parsed by field type (dates as ISO `YYYY-MM-DD`,
@@ -1048,6 +1049,35 @@ def _band_tables(schema: ProfileSchema, rules: list[ProfileRule]) -> set[tuple[f
     return tables
 
 
+CONDITION_STATED = 0.25  # a condition counts as stated by a passage when this share of its stemmed tokens occur in it (D84)
+
+
+def _passage(rule: ProfileRule) -> str:
+    """Everything a rule says about its right: consequence, `otherwise` and every quote it was found in."""
+    return " ".join([rule.consequence, rule.otherwise, rule.quote, *(item.quote for item in rule.other_quotes)])
+
+
+def _other_population(rule: ProfileRule, other: ProfileRule) -> bool:
+    """Whether two copies from different files are written for different populations (D84).
+
+    An unexpressed condition is one the profile cannot decide: the right holds only for people it names. When
+    one copy has such a condition and the other copy has none, and the other copy's passage does not state the
+    condition either (fewer than `CONDITION_STATED` of its tokens occur in it), the first is written for a
+    narrower population: a file for commanders and a file for every serviceman give "the same" refund in the
+    same words. Folding them gives one rule with the narrower condition and the other copy's questions vanish.
+    A condition the other passage does state in its own words (a detail of the right itself, such as the kind
+    of training) is the same population described at another length, so the copies still merge. Two copies that
+    both have unexpressed conditions are not compared: the merged rule is skipped either way. Inside one file
+    the passage is addressed to one audience, so a chunk that lacks a condition another chunk lists most likely
+    did not see it: those copies merge too, and the union is kept.
+    """
+    if other.file == rule.file or bool(rule.unexpressed_conditions) == bool(other.unexpressed_conditions):
+        return False
+    narrow, wide = (rule, other) if rule.unexpressed_conditions else (other, rule)
+    passage = _passage(wide)
+    return any(_contained(condition, passage) < CONDITION_STATED for condition in narrow.unexpressed_conditions)
+
+
 def _same_rule(
     schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule,
     tables: set[tuple[frozenset[str], str]] = frozenset(),
@@ -1070,12 +1100,13 @@ def _same_rule(
     quotes overlap and the consequences are `SAME_FILE_QUOTE_SIMILARITY` similar with a shared number, or
     they share `SAME_FILE_NUMBERS` numbers and are `SAME_FILE_SIMILARITY` similar (D77). The most similar
     candidate wins; a tie goes to the first. Two copies that are the two sides of one split, each one's consequence
-    being the other's `otherwise`, are never merged (`_two_sides_of_one_split`, D77).
+    being the other's `otherwise`, are never merged (`_two_sides_of_one_split`, D77), nor are two copies from
+    different files of which only one has unexpressed conditions (`_other_population`, D84).
     """
     when = normalized_conditions(schema, rule.when, rule.any_of)
     best, best_score = None, 0.0
     for other in rules:
-        if normalized_conditions(schema, other.when, other.any_of) != when:
+        if normalized_conditions(schema, other.when, other.any_of) != when or _other_population(rule, other):
             continue
         if quote_normalized(other.consequence) == quote_normalized(rule.consequence):
             return other

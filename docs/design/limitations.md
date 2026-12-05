@@ -78,7 +78,12 @@ mitigate them.
    bands from two files merge on text similarity (threshold chosen on one replay), so a pair of different
    rights can still be merged, or a duplicate kept apart. A band restated within one file merges only when its
    numbers nest and agree (D77); a restatement that shares no number and no quote with its other copy, or a
-   different right that repeats its numbers closely, is decided by thresholds chosen on three replays.
+   different right that repeats its numbers closely, is decided by thresholds chosen on three replays. Two copies
+   from different files are kept apart when only one has an unexpressed condition the other passage does not state
+   (D84, `CONDITION_STATED` chosen on three pairs of two corpora): the unconditioned copy is then asked as a rule of
+   its own, and if the extractor merely failed to express the other file's condition the same right is asked twice.
+   Inside one file a copy that lacks a condition its twin lists still merges with it and the rule is skipped (corpus
+   A's two 32-month bonus rows: their 4 + 4 questions of round 6b stay lost, the condition being real in the file).
 13. **`absent_means = "none"` is a claim about the platform (D66).** It is set per field from the database
    description ("empty means no valid certificate"); if the platform can also leave such a date empty for "not
    sent", a does-not-apply answer for that user is wrong and no clarify persona tests the case. Dates whose

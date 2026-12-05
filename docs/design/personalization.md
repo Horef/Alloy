@@ -294,7 +294,16 @@ arrived without an `otherwise` and gained one from a later passage of its own fi
 file's copy; and two files that already share a merged band on one key (`_band_tables`) are one table, so another band
 on that key merges at `SAME_BAND_TABLE` 0.15 instead of 0.2 (the second training-duty band after the first was
 merged). Two copies that are the two sides of one split ("under 40: the new model" and "40 or more: the current
-rules": each one's consequence sits inside the other's `otherwise`) are never merged. `max_rules` then picks rules round-robin by file, in a seeded order, so
+rules": each one's consequence sits inside the other's `otherwise`) are never merged. Nor are two copies **from
+different files** of which only one has unexpressed conditions that the other copy's passage does not state (D84):
+an unexpressed condition says the right holds only for people it names, so the copy that has it is written for a
+narrower population (a file for commanders and a file for every serviceman gave "the same" refund; folding them
+kept the commanders' condition and the other copy's four questions vanished). A condition counts as stated by the
+other passage when `CONDITION_STATED` 0.25 of its stemmed tokens occur in that copy's consequence, `otherwise` and
+quotes (the training-duty copies, 0.36 to 0.38: a detail of the same right worded at another length; the commander
+condition, 0.11). When both copies have unexpressed conditions they still merge (the rule is skipped either way), and
+copies within one file still merge with the union of conditions kept, since a chunk that lacks a condition another
+chunk of the file lists most likely did not see it. `max_rules` then picks rules round-robin by file, in a seeded order, so
 a cap no longer spends itself on the first document. Rules are extracted before the cap, so the cap
 saves question calls, not rule calls.
 
