@@ -393,3 +393,25 @@ def test_the_example_config_has_no_unknown_keys():
 
     example = Path(__file__).resolve().parents[1] / "config.example.toml"
     assert load_settings(example, require_api_key=False).chunk_chars == 2000
+
+
+def test_rule_merge_bars_default_to_the_tuned_values_and_are_typed_and_bounded(tmp_path):
+    from chatbot_eval.rule_bars import RuleMatchBars
+
+    path = tmp_path / "bars.toml"
+    path.write_text("", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).rule_merge == RuleMatchBars()
+    assert RuleMatchBars().same_consequence == 0.6 and RuleMatchBars().same_file_numbers == 2
+    path.write_text("[rule_merge]\nsame_consequence = 0.7\nsame_file_numbers = 3\n", encoding="utf-8")
+    bars = load_settings(path, require_api_key=False).rule_merge
+    assert bars.same_consequence == 0.7 and bars.same_file_numbers == 3 and bars.same_split == 0.8
+    for text, message in (
+        ("same_consequence = 1.5", "rule_merge.same_consequence must be in"),
+        ("same_file_numbers = 0", "same_file_numbers must be at least 1"),
+        ("same_file_numbers = 1.5", "same_file_numbers must be a whole number"),
+        ('same_split = "x"', "same_split must be a number"),
+        ("same_splt = 0.5", "rule_merge.same_splt"),
+    ):
+        path.write_text(f"[rule_merge]\n{text}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            load_settings(path, require_api_key=False)

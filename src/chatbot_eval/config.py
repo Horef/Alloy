@@ -18,6 +18,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from .models import CANONICAL_SCORING, GENERATION_MODES, THINKING_LEVELS, with_thinking
+from .rule_bars import DEFAULT_BARS, RuleMatchBars
 from .wording import DEFAULT_WORDING, Wording
 
 
@@ -144,6 +145,7 @@ class Settings:
     verify_model: str = "gemini-4-neon"
     verify_thinking_level: str = ""
     wording: Wording = DEFAULT_WORDING
+    rule_merge: RuleMatchBars = DEFAULT_BARS
 
     @property
     def conversion_target(self) -> str:
@@ -366,6 +368,7 @@ class Settings:
         if self.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
             errors.append("runtime.log_level must be DEBUG, INFO, WARNING, or ERROR")
         errors.extend(_wording_errors(self.wording))
+        errors.extend(_bars_errors(self.rule_merge))
         if errors:
             raise ValueError("Invalid configuration: " + "; ".join(errors))
         return self
@@ -435,21 +438,42 @@ def _wording_errors(wording: Wording) -> list[str]:
     return errors
 
 
-def _load_wording(data: dict[str, Any]) -> Wording:
-    """One `[wording]` key per `Wording` field, typed like its default; nothing is listed here (D81)."""
+def _bars_errors(bars: RuleMatchBars) -> list[str]:
+    errors = []
+    for item in fields(RuleMatchBars):
+        value = getattr(bars, item.name)
+        if item.name == "same_file_numbers":
+            if value < 1:
+                errors.append("rule_merge.same_file_numbers must be at least 1")
+        elif not 0 < value <= 1:
+            errors.append(f"rule_merge.{item.name} must be in (0, 1]")
+    return errors
+
+
+def _load_table(data: dict[str, Any], section: str, cls):
+    """The `[section]` table as a `cls` dataclass: one key per field, typed like the field's default (D81, D90).
+
+    Nothing is listed here, so a field added to the dataclass is read, validated for its type and checked against
+    unknown keys without a change to the loader.
+    """
+    default = cls()
     values = {}
-    for item in fields(Wording):
-        default = getattr(DEFAULT_WORDING, item.name)
-        value = _get(data, "wording", item.name, default)
-        if isinstance(default, tuple):
+    for item in fields(cls):
+        fallback = getattr(default, item.name)
+        value = _get(data, section, item.name, fallback)
+        if isinstance(fallback, tuple):
             if not isinstance(value, (list, tuple)) or any(not isinstance(text, str) for text in value):
-                raise ValueError(f"wording.{item.name} must be a list of texts")
+                raise ValueError(f"{section}.{item.name} must be a list of texts")
             values[item.name] = tuple(value)
-        else:
+        elif isinstance(fallback, str):
             if not isinstance(value, str):
-                raise ValueError(f"wording.{item.name} must be a text")
+                raise ValueError(f"{section}.{item.name} must be a text")
             values[item.name] = value
-    return Wording(**values)
+        else:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or (isinstance(fallback, int) and not isinstance(value, int)):
+                raise ValueError(f"{section}.{item.name} must be a {'whole number' if isinstance(fallback, int) else 'number'}")
+            values[item.name] = type(fallback)(value)
+    return cls(**values)
 
 
 def _get(data: dict[str, Any], section: str, key: str, default: Any) -> Any:
@@ -633,7 +657,8 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
             _get(data, "evaluation", "judge_samples_numbers", True), "evaluation.judge_samples_numbers",
         ),
         too_much_extraneous_claims=int(_get(data, "evaluation", "too_much_extraneous_claims", 3)),
-        wording=_load_wording(data),
+        wording=_load_table(data, "wording", Wording),
+        rule_merge=_load_table(data, "rule_merge", RuleMatchBars),
     )
     unknown = data.unknown_keys()
     if unknown:

@@ -223,6 +223,22 @@ persona_prefix = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {
 assistant_name = "העוזר הדיגיטלי"
 audience = "משתמשי הארגון"
 
+# The similarity bars that decide when two extracted rules are one rule (D90). The values are the defaults, tuned on
+# the first two corpora; a corpus with other wording may need other bars (replay cached candidates to see the effect).
+[rule_merge]
+same_consequence = 0.6
+same_quote_consequence = 0.3
+same_outcome = 0.35
+same_outcome_floor = 0.25
+same_band_outcome = 0.2
+same_band_floor = 0.12
+same_band_table = 0.15
+same_file_quote_similarity = 0.3
+same_file_similarity = 0.4
+same_file_numbers = 2
+same_split = 0.8
+condition_stated = 0.25
+
 [runtime]
 # Set to false in production/non-interactive jobs.
 progress_enabled = true

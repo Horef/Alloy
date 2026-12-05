@@ -79,7 +79,7 @@ By convention (reviewed, not tested):
 17. [Artifacts, reliability, and observability (`artifacts.py`, `io.py`)](design/artifacts.md)
 18. [Security and data handling](design/security.md)
 19. [Known limitations](design/limitations.md)
-22. [Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `personal_questions.py`, `persona_report.py`)](design/personalization.md)
+22. [Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `persona_report.py`)](design/personalization.md)
 23. [Judge calibration (`calibration.py`, `stats.py`)](design/calibration.md)
 
 Sections 22 and 23 were added after the split. Section 21, [References](design/references.md), lists the works cited as [R1], [R2], and so on.

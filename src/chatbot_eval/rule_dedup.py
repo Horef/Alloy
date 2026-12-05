@@ -1,6 +1,6 @@
 """The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84).
 
-The tuned similarity bars are constants here today; D90 moves them to config.
+The tuned similarity bars are `rule_bars.RuleMatchBars` (config `[rule_merge]`, D90) and are passed in.
 """
 from __future__ import annotations
 
@@ -16,21 +16,12 @@ from .hebrew_text import (
 )
 from .profiles import ProfileSchema
 
+from .rule_bars import DEFAULT_BARS, RuleMatchBars
 from .rules import AnyOf, ORDERED_OPERATORS, ProfileRule, RulePredicate, RuleQuote, derived_field, field_kind, parse_number
 
 logger = logging.getLogger(__name__)
 
 
-SAME_CONSEQUENCE = 0.6
-SAME_QUOTE_CONSEQUENCE = 0.3  # a lower bar when two chunks quote the same sentence
-SAME_OUTCOME = 0.35  # consequence plus the closing band's `otherwise`, when both copies state one
-SAME_OUTCOME_FLOOR = 0.25  # the consequences alone must still share this much, so a shared closing band never merges two rights
-SAME_BAND_OUTCOME = 0.2  # a numeric band's consequence plus `otherwise`, when one copy only omits the other's details
-SAME_BAND_FLOOR = 0.12  # the consequences alone must still share this much
-SAME_BAND_TABLE = 0.15  # the same bar when the two files already share a merged band of this table (D77)
-SAME_FILE_QUOTE_SIMILARITY = 0.3  # numeric band restated in another chunk of one file under a shared quote (D77)
-SAME_FILE_SIMILARITY = 0.4  # the same, with no shared quote: it then also needs SAME_FILE_NUMBERS shared numbers
-SAME_FILE_NUMBERS = 2
 def consequence_similarity(first: str, second: str, *, nested_numbers: bool = False) -> float:
     """Jaccard similarity of the stemmed tokens of two consequences; 0 when they state different numbers.
 
@@ -103,23 +94,20 @@ def _contained(part: str, whole: str) -> float:
     return len(mine & {rough_stem(token) for token in dedup_tokens(whole)}) / len(mine) if mine else 0.0
 
 
-SAME_SPLIT = 0.8  # each consequence is at least this contained in the other's `otherwise`
-
-
-def _two_sides_of_one_split(rule: ProfileRule, other: ProfileRule) -> bool:
+def _two_sides_of_one_split(rule: ProfileRule, other: ProfileRule, bars: RuleMatchBars) -> bool:
     """Whether the two are the two sides of one rule, not two copies of it (D77).
 
     "Under 40: the new model; otherwise the current rules" and "40 or more: the current rules; otherwise the
     new model" have the same `when` once the age is unexpressed, and their consequences are alike, but each one's
     consequence is the other's `otherwise`. The check wants both consequences to sit inside the other copy's
-    `otherwise` (at least `SAME_SPLIT`) and closer to it than to the other copy's consequence, so a short
+    `otherwise` (at least `bars.same_split`) and closer to it than to the other copy's consequence, so a short
     consequence that merely repeats its own `otherwise` ("entitled" / "not entitled") is not mistaken for it.
     """
     if not (rule.otherwise.strip() and other.otherwise.strip()):
         return False
     pairs = ((rule.consequence, other.otherwise, other.consequence), (other.consequence, rule.otherwise, rule.consequence))
     return all(
-        _contained(consequence, closing) >= SAME_SPLIT and _contained(consequence, closing) > _contained(consequence, same)
+        _contained(consequence, closing) >= bars.same_split and _contained(consequence, closing) > _contained(consequence, same)
         for consequence, closing, same in pairs
     )
 
@@ -150,20 +138,17 @@ def _band_tables(schema: ProfileSchema, rules: list[ProfileRule]) -> set[tuple[f
     return tables
 
 
-CONDITION_STATED = 0.25  # a condition counts as stated by a passage when this share of its stemmed tokens occur in it (D84)
-
-
 def _passage(rule: ProfileRule) -> str:
     """Everything a rule says about its right: consequence, `otherwise` and every quote it was found in."""
     return " ".join([rule.consequence, rule.otherwise, rule.quote, *(item.quote for item in rule.other_quotes)])
 
 
-def _other_population(rule: ProfileRule, other: ProfileRule) -> bool:
+def _other_population(rule: ProfileRule, other: ProfileRule, bars: RuleMatchBars) -> bool:
     """Whether two copies from different files are written for different populations (D84).
 
     An unexpressed condition is one the profile cannot decide: the right holds only for people it names. When
     one copy has such a condition and the other copy has none, and the other copy's passage does not state the
-    condition either (fewer than `CONDITION_STATED` of its tokens occur in it), the first is written for a
+    condition either (fewer than `bars.condition_stated` of its tokens occur in it), the first is written for a
     narrower population: a file for commanders and a file for every serviceman give "the same" refund in the
     same words. Folding them gives one rule with the narrower condition and the other copy's questions vanish.
     A condition the other passage does state in its own words (a detail of the right itself, such as the kind
@@ -176,30 +161,30 @@ def _other_population(rule: ProfileRule, other: ProfileRule) -> bool:
         return False
     narrow, wide = (rule, other) if rule.unexpressed_conditions else (other, rule)
     passage = _passage(wide)
-    return any(_contained(condition, passage) < CONDITION_STATED for condition in narrow.unexpressed_conditions)
+    return any(_contained(condition, passage) < bars.condition_stated for condition in narrow.unexpressed_conditions)
 
 
 def same_rule(
     schema: ProfileSchema, rules: list[ProfileRule], rule: ProfileRule,
-    tables: set[tuple[frozenset[str], str]] = frozenset(),
+    bars: RuleMatchBars, tables: set[tuple[frozenset[str], str]] = frozenset(),
 ) -> ProfileRule | None:
     """The accepted rule `rule` repeats: equal normalized conditions and the same outcome, from any chunk.
 
-    The outcome is the same when the consequences are equal or similar (`SAME_CONSEQUENCE`), or, for
+    The outcome is the same when the consequences are equal or similar (`bars.same_consequence`), or, for
     a copy from another chunk quoting the same sentence (overlapping chunks), when they are at least
-    `SAME_QUOTE_CONSEQUENCE` similar: one sentence can state several rights, so a shared quote alone
+    `bars.same_quote_consequence` similar: one sentence can state several rights, so a shared quote alone
     never merges. Two copies that both state what holds outside the band (`otherwise`) also merge when
-    their consequences plus those texts are `SAME_OUTCOME` similar, if the consequences alone are at
-    least `SAME_OUTCOME_FLOOR`: two documents that give the same table row in other words describe the
+    their consequences plus those texts are `bars.same_outcome` similar, if the consequences alone are at
+    least `bars.same_outcome_floor`: two documents that give the same table row in other words describe the
     band above it in matching words too (D56). For a numeric band (an ordered bound in `when`) the same
     table row quoted from another file (two rights in one file under one band stay apart) may state details the first copy leaves out (times, amounts), so
-    numbers need only nest, and consequence plus `otherwise` need only be `SAME_BAND_OUTCOME` similar,
-    with the consequences alone at least `SAME_BAND_FLOOR` (D62). When the two files already share a merged
-    band on the same key (`tables`, D77) the table is one and the bar is `SAME_BAND_TABLE`. A numeric band
+    numbers need only nest, and consequence plus `otherwise` need only be `bars.same_band_outcome` similar,
+    with the consequences alone at least `bars.same_band_floor` (D62). When the two files already share a merged
+    band on the same key (`tables`, D77) the table is one and the bar is `bars.same_band_table`. A numeric band
     restated in another chunk of the SAME file (a chunk lists each right once, so a second copy under the same
     conditions is a restatement or another right) merges only when the numbers nest and the facts agree: the
-    quotes overlap and the consequences are `SAME_FILE_QUOTE_SIMILARITY` similar with a shared number, or
-    they share `SAME_FILE_NUMBERS` numbers and are `SAME_FILE_SIMILARITY` similar (D77). The most similar
+    quotes overlap and the consequences are `bars.same_file_quote_similarity` similar with a shared number, or
+    they share `bars.same_file_numbers` numbers and are `bars.same_file_similarity` similar (D77). The most similar
     candidate wins; a tie goes to the first. Two copies that are the two sides of one split, each one's consequence
     being the other's `otherwise`, are never merged (`_two_sides_of_one_split`, D77), nor are two copies from
     different files of which only one has unexpressed conditions (`_other_population`, D84).
@@ -207,33 +192,33 @@ def same_rule(
     when = normalized_conditions(schema, rule.when, rule.any_of)
     best, best_score = None, 0.0
     for other in rules:
-        if normalized_conditions(schema, other.when, other.any_of) != when or _other_population(rule, other):
+        if normalized_conditions(schema, other.when, other.any_of) != when or _other_population(rule, other, bars):
             continue
         if quote_normalized(other.consequence) == quote_normalized(rule.consequence):
             return other
-        if _two_sides_of_one_split(rule, other):
+        if _two_sides_of_one_split(rule, other, bars):
             continue
         score = consequence_similarity(rule.consequence, other.consequence)
-        enough = score >= SAME_CONSEQUENCE or (
-            score >= SAME_QUOTE_CONSEQUENCE and other.source_id != rule.source_id
+        enough = score >= bars.same_consequence or (
+            score >= bars.same_quote_consequence and other.source_id != rule.source_id
             and _quotes_overlap(rule.quote, other.quote)
         )
-        if not enough and score >= SAME_OUTCOME_FLOOR and rule.otherwise.strip() and other.otherwise.strip():
+        if not enough and score >= bars.same_outcome_floor and rule.otherwise.strip() and other.otherwise.strip():
             joint = consequence_similarity(f"{rule.consequence} {rule.otherwise}", f"{other.consequence} {other.otherwise}")
-            enough, score = joint >= SAME_OUTCOME, max(score, joint)
+            enough, score = joint >= bars.same_outcome, max(score, joint)
         if not enough and other.file != rule.file and _is_band(schema, rule) and rule.otherwise.strip() and other.otherwise.strip():
             plain = consequence_similarity(rule.consequence, other.consequence, nested_numbers=True)
             joint = consequence_similarity(
                 f"{rule.consequence} {rule.otherwise}", f"{other.consequence} {other.otherwise}", nested_numbers=True)
             corroborated = any((frozenset({rule.file, other.file}), key) in tables for key in _band_keys(schema, rule))
-            enough = plain >= SAME_BAND_FLOOR and joint >= (SAME_BAND_TABLE if corroborated else SAME_BAND_OUTCOME)
+            enough = plain >= bars.same_band_floor and joint >= (bars.same_band_table if corroborated else bars.same_band_outcome)
             score = max(score, joint)
         if not enough and other.file == rule.file and other.source_id != rule.source_id and _is_band(schema, rule):
             plain = consequence_similarity(rule.consequence, other.consequence, nested_numbers=True)
             shared = len(_numbers(rule.consequence) & _numbers(other.consequence))
             enough = (
-                plain >= SAME_FILE_QUOTE_SIMILARITY and shared >= 1 and _quotes_overlap(rule.quote, other.quote)
-            ) or (plain >= SAME_FILE_SIMILARITY and shared >= SAME_FILE_NUMBERS)
+                plain >= bars.same_file_quote_similarity and shared >= 1 and _quotes_overlap(rule.quote, other.quote)
+            ) or (plain >= bars.same_file_similarity and shared >= bars.same_file_numbers)
             score = max(score, plain)
         if enough and score > best_score:
             best, best_score = other, score
@@ -265,7 +250,7 @@ def merge_duplicate(first: ProfileRule, rule: ProfileRule) -> None:
         first.otherwise_reason = rule.otherwise_reason
 
 
-def consolidate_duplicates(schema: ProfileSchema, rules: list[ProfileRule]) -> int:
+def consolidate_duplicates(schema: ProfileSchema, rules: list[ProfileRule], bars: RuleMatchBars = DEFAULT_BARS) -> int:
     """Merge duplicates that only became recognisable after later merges; returns how many were folded in (D77).
 
     `same_rule` judges a rule once, when it arrives. A copy that arrived without an `otherwise`, and gained one
@@ -280,7 +265,7 @@ def consolidate_duplicates(schema: ProfileSchema, rules: list[ProfileRule]) -> i
         changed = False
         tables = _band_tables(schema, rules)
         for index in range(1, len(rules)):
-            first = same_rule(schema, rules[:index], rules[index], tables)
+            first = same_rule(schema, rules[:index], rules[index], bars, tables)
             if first is not None:
                 merge_duplicate(first, rules.pop(index))
                 folded += 1

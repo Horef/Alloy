@@ -58,6 +58,7 @@ symbols of the repo).
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 4
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
+    - `rule_bars.py` — The similarity bars that decide when two extracted rules are one rule, as data with the values they were tuned to (D90). · imported by 6
     - `rule_conflicts.py` — Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). · imported by 4
     - `rule_dedup.py` — The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). · imported by 2
     - `rule_quotes.py` — Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). · imported by 2

@@ -53,6 +53,7 @@ from .profiles import ProfileSchema, schema_fingerprint
 
 from .rule_dedup import consolidate_duplicates, merge_duplicate, same_rule
 from .rule_quotes import predicate_errors, predicate_stated
+from .rule_bars import DEFAULT_BARS, RuleMatchBars
 from .rules import AnyOf, MAX_RULES_PER_CHUNK, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, mentions_profile, profile_terms, prompt_fingerprint, rule_id
 
 logger = logging.getLogger(__name__)
@@ -123,7 +124,7 @@ class RuleExtraction:
 def extract_rules(
     chunks: list[Chunk], schema: ProfileSchema, llm: StructuredLLM, model: str, *,
     cache=None, transport: str = "direct", prefilter: bool = True, max_rules: int = 0,
-    max_concurrency: int = 1, seed: int = 0,
+    max_concurrency: int = 1, seed: int = 0, bars: RuleMatchBars = DEFAULT_BARS,
 ) -> RuleExtraction:
     """Rules from `chunks`: prefilter, one model call per remaining chunk (cached), validation, de-duplication.
 
@@ -131,7 +132,8 @@ def extract_rules(
     copy that decided exclusivity supplies it, D52). `max_rules` > 0 keeps
     that many rules round-robin across files, the file order set by `seed`. Diagnostics count chunks
     skipped by the prefilter, sent, served from the cache and failed, candidates per rejection
-    reason, duplicates merged (also a second pass over the finished list, D77), and rules kept.
+    reason, duplicates merged (also a second pass over the finished list, D77), and rules kept. `bars` are the
+    similarity bars of the duplicate merge (config `[rule_merge]`, D90).
     """
     fingerprint = schema_fingerprint(schema)
     terms = profile_terms(schema)
@@ -177,13 +179,13 @@ def extract_rules(
             rule, reason, was_unlisted = validate_candidate(candidate, chunk, schema, fingerprint)
             if rule is None:
                 rejected[reason] += 1
-            elif (first := same_rule(schema, rules, rule)) is not None:
+            elif (first := same_rule(schema, rules, rule, bars)) is not None:
                 merged += 1
                 merge_duplicate(first, rule)
             else:
                 rules.append(rule)
                 unlisted += was_unlisted
-    merged += consolidate_duplicates(schema, rules)
+    merged += consolidate_duplicates(schema, rules, bars)
     capped = 0
     if max_rules > 0 and len(rules) > max_rules:
         capped = len(rules) - max_rules

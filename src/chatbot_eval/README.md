@@ -78,6 +78,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `cli`, `evaluate`, `test_cli`, `test_results_io` |
 | `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `common`, `evaluate`, `evaluator`, `evidence` (+4) |
 | `review.py` | Human-readable review sidecar and lossless round-trip merge. | `calibration`, `review`, `test_personal_questions`, `test_review` |
+| `rule_bars.py` | The similarity bars that decide when two extracted rules are one rule, as data with the values they were tuned to (D90). | `conditions`, `config`, `rule_dedup`, `test_conditions` (+2) |
 | `rule_conflicts.py` | Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). | `personal_questions`, `personas`, `test_conditions`, `test_personal_questions` |
 | `rule_dedup.py` | The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). | `conditions`, `test_conditions` |
 | `rule_quotes.py` | Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). | `conditions`, `test_conditions` |

@@ -323,6 +323,29 @@ def test_the_same_rule_found_in_two_chunks_is_kept_once_with_its_other_sources()
     assert ages["21"].source_id == "a.md#chunk-1" and ages["21"].other_sources == ["b.md#chunk-1"]
 
 
+def test_the_similarity_bars_are_parameters_of_the_duplicate_merge():
+    from dataclasses import replace
+
+    from chatbot_eval.rule_bars import DEFAULT_BARS
+
+    reworded = _candidate(consequence="המענק חל על החייל זכאי למענק")
+    again = _candidate(consequence="זכאי למענק")
+    chunks = [_chunk("a.md", TEXT), _chunk("b.md", TEXT)]
+
+    def run(bars):
+        llm = _FakeLLM([again, reworded, _candidate(values=("30",), quote="חייל בגיל 21 ומעלה זכאי למענק. 30")])
+        return extract_rules(chunks, _schema(), llm, "m", bars=bars)
+
+    def count_age_21(result):
+        return sum(rule.when[0].values[0] == "21" for rule in result.rules)
+
+    lax = replace(DEFAULT_BARS, same_consequence=0.01, same_quote_consequence=0.01)
+    strict = replace(DEFAULT_BARS, same_consequence=1.0, same_quote_consequence=1.0, same_outcome_floor=1.0)
+    # The bars decide how many wordings of one right stay apart: raising them in `[rule_merge]` keeps more of them.
+    assert count_age_21(run(lax)) == 1 < count_age_21(run(strict))
+    assert count_age_21(run(lax)) <= count_age_21(run(DEFAULT_BARS)) <= count_age_21(run(strict))
+
+
 def test_max_rules_takes_rules_round_robin_across_files_and_is_deterministic():
     schema = _schema()
     text = "חייל בגיל 21 ומעלה זכאי. חייל בקבע בגיל 30 זכאי. חייל בודד זכאי. חייל מילואים בגיל 40 זכאי."

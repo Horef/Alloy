@@ -9,6 +9,7 @@ from dataclasses import fields
 from pathlib import Path
 
 from chatbot_eval.cli import build_parser
+from chatbot_eval.rule_bars import RuleMatchBars
 from chatbot_eval.wording import Wording
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,8 +21,10 @@ ARCHITECTURE = "\n".join((ROOT / name).read_text(encoding="utf-8") for name in D
 def _toml_settings() -> set[str]:
     source = (ROOT / "src" / "chatbot_eval" / "config.py").read_text(encoding="utf-8")
     keys = {f"{section}.{key}" for section, key in re.findall(r'_get\(\s*data,\s*"(\w+)",\s*"(\w+)"', source)}
-    # `[wording]` has one key per `Wording` field, read in a loop (`_load_wording`), not named in config.py.
-    return keys | {f"wording.{item.name}" for item in fields(Wording)}
+    # `[wording]` and `[rule_merge]` have one key per dataclass field, read in a loop (`_load_table`), not named in config.py.
+    return keys | {f"wording.{item.name}" for item in fields(Wording)} | {
+        f"rule_merge.{item.name}" for item in fields(RuleMatchBars)
+    }
 
 
 def test_every_setting_is_in_the_readme_table_and_the_example_config():

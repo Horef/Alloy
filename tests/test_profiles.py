@@ -610,3 +610,28 @@ def test_profile_check_prints_label_warnings_without_failing(tmp_path, capsys):
     assert "warning: celiac:" in out and "warning: child:" in out
     assert cli.main(["profile-check", "--schema", str(EXAMPLE)]) == 0
     assert "warning:" not in capsys.readouterr().out
+
+
+def test_date_state_margin_days_moves_the_repaired_date_and_is_not_part_of_the_fingerprint():
+    import datetime as dt
+
+    from chatbot_eval.profiles import apply_constraints
+
+    def schema(margin):
+        constraint = {"kind": "date_state", "field": "kind", "values": ["a"], "date": "end", "state": "not_passed", **margin}
+        return ProfileSchema.model_validate({
+            "fields": [
+                {"key": "kind", "label": "סוג", "type": "enum", "values": ["a", "b"]},
+                {"key": "end", "label": "סיום", "type": "date"},
+            ],
+            "constraints": [constraint],
+        })
+
+    as_of = dt.date(2026, 11, 1)
+    profile = {"kind": "a", "end": "2026-01-01"}  # the end has passed although the service is running
+    default = apply_constraints(schema({}), profile, {"kind"}, as_of)
+    wide = apply_constraints(schema({"margin_days": 400}), profile, {"kind"}, as_of)
+    assert default["end"] == (as_of + dt.timedelta(days=180)).isoformat()
+    assert wide["end"] == (as_of + dt.timedelta(days=400)).isoformat()
+    assert schema_fingerprint(schema({})) == schema_fingerprint(schema({"margin_days": 400}))
+    assert any("margin_days" in message for message in schema_errors(schema({"margin_days": 0})))

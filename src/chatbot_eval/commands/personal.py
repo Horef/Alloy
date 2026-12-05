@@ -86,6 +86,7 @@ def _generate_personal(args, settings) -> int:
         extraction = extract_rules(
             chunks, schema, llm, settings.generation_target, cache=cache, transport=settings.gemini_transport,
             prefilter=prefilter, max_rules=max_rules, max_concurrency=concurrency, seed=seed,
+            bars=settings.rule_merge,
         )
         base, _ = synthesize_personas(schema, as_of, seed=seed)
         result = build_personal_questions(

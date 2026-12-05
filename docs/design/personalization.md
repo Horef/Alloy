@@ -1,4 +1,4 @@
-# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `personal_questions.py`, `persona_report.py`)
+# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `persona_report.py`)
 
 Status: current (verified 2026-12-05)
 
@@ -126,7 +126,7 @@ as-of date (a married persona, or a parent, is not a child; one entry per status
 service type; D53). `date_order` (`earlier`, `later`): the later date is not before the earlier (the planned release is not before the
 end of compulsory service; D76). `date_state` (`field`, `values` or `at_least`, `date`, `state`): while the controlling
 `field` holds one of `values` (or is at least `at_least`), the `date` field has not passed the as-of date
-(`not_passed`: a conscript's end of compulsory service is still ahead) or has passed it (`passed`; D76). `same_as` (`field`, `other`, `mapping`): two enum fields that describe one thing never
+(`not_passed`: a conscript's end of compulsory service is still ahead) or has passed it (`passed`; D76); a date that has to move is put `margin_days` (default 180, D90) from the as-of date. `margin_days` is not part of the schema fingerprint: it changes persona values, never a cached rule. `same_as` (`field`, `other`, `mapping`): two enum fields that describe one thing never
 contradict; `mapping` gives, per value of `field`, the values of `other` that agree, and an unlisted value of
 `field` limits nothing (D58; round 4 live: a general and a second family-status field contradicted in about a
 third of corpus A personas). Round 3 personas were recruited at 12 and carried recruitment dates on exempt types because the
@@ -196,11 +196,11 @@ the constraints forbid (age 22 with a 12-year-old child) is thus not generated, 
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
 (section 22.4); `PERSONA_VERSION` 4 marks this behavior in the cache keys (3 until the date constraints and repeated passes of D76).
 
-## 22.4 Applicability rules and personal questions (`conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `personal_questions.py`, `hebrew_text.py`)
+## 22.4 Applicability rules and personal questions (`conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `hebrew_text.py`)
 
 Where the code lives (D89): `rules.py` the models, the extraction prompt, the prefilter, the schema lookups and rule ids;
 `rule_quotes.py` the quote checks (`predicate_errors`, `predicate_stated`); `rule_conflicts.py` the evaluation of a rule against
-a profile and the edges, gaps and near values between rules; `rule_dedup.py` the duplicate merge; `conditions.py` candidate
+a profile and the edges, gaps and near values between rules; `rule_dedup.py` the duplicate merge, whose similarity bars are `rule_bars.RuleMatchBars` (config `[rule_merge]`, D90); `conditions.py` candidate
 validation and the cached, per-chunk extraction stage. The sections below name functions, not files.
 
 **Rule extraction.** `extract_rules` shows each chunk the schema's condition fields (key, label,

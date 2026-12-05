@@ -203,6 +203,7 @@ sample_values = [18, 21, 26]
 # values = ["חובה"]
 # date = "endMandatoryService"
 # state = "not_passed"
+# margin_days = 180   # optional: a date that must move is put this many days from the as-of date (default 180)
 #
 # [[constraints]]
 # kind = "date_order"

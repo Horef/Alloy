@@ -198,6 +198,9 @@ class DateStateConstraint(BaseModel):
     at_least: float | None = None
     date: str
     state: Literal["not_passed", "passed"]
+    # How many days from the as-of date a repaired date is put (D76; the first corpus's value, tuned by eye). It
+    # changes persona values only, never a cached rule, so it is left out of the schema fingerprint.
+    margin_days: int = 180
 
 
 Constraint = Annotated[
@@ -480,6 +483,8 @@ def _date_state_errors(schema: ProfileSchema, constraint: DateStateConstraint, f
         errors.append(f"{name} date {constraint.date!r} must be a date field that is not excluded")
     elif constraint.date == constraint.field:
         errors.append(f"{name} date and field must differ")
+    if constraint.margin_days < 1:
+        errors.append(f"{name} margin_days must be at least 1")
     return errors
 
 
@@ -545,7 +550,7 @@ def load_profile_schema(path: Path) -> ProfileSchema:
 
 # Keys that only the quote check reads (it runs on every load), or only the display text of questions and answers
 # (`value_labels`, D78): editing them re-extracts nothing.
-_VALIDATION_ONLY = {"fields": {"__all__": {"positive_aliases", "value_labels"}}}
+_VALIDATION_ONLY = {"fields": {"__all__": {"positive_aliases", "value_labels"}}, "constraints": {"__all__": {"margin_days"}}}
 
 
 def schema_fingerprint(schema: ProfileSchema) -> str:
@@ -841,9 +846,6 @@ def _apply_date_order(schema: ProfileSchema, profile: dict, constraint: DateOrde
         profile.pop(constraint.later, None)
 
 
-_STATE_MARGIN = dt.timedelta(days=180)  # how far from the as-of date a repaired date is put
-
-
 def _apply_date_state(schema: ProfileSchema, profile: dict, constraint: DateStateConstraint, pinned, as_of: dt.date) -> None:
     item = schema.field(constraint.date)
     day = _parse_date(item, profile_value(profile, constraint.date))
@@ -856,7 +858,8 @@ def _apply_date_state(schema: ProfileSchema, profile: dict, constraint: DateStat
     ):
         profile[constraint.field] = value  # the date is the point: the controlling field takes a value that has no such state
     elif constraint.date not in pinned:
-        profile[constraint.date] = (as_of + _STATE_MARGIN if constraint.state == "not_passed" else as_of - _STATE_MARGIN).strftime(item.date_format)
+        margin = dt.timedelta(days=constraint.margin_days)
+        profile[constraint.date] = (as_of + margin if constraint.state == "not_passed" else as_of - margin).strftime(item.date_format)
     elif constraint.field not in pinned:
         profile.pop(constraint.field, None)
     else:
