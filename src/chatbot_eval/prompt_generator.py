@@ -19,7 +19,7 @@ from .artifacts import atomic_write_text
 from .documents import Chunk
 from .llm import StructuredLLM
 from .models import EvaluationInsights, EvaluationRecord, Outcome, PromptPackage, TopicCandidate
-from .report import build_summary
+from .metrics import build_summary
 from .response_errors import placeholder_error
 from .wording import DEFAULT_WORDING
 from .prompt_policy import POLICY_VERSION, assemble_prompt, response_policy, strip_policy

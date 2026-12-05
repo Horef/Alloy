@@ -770,7 +770,7 @@ def test_unsupported_numbers_ignores_list_markers_separators_and_numbers_the_evi
 
 def test_severity_order_puts_risky_outcomes_first_and_successes_last():
     from chatbot_eval.models import OUTCOME_SEVERITY
-    from chatbot_eval.report import BEHAVIOR_FAILURE_OUTCOMES, RISKY
+    from chatbot_eval.metrics import BEHAVIOR_FAILURE_OUTCOMES, RISKY
 
     ranks = OUTCOME_SEVERITY
     assert min(ranks[outcome] for outcome in RISKY | BEHAVIOR_FAILURE_OUTCOMES) > max(
@@ -972,7 +972,7 @@ def test_an_answer_with_nothing_correct_and_only_unsupported_claims_is_an_unsupp
 
 def test_unsupported_answer_ranks_between_wrong_persona_and_unrelated_and_is_not_risky_or_a_hallucination():
     from chatbot_eval.models import OUTCOME_SEVERITY
-    from chatbot_eval.report import BEHAVIOR_FAILURE_OUTCOMES, RISKY
+    from chatbot_eval.metrics import BEHAVIOR_FAILURE_OUTCOMES, RISKY
 
     assert OUTCOME_SEVERITY[Outcome.WRONG_PERSONA_ANSWER] > OUTCOME_SEVERITY[Outcome.UNSUPPORTED_ANSWER] > OUTCOME_SEVERITY[Outcome.UNRELATED_ANSWER]
     assert Outcome.UNSUPPORTED_ANSWER not in RISKY | BEHAVIOR_FAILURE_OUTCOMES

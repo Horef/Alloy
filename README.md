@@ -1789,7 +1789,8 @@ only a hash of the live chatbot URL.
 | `evaluator.py` | Claim-level judging and outcome classification. |
 | `topics.py` | Optional Hebrew topic inference. |
 | `insights.py` | Cross-result diagnosis. |
-| `report.py` | Aggregation, comparison, and Hebrew HTML reporting. |
+| `metrics.py` | Evaluation metrics, run comparison and contract comparison (no HTML). |
+| `report.py` | The Hebrew HTML report and the summary file, rendered from `metrics.py`. |
 | `artifacts.py` | Atomic writes, checkpoints, run manifests. |
 | `contracts.py` | Model-route and record identities used in cache keys and contracts. |
 | `labels.py`, `response_errors.py` | Hebrew labels; placeholder detection, retry delays and the retry loop. |

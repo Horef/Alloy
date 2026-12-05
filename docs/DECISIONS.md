@@ -84,6 +84,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D81 | Domain wording lives in `[wording]` with the first corpus's text as the default (2026-12-05; status: accepted; extends D37) |
 | D87 | The settings every corpus config turns on become the defaults; "paid checks off by default" is reversed (2026-12-05; status: accepted; supersedes the off-by-default rule of D10-D13 for these six; owner-approved) |
 | D88 | Shared option groups are parent parsers; `evaluate-file` maps columns with one repeatable `--column FIELD=HEADER` (2026-12-05; status: accepted; extends D37) |
+| D89 | The three largest modules are split by part, with no change of behaviour (2026-12-05; status: accepted; extends D37) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -621,3 +622,10 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 - **Alternatives:** keep the old options as hidden aliases - two ways to say one thing, and the point is a surface that does not grow; one `--columns` JSON/TOML mapping - harder to type and to see in a shell history; generate the 16 options in a loop from the dataclass - still 16 options in `--help` and the README.
 - **Consequences:** a shell script or note that used `--question-column` and friends must change to `--column question=...`; the error says how. Option names, defaults and behaviour of every other option are unchanged: a dump of every subparser (option strings, defaults, types, choices, help) before and after differs only in the help of `--max-concurrency` (all commands), the `--checkpoint` help of `generate` and the help of `report`'s two comparison options, which now match `evaluate`'s. The README column table is one row with the field list.
 - **Evidence / source:** `tests/test_cli.py::test_evaluate_file_maps_columns_with_one_repeatable_option`, `::test_column_mappings_name_every_problem`, `::test_the_old_column_options_fail_with_the_replacement`, `::test_shared_option_groups_are_the_same_on_every_command_that_has_them`.
+
+## D89. The three largest modules are split by part, with no change of behaviour (2026-12-05; status: accepted; extends D37)
+- **Context:** The 2026-12-05 review: `report.py` 1293 lines (metrics and HTML), `conditions.py` 1307 (models and prompt, quote checks, evaluation and conflicts, duplicate merge, extraction), `evaluator.py` 935 (judge prompts and the judging loop). Every change to one part re-keyed and re-read the whole file, and a service layer that wants the metrics without the HTML had to import the HTML.
+- **Decision:** `report.py` -> `metrics.py` (the summary, the comparison, the contract comparison; no HTML; imported by `insights`, `prompt_generator`, `calibration`) and `report.py` (rendering and `write_report`). Importers moved to the new home; nothing is re-exported. Further splits of this decision are listed below as they land.
+- **Alternatives:** keep `report.py` as a facade that re-exports `metrics` - two homes for every name; split further by metric family - the families share the population helpers.
+- **Consequences:** `evaluation_summary.json` and `evaluation_report.html` are byte-identical before and after for a synthetic run of 60 records covering every outcome, form and topic, written plain, against a previous run with a bootstrap, and with soft comparison and the correct-answer metrics hidden (script outside the repo, sha256 per file). The closure of `insights.py` now holds `metrics.py` instead of `report.py` (a test names it).
+- **Evidence / source:** `tests/test_report.py`, `tests/test_contracts.py::test_every_stage_fingerprint_covers_the_closure_of_its_entry_modules`.

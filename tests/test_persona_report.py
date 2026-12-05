@@ -3,7 +3,8 @@ from chatbot_eval.models import (
     ChatbotResult, EvaluationRecord, ExpectedBehavior, JudgeScores, Outcome, QuestionForm, SilverQuestion,
 )
 from chatbot_eval.persona_report import persona_verdict, summarize_personal
-from chatbot_eval.report import build_summary, write_report
+from chatbot_eval.metrics import build_summary
+from chatbot_eval.report import write_report
 
 
 def scores(clarification=False):

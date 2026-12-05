@@ -2,7 +2,8 @@
 from chatbot_eval.models import (
     ChatbotResult, EvaluationRecord, ExpectedBehavior, JudgeScores, Outcome, QuestionForm, SampledFalseClaim, SilverQuestion,
 )
-from chatbot_eval.report import build_comparison, build_summary, compare_evaluation_contracts, write_report
+from chatbot_eval.metrics import build_comparison, build_summary, compare_evaluation_contracts
+from chatbot_eval.report import write_report
 
 
 def test_unsupported_answers_have_their_own_rate_outside_the_misinformation_rate(tmp_path):

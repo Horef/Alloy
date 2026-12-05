@@ -26,7 +26,7 @@ from .artifacts import atomic_write_text
 from .io import safe_csv_value, staged_text_file
 from .labels import EXPECTED_BEHAVIOR_HEBREW, OUTCOME_HEBREW
 from .models import EvaluationRecord, Outcome
-from .report import PIPELINE_SUCCESS
+from .metrics import PIPELINE_SUCCESS
 from .review import flatten_quotes, flatten_sources
 from .stats import percent, cohen_kappa, effective_sample_size, weighted_rate, wilson_interval
 

@@ -53,13 +53,14 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `personal` (+9) |
-| `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `evaluate`, `insights`, `io` (+4) |
+| `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `evaluate`, `insights`, `io` (+5) |
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+15) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
-| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+55) |
+| `metrics.py` | Evaluation metrics and run comparison: what a set of judged records says, and what changed since another run. | `calibration`, `insights`, `prompt_generator`, `report` (+3) |
+| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+56) |
 | `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `convert`, `documents`, `test_llm`, `test_pdf_markdown` |
-| `persona_report.py` | Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. | `evaluator`, `io`, `report`, `test_persona_report` |
+| `persona_report.py` | Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. | `evaluator`, `io`, `metrics`, `test_persona_report` |
 | `personal_questions.py` | Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. | `personal`, `test_personal_questions` |
 | `personas.py` | Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. | `personal`, `personal_questions`, `test_conditions`, `test_personal_questions` (+1) |
 | `planning.py` | Heuristic sizing of a question set from what a knowledge base actually contains. | `generate`, `config`, `generator`, `test_cli` (+1) |
@@ -67,16 +68,16 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `progress.py` | Progress bars (`track`) that show elapsed time and can be switched off with `--no-progress`. | `convert`, `documents`, `evaluator`, `generator` (+3) |
 | `prompt_generator.py` | Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. | `generate`, `test_contracts`, `test_prompt_generator` |
 | `prompt_policy.py` | Versioned, model-independent behavioral guidance assembled outside the LLM. | `cache`, `generate`, `prompt_generator`, `test_cache` (+1) |
-| `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `report`, `results_io` |
+| `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `metrics`, `results_io` |
 | `question_sets.py` | Operations on a set of silver questions: duplicates, anchors, stable ids, merging. | `broad`, `generate`, `generator`, `personal_questions` (+2) |
 | `quotas.py` | Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. | `generator`, `test_generator` |
 | `reground.py` | Repair of reviewed questions: completeness verification and fresh grounding. | `generator` |
-| `report.py` | Evaluation metrics, run comparison, and the Hebrew HTML report. | `calibration`, `evaluate`, `insights`, `prompt_generator` (+4) |
+| `report.py` | The Hebrew HTML report and the summary file written from judged records. | `evaluate`, `test_insights`, `test_persona_report`, `test_report` |
 | `response_errors.py` | Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. | `adapters`, `evaluator`, `llm`, `llm_providers` (+2) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `cli`, `evaluate`, `test_cli`, `test_results_io` |
 | `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `common`, `evaluate`, `evaluator`, `evidence` (+4) |
 | `review.py` | Human-readable review sidecar and lossless round-trip merge. | `calibration`, `review`, `test_personal_questions`, `test_review` |
-| `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. | `calibration`, `persona_report`, `report`, `test_stats` |
+| `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. | `calibration`, `metrics`, `persona_report`, `report` (+1) |
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `evaluate`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |
 | `variations.py` | User-style variants of silver questions: generation, regeneration, grounding checks. | `generator` |

@@ -92,7 +92,7 @@ def test_every_stage_fingerprint_covers_the_closure_of_its_entry_modules(monkeyp
     # The callees the hand-written lists used to miss.
     assert "retrieval.py" in import_closure("generator.py")
     assert "documents.py" in import_closure("evaluator.py")
-    assert {"models.py", "report.py"} <= set(import_closure("insights.py"))
+    assert {"models.py", "metrics.py"} <= set(import_closure("insights.py"))
     assert "models.py" in import_closure("topics.py")
     assert "pdf_markdown.py" in import_closure("documents.py", "pdf_markdown.py")
 

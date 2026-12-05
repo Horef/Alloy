@@ -33,11 +33,12 @@ symbols of the repo).
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 13
-    - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 8
+    - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 9
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
-    - `models.py` — Pydantic data contracts shared by every component. · imported by 59
+    - `metrics.py` — Evaluation metrics and run comparison: what a set of judged records says, and what changed since another run. · imported by 7
+    - `models.py` — Pydantic data contracts shared by every component. · imported by 60
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
     - `persona_report.py` — Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
@@ -51,12 +52,12 @@ symbols of the repo).
     - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 6
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
     - `reground.py` — Repair of reviewed questions: completeness verification and fresh grounding. · imported by 1
-    - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 8
+    - `report.py` — The Hebrew HTML report and the summary file written from judged records. · imported by 4
     - `response_errors.py` — Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. · imported by 6
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 4
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
-    - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 4
+    - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 5
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
     - `variations.py` — User-style variants of silver questions: generation, regeneration, grounding checks. · imported by 1
@@ -129,7 +130,7 @@ symbols of the repo).
 
 ## Most imported modules (change with care)
 
-- `chatbot_eval.models` — imported by 59
+- `chatbot_eval.models` — imported by 60
 - `chatbot_eval.documents` — imported by 27
 - `chatbot_eval.llm` — imported by 19
 - `chatbot_eval.hebrew_text` — imported by 18

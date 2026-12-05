@@ -1,5 +1,10 @@
-# 14. Metrics and reporting (`report.py`)
-Status: current (verified 2026-12-02)
+# 14. Metrics and reporting (`metrics.py`, `report.py`)
+Status: current (verified 2026-12-05)
+
+The code is two modules (D89): `metrics.py` computes the summary, the run comparison and the contract comparison
+(no HTML, importable by `insights.py`, `prompt_generator.py` and `calibration.py`); `report.py` renders the Hebrew
+HTML and writes `evaluation_summary.json` and `evaluation_report.html`. The split changed no output (checked byte for
+byte on a synthetic run, with and without comparison).
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 

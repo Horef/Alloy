@@ -17,7 +17,7 @@ from .artifacts import atomic_write_text
 from .llm import StructuredLLM
 from .labels import UNCLASSIFIED_TOPIC
 from .models import EvaluationInsights, EvaluationRecord, Outcome
-from .report import build_summary
+from .metrics import build_summary
 
 logger = logging.getLogger(__name__)
 

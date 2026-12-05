@@ -73,7 +73,7 @@ By convention (reviewed, not tested):
 11. [Question generation (`generator.py`, `generation_prompts.py`, `evidence.py`, `grounding.py`, `question_sets.py`, `quotas.py`, `apportion.py`, `variations.py`, `broad.py`, `reground.py`, `incremental.py`)](design/generation.md)
 12. [Human review and set maintenance (`review.py`)](design/review.md)
 13. [Evaluation (`adapters.py`, `results_io.py`, `question_ids.py`, `evaluator.py`)](design/evaluation.md)
-14. [Metrics and reporting (`report.py`)](design/reporting.md)
+14. [Metrics and reporting (`metrics.py`, `report.py`)](design/reporting.md)
 15. [Insights and topic inference (`insights.py`, `topics.py`)](design/insights-and-topics.md)
 16. [System-prompt generation (`prompt_generator.py`, `prompt_policy.py`)](design/prompt-generation.md)
 17. [Artifacts, reliability, and observability (`artifacts.py`, `io.py`)](design/artifacts.md)
