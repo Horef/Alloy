@@ -53,6 +53,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `personal` (+9) |
+| `judge_prompts.py` | The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. | `evaluator` |
 | `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `evaluate`, `insights`, `io` (+5) |
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+15) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |

@@ -33,6 +33,7 @@ symbols of the repo).
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 13
+    - `judge_prompts.py` — The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. · imported by 1
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 9
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3

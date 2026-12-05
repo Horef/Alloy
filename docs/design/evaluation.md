@@ -1,4 +1,4 @@
-# 13. Evaluation (`adapters.py`, `results_io.py`, `question_ids.py`, `evaluator.py`)
+# 13. Evaluation (`adapters.py`, `results_io.py`, `question_ids.py`, `evaluator.py`, `judge_prompts.py`)
 Status: current (verified 2026-12-04)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).

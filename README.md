@@ -1787,6 +1787,7 @@ only a hash of the live chatbot URL.
 | `llm.py` | Structured LLM protocol, Gemini implementation, persistent call cache. |
 | `llm_providers.py` | OpenAI-compatible and AWS Bedrock clients, and `build_llm`, which picks the client for `gemini.transport`. |
 | `evaluator.py` | Claim-level judging and outcome classification. |
+| `judge_prompts.py` | The judge, task-note, sample-note and verification prompts (constants only). |
 | `topics.py` | Optional Hebrew topic inference. |
 | `insights.py` | Cross-result diagnosis. |
 | `metrics.py` | Evaluation metrics, run comparison and contract comparison (no HTML). |
