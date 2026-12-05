@@ -16,7 +16,7 @@ from chatbot_eval.quotas import allocate_quotas, allocate_type_targets
 from chatbot_eval.question_sets import DuplicateIndex, assign_stable_ids, is_duplicate, mark_anchors
 from chatbot_eval.graph import GraphBundle, GraphNode, GraphTopic, KnowledgeGraph, build_edges
 from chatbot_eval.graph_build import GraphBuilder
-from chatbot_eval.models import EvidenceQuote, ExpectedBehavior, GeneratedQuestion, GeneratedVariation, NodeSignals, QuestionBatch, RegroundGrounding, QuestionForm, QuestionType, SilverQuestion, SourceRef, TopicCandidate, TopicMap, VariationBatch
+from chatbot_eval.models import EvidenceQuote, ExpectedBehavior, GeneratedQuestion, GeneratedVariation, NodeSignals, QuestionBatch, RegroundGrounding, QuestionForm, QuestionType, SilverQuestion, SourceRef, TopicCandidate, VariationBatch
 
 
 def _bundle(chunks, topics):
@@ -294,7 +294,7 @@ def test_merge_question_sets_appends_and_dedups():
         SilverQuestion(id="Q-d", topic="t", question="כמה ימי חופשה מגיעים לעובד", expected_answer="20",
                        reference_claims=["20"]),
     ]
-    merged, diag = merge_question_sets(existing, new, stable_question_ids=True)
+    merged, diag = merge_question_sets(existing, new)
 
     assert diag["existing_kept"] == 2
     assert diag["new_generated"] == 2
@@ -328,7 +328,7 @@ def test_regenerate_variations_replaces_variants_keeps_canonical_and_boundary():
 
     merged, diag = SilverSetGenerator(VarLLM(), "m").regenerate_variations(
         [canonical, boundary, old_variant], variation_budget=2, ambiguous_variation_share=0.5,
-        max_candidate_rounds=1, stable_question_ids=False,
+        max_candidate_rounds=1,
     )
     forms = [q.question_form for q in merged]
     # Canonical and boundary kept; old variant dropped; two fresh variants added.
@@ -1079,11 +1079,12 @@ def test_merge_keeps_existing_ids_and_drops_orphaned_variants():
         SilverQuestion(id="Q0004", topic="שכר", question="איך מחשבים לי את התמריץ?", expected_answer="לפי קבוצה",
                        question_form=QuestionForm.NATURAL_USER, parent_question_id="Q0002"),
     ]
-    merged, diag = merge_question_sets(existing, new, stable_question_ids=False)
+    merged, diag = merge_question_sets(existing, new)
 
-    assert [q.id for q in merged] == ["Q0001", "Q0002", "Q0003", "Q0004"]
+    assert [q.id for q in merged[:2]] == ["Q0001", "Q0002"]
+    assert merged[2].id.startswith("Q-") and merged[3].id.startswith("V-")
     assert merged[2].question == "כיצד מחושב התמריץ הכספי?"
-    assert merged[3].parent_question_id == "Q0003"
+    assert merged[3].parent_question_id == merged[2].id
     assert diag["new_dropped_duplicate"] == 1 and diag["new_dropped_orphan_variant"] == 1
 
 
@@ -1116,10 +1117,9 @@ def test_revary_preserves_kept_ids_and_avoids_sequential_collisions():
 
     merged, _ = SilverSetGenerator(VarLLM("Q0001"), "m").regenerate_variations(
         sequential, variation_budget=1, ambiguous_variation_share=0, max_candidate_rounds=1,
-        stable_question_ids=False,
     )
     assert len({q.id for q in merged}) == len(merged)
-    assert merged[-1].id == "Q0004"
+    assert merged[0].id == "Q0001" and merged[-1].id.startswith("V-")
 
 
 def _boundary(question, kind="missing_detail"):
@@ -1507,7 +1507,7 @@ def test_user_facing_mode_phrases_every_parent_keeps_claim_subsets_and_marks_anc
             ])
 
     merged, diagnostics = SilverSetGenerator(FakeLLM(), "m").regenerate_variations(
-        [answerable, boundary], variation_budget=0, max_candidate_rounds=1, stable_question_ids=False,
+        [answerable, boundary], variation_budget=0, max_candidate_rounds=1,
         mode="user_facing",
     )
     natural = {q.parent_question_id: q for q in merged if q.question_form == QuestionForm.NATURAL_USER}

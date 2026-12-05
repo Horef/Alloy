@@ -1,6 +1,6 @@
 """Content-addressed local cache for corpus analysis and other expensive stage outputs.
 
-`CorpusAnalysisCache` stores JSON entries under `<cache>/<kind>/`: chunks, topic maps, the theme
+`CorpusAnalysisCache` stores JSON entries under `<cache>/<kind>/`: chunks, the theme
 vocabulary, per-document node signals, the knowledge graph, inferred question topics, evaluation
 insights, per-chunk profile-rule candidates, and prompt packages. Each key hashes every input that can change the output (document
 content hashes, settings, model, model route, prompt/schema or code fingerprints). Corrupt or
@@ -28,7 +28,6 @@ from .models import (
     SilverQuestion,
     ThemeVocabulary,
     TopicCandidate,
-    TopicMap,
 )
 from .prompt_policy import POLICY_VERSION, assemble_prompt, strip_policy
 
@@ -58,7 +57,6 @@ def _document_inventory(root: Path) -> list[dict[str, str]]:
 # identical everywhere except prompt_package, whose folder is pluralized.
 _KIND_SUBFOLDERS = {
     "chunks": "chunks",
-    "topics": "topics",
     "theme_vocabulary": "theme_vocabulary",
     "node_signals": "node_signals",
     "graph": "graph",
@@ -70,7 +68,7 @@ _KIND_SUBFOLDERS = {
 
 
 class CorpusAnalysisCache:
-    """Content-addressed local cache for extracted chunks and discovered topic maps."""
+    """Content-addressed local cache for extracted chunks, node signals, themes, graphs and generated artifacts."""
 
     def __init__(
         self,
@@ -185,50 +183,6 @@ class CorpusAnalysisCache:
                 "scanned PDFs need OCR before Alloy can use them (see the manifest's cache.extraction)",
                 len(extraction["empty_sections"]), unreadable, len(extraction.get("files_without_text", [])),
             )
-
-    def load_topics(
-        self,
-        chunks: list[Chunk],
-        chunk_key: str,
-        *,
-        model: str,
-        transport: str,
-        batch_chunks: int,
-        implementation_sha256: str,
-        discover: Callable[[], list[TopicCandidate]],
-    ) -> list[TopicCandidate]:
-        key = _json_hash({
-            "schema_version": CACHE_SCHEMA_VERSION,
-            "topic_discovery_implementation_sha256": implementation_sha256,
-            "chunk_key": chunk_key,
-            "chunk_ids": [chunk.id for chunk in chunks],
-            "model": model, "model_identity": self.model_identity,
-            "transport": transport,
-            "batch_chunks": batch_chunks,
-        })
-        self._track("topics", key)
-        path = self.directory / "topics" / f"{key}.json"
-        if self.enabled and not self.refresh:
-            cached = self._read_topics(path, key)
-            if cached is not None:
-                self.events["topics"] = "hit"
-                logger.info("cache_hit kind=topics key=%s path=%s", key[:12], path)
-                return cached
-
-        topics = discover()
-        self.events["topics"] = "refresh" if self.enabled and self.refresh else "miss"
-        if self.enabled:
-            payload = {
-                "schema_version": CACHE_SCHEMA_VERSION,
-                "kind": "topics",
-                "key": key,
-                "topics": [topic.model_dump(mode="json") for topic in topics],
-            }
-            atomic_write_text(path, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
-            logger.info("cache_write kind=topics key=%s path=%s", key[:12], path)
-        else:
-            self.events["topics"] = "disabled"
-        return topics
 
     def load_theme_vocabulary(
         self,
@@ -720,17 +674,6 @@ class CorpusAnalysisCache:
             return [Chunk(**item) for item in values], extraction if isinstance(extraction, dict) else {}
         except (KeyError, TypeError, ValueError) as exc:
             logger.warning("cache_invalid kind=chunks path=%s error=%s", path, exc)
-            return None
-
-    @staticmethod
-    def _read_topics(path: Path, expected_key: str) -> list[TopicCandidate] | None:
-        payload = CorpusAnalysisCache._read_payload(path, "topics", expected_key)
-        if payload is None:
-            return None
-        try:
-            return TopicMap(topics=payload["topics"]).topics
-        except (KeyError, TypeError, ValueError) as exc:
-            logger.warning("cache_invalid kind=topics path=%s error=%s", path, exc)
             return None
 
     @staticmethod

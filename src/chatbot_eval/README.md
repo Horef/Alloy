@@ -40,7 +40,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `conditions.py` | Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. | `personal`, `personal_questions`, `personas`, `test_conditions` (+2) |
 | `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+6) |
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `common`, `evaluate`, `generate` (+11) |
-| `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+23) |
+| `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+22) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `test_contracts`, `test_evaluator`, `test_persona_judging` |
 | `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generator`, `reground`, `test_generator` |
 | `generation_prompts.py` | Prompt text for question generation, variants, broad questions and grounding checks. | `broad`, `generator`, `reground`, `variations` (+1) |

@@ -89,15 +89,6 @@ def next_sequential_number(questions: list[SilverQuestion]) -> int:
     return max(numbers, default=0) + 1
 
 
-def _renumber_sequential(questions: list[SilverQuestion], start: int) -> None:
-    """Give ``questions`` fresh run-local IDs from ``start``, remapping parents inside the list."""
-    old_to_new = {question.id: f"Q{start + index:04d}" for index, question in enumerate(questions)}
-    for question in questions:
-        question.id = old_to_new[question.id]
-        if question.parent_question_id:
-            question.parent_question_id = old_to_new.get(question.parent_question_id, question.parent_question_id)
-
-
 def assign_stable_ids(questions: list[SilverQuestion], reserved: set[str] | frozenset[str] = frozenset()) -> None:
     """Assign content-derived IDs. ``reserved`` IDs belong to questions outside ``questions``
     (e.g. kept canonical parents) that must neither collide nor be remapped."""
@@ -141,7 +132,6 @@ def merge_question_sets(
     existing: list[SilverQuestion],
     new: list[SilverQuestion],
     *,
-    stable_question_ids: bool = True,
     duplicate_threshold: float = 0.78,
 ) -> tuple[list[SilverQuestion], dict]:
     """Append newly generated questions onto an existing silver set.
@@ -151,8 +141,7 @@ def merge_question_sets(
     any existing question OR any already-accepted new question, so re-running a topic-scoped
     generation does not reintroduce questions already present; a new variant whose parent was
     dropped is dropped with it rather than left pointing at a missing parent. New questions get
-    content-derived IDs (``stable_question_ids``) or sequential IDs after the existing ones, never
-    colliding with an existing ID. Returns ``(merged, diagnostics)``.
+    content-derived IDs, never colliding with an existing ID. Returns ``(merged, diagnostics)``.
     """
     merged = list(existing)
     seen = DuplicateIndex((q.question for q in existing), threshold=duplicate_threshold)
@@ -172,10 +161,7 @@ def merge_question_sets(
         merged.append(question)
         seen.add(question.question)
         added.append(question)
-    if stable_question_ids:
-        assign_stable_ids(added, reserved={q.id for q in existing})
-    else:
-        _renumber_sequential(added, next_sequential_number(existing))
+    assign_stable_ids(added, reserved={q.id for q in existing})
     diagnostics = {
         "existing_kept": len(existing),
         "new_generated": len(new),

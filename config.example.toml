@@ -44,7 +44,6 @@ user_variation_ratio = 0.30
 ambiguous_variation_share = 0.33
 # Bounded attempts to refill rejected or duplicate candidates.
 max_candidate_rounds = 3
-stable_question_ids = true
 question_type_targets = { basic_knowledge = 0.50, topic_integration = 0.30, document_wide = 0.10, cross_document = 0.10 }
 min_topic_questions = 1
 max_topic_share = 0.35

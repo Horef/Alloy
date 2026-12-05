@@ -87,7 +87,6 @@ class GenerationOptions:
     user_variation_ratio: float = 0.0
     ambiguous_variation_share: float = 0.33
     max_candidate_rounds: int = 3
-    stable_question_ids: bool = True
     question_type_targets: tuple[tuple[str, float], ...] = ()
     requested_topic: str | None = None
     requested_topic_count: int | None = None
@@ -554,8 +553,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
         if rejected:
             logger.info("question_candidates_rejected counts=%s", dict(rejected))
         accepted = accepted[:effective_max]
-        if options.stable_question_ids:
-            assign_stable_ids(accepted)
+        assign_stable_ids(accepted)
         anchors = mark_anchors(accepted, options.mode)
         planned = effective_max
         self.last_generation_diagnostics = {

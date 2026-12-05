@@ -131,7 +131,6 @@ unanswerable_ratio = 0.10
 user_variation_ratio = 0.30
 ambiguous_variation_share = 0.33
 max_candidate_rounds = 3
-stable_question_ids = true
 question_type_targets = { basic_knowledge = 0.50, topic_integration = 0.30, document_wide = 0.10, cross_document = 0.10 }
 min_topic_questions = 1
 max_topic_share = 0.35
@@ -196,7 +195,6 @@ log_level = "INFO"
 | `generation.user_variation_ratio` | `0.30` | Fraction of the total budget reserved for natural/ambiguous variants derived from canonical questions. Set to `0` to disable variants. The sum with `unanswerable_ratio` must be below `1`. |
 | `generation.ambiguous_variation_share` | `0.33` | Fraction of the variation budget that should require clarification; valid range `[0, 1]`. The remainder is natural but answerable wording. |
 | `generation.max_candidate_rounds` | `3` | Bounded attempts to refill a quota after invalid or duplicate candidates are rejected. |
-| `generation.stable_question_ids` | `true` | Derive reproducible content IDs. Use `--sequential-ids` for legacy run-local IDs. |
 | `generation.question_type_targets` | empty/best effort | Target proportions for answerable generated types. Unsupported document-wide or cross-document allocations are redistributed for the current corpus. Targets are enforced until the final refill round of each evidence window, where an over-target type is accepted (counted as `events.question_type_target_relaxed`) so a window that cannot supply the remaining types still fills its quota. Values must sum to 1. |
 | `generation.min_topic_questions` | `1` | Initial minimum allocation for represented topics while budget is available. |
 | `generation.max_topic_share` | `0.35` | Approximate maximum share assigned to one topic. |
@@ -654,7 +652,6 @@ Rejection counts are written to operational logs at `INFO` level and to the revi
 | `--unanswerable-ratio R` | config value | Per-run boundary-question ratio in `[0, 1)`. |
 | `--user-variation-ratio R` | config value | Share of the total budget used for derived user variants; `[0, 1)`. Set to `0` for canonical-only generation. |
 | `--ambiguous-variation-share R` | config value | Share of variants expected to trigger clarification; `[0, 1]`. |
-| `--sequential-ids` | off | Use legacy `Q0001`-style run-local IDs instead of content-derived stable IDs. |
 | `--verify-answer-completeness` / `--no-verify-answer-completeness` | config value | Enable or disable the per-question answer-completeness verification pass for this run, overriding `generation.verify_answer_completeness`. |
 | `--merge-into PATH` | unset | Append the newly generated questions onto an existing silver CSV/JSONL. The existing questions are kept verbatim, including their IDs (reviewer decisions, grounding, and links to earlier evaluations preserved); near-duplicate new questions, and variants whose parent was dropped, are not added; new questions get IDs that cannot collide with existing ones. Pair with `--topic` to add a focused subset (e.g. a missing topic) to an already-reviewed set without regenerating it. |
 | `--incremental` | off | With `--merge-into`, for after the documents changed: existing questions whose cited file is gone, or whose supporting quote no longer occurs in it, are set to `needs_reground` (with a note in `reviewer_notes`; rejected rows are left alone), and generation runs only for topics and windows made of chunks whose text the previous run did not have (`--max-questions` then counts those new questions). Needs the `chunk_fingerprints.json` that every `generate` run writes beside its question set; without it, regenerate once without this flag. When no chunk is new nothing is generated and no model is called. Boundary questions are not re-checked, broad questions are not refreshed and topic labels of kept questions are not rewritten (`docs/design/limitations.md`). Follow with `reground`. |

@@ -9,13 +9,18 @@ import pytest
 
 from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.models import (
-    ChatbotResult, EvaluationInsights, EvaluationRecord, Outcome, PromptPackage, SilverQuestion, TopicCandidate,
+    ChatbotResult, EvaluationInsights, EvaluationRecord, GraphTopicLabel, Outcome, PromptPackage, SilverQuestion,
+    ThemeVocabulary, TopicCandidate,
 )
 from chatbot_eval.prompt_policy import POLICY_VERSION, assemble_prompt
 
 
 def _topic() -> TopicCandidate:
     return TopicCandidate(name="זכאות", description="כללי זכאות", importance=5, source_ids=["policy.txt#chunk-1"])
+
+
+def _themes(name: str = "זכאות") -> ThemeVocabulary:
+    return ThemeVocabulary(themes=[GraphTopicLabel(name=name, description="כללי זכאות")])
 
 
 def _prompt_package(
@@ -38,37 +43,36 @@ def _prompt_package(
     )
 
 
-def test_corpus_cache_reuses_chunks_and_topics(tmp_path):
+def test_corpus_cache_reuses_chunks_and_theme_vocabulary(tmp_path):
     documents = tmp_path / "documents"
     documents.mkdir()
     (documents / "policy.txt").write_text("Eligibility policy and procedure. " * 10, encoding="utf-8")
     cache_dir = tmp_path / "cache"
 
     first = CorpusAnalysisCache(cache_dir)
-    chunks, chunk_key = first.load_chunks(documents, 200, 20)
+    chunks, _ = first.load_chunks(documents, 200, 20)
     calls = 0
 
-    def discover():
+    def build():
         nonlocal calls
         calls += 1
-        return [_topic()]
+        return _themes()
 
-    topics = first.load_topics(
-        chunks, chunk_key, model="model", transport="direct", batch_chunks=8,
-        implementation_sha256="implementation", discover=discover,
+    themes = first.load_theme_vocabulary(
+        chunks, model="model", transport="direct", max_themes=20, implementation_sha256="implementation", build=build,
     )
     second = CorpusAnalysisCache(cache_dir)
-    cached_chunks, cached_key = second.load_chunks(documents, 200, 20)
-    cached_topics = second.load_topics(
-        cached_chunks, cached_key, model="model", transport="direct", batch_chunks=8,
-        implementation_sha256="implementation", discover=discover,
+    cached_chunks, _ = second.load_chunks(documents, 200, 20)
+    cached_themes = second.load_theme_vocabulary(
+        cached_chunks, model="model", transport="direct", max_themes=20, implementation_sha256="implementation",
+        build=build,
     )
 
     assert calls == 1
     assert cached_chunks == chunks
-    assert cached_topics == topics
+    assert cached_themes == themes
     assert second.summary()["chunks"] == "hit"
-    assert second.summary()["topics"] == "hit"
+    assert second.summary()["theme_vocabulary"] == "hit"
 
 
 def test_corpus_cache_invalidates_when_document_content_changes(tmp_path):
@@ -94,31 +98,23 @@ def test_refresh_replaces_matching_entries(tmp_path):
     (documents / "policy.txt").write_text("Stable policy content. " * 10, encoding="utf-8")
     cache_dir = tmp_path / "cache"
     initial = CorpusAnalysisCache(cache_dir)
-    chunks, key = initial.load_chunks(documents, 200, 20)
-    initial.load_topics(
-        chunks, key, model="model", transport="direct", batch_chunks=8,
-        implementation_sha256="implementation", discover=lambda: [_topic()],
-    )
-    replacement = TopicCandidate(
-        name="נהלים", description="נהלים מעודכנים", importance=4, source_ids=["policy.txt#chunk-1"],
-    )
+    chunks, _ = initial.load_chunks(documents, 200, 20)
+    kwargs = dict(model="model", transport="direct", max_themes=20, implementation_sha256="implementation")
+    initial.load_theme_vocabulary(chunks, build=_themes, **kwargs)
+    replacement = _themes("נהלים")
     refreshed = CorpusAnalysisCache(cache_dir, refresh=True)
-    refreshed_chunks, refreshed_key = refreshed.load_chunks(documents, 200, 20)
-    refreshed_topics = refreshed.load_topics(
-        refreshed_chunks, refreshed_key, model="model", transport="direct", batch_chunks=8,
-        implementation_sha256="implementation", discover=lambda: [replacement],
-    )
+    refreshed_chunks, _ = refreshed.load_chunks(documents, 200, 20)
+    refreshed_themes = refreshed.load_theme_vocabulary(refreshed_chunks, build=lambda: replacement, **kwargs)
     final = CorpusAnalysisCache(cache_dir)
-    final_chunks, final_key = final.load_chunks(documents, 200, 20)
-    cached_topics = final.load_topics(
-        final_chunks, final_key, model="model", transport="direct", batch_chunks=8,
-        implementation_sha256="implementation", discover=lambda: (_ for _ in ()).throw(AssertionError()),
+    final_chunks, _ = final.load_chunks(documents, 200, 20)
+    cached_themes = final.load_theme_vocabulary(
+        final_chunks, build=lambda: (_ for _ in ()).throw(AssertionError()), **kwargs,
     )
 
-    assert refreshed_topics == [replacement]
-    assert cached_topics == [replacement]
+    assert refreshed_themes == replacement
+    assert cached_themes == replacement
     assert refreshed.summary()["chunks"] == "refresh"
-    assert refreshed.summary()["topics"] == "refresh"
+    assert refreshed.summary()["theme_vocabulary"] == "refresh"
 
 
 def test_invalid_cache_entry_is_recomputed(tmp_path):
@@ -528,19 +524,19 @@ def test_prune_leaves_untouched_kinds_alone(tmp_path):
         return [NodeSignals(chunk_id=c.id) for c in chunks]
 
     by_doc = {"a.md": [Chunk("a#1", "a.md", "d", "alpha")]}
-    # Seed a stale topics entry via a first cache instance.
+    # Seed a stale theme-vocabulary entry via a first cache instance.
     seed = CorpusAnalysisCache(tmp_path, enabled=True)
-    seed.load_topics(
-        [Chunk("a#1", "a.md", "d", "alpha")], "chunks-v1", model="m", transport="direct",
-        batch_chunks=8, implementation_sha256="v1", discover=lambda: [_topic()],
+    seed.load_theme_vocabulary(
+        [Chunk("a#1", "a.md", "d", "alpha")], model="m", transport="direct", max_themes=20,
+        implementation_sha256="v1", build=_themes,
     )
-    assert len(list((tmp_path / "topics").glob("*.json"))) == 1
+    assert len(list((tmp_path / "theme_vocabulary").glob("*.json"))) == 1
 
-    # A run that only touches node_signals prunes node_signals but not topics.
+    # A run that only touches node_signals prunes node_signals but not the theme vocabulary.
     cache = CorpusAnalysisCache(tmp_path, enabled=True)
     cache.load_node_signals(by_doc, model="m", transport="direct", batch_chunks=8, implementation_sha256="v1", extract=extract)
     cache.prune()
-    assert len(list((tmp_path / "topics").glob("*.json"))) == 1  # untouched kind preserved
+    assert len(list((tmp_path / "theme_vocabulary").glob("*.json"))) == 1  # untouched kind preserved
 
 
 def test_prune_is_disabled_when_requested_or_cache_disabled(tmp_path):

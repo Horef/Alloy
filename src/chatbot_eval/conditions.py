@@ -1305,7 +1305,3 @@ def write_rules(rules: list[ProfileRule], path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(rule.model_dump_json() + "\n" for rule in rules), encoding="utf-8")
     return path
-
-
-def read_rules(path: Path) -> list[ProfileRule]:
-    return [ProfileRule.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]

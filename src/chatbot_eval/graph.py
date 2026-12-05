@@ -26,7 +26,6 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .documents import Chunk
 from .hebrew_text import GERSHAYIM, HEBREW_PREFIXES, normalize_entity
 
 logger = logging.getLogger(__name__)
@@ -125,9 +124,6 @@ class GraphNode:
     keyphrases: list[str] = field(default_factory=list)
     summary: str = ""
     theme: str = ""
-
-    def to_chunk(self) -> Chunk:
-        return Chunk(self.chunk_id, self.file, self.location, self.text)
 
     @property
     def entity_keys(self) -> set[str]:

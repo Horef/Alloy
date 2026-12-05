@@ -40,7 +40,6 @@ class Settings:
     user_variation_ratio: float
     ambiguous_variation_share: float
     max_candidate_rounds: int
-    stable_question_ids: bool
     question_type_targets: dict[str, float]
     min_topic_questions: int
     max_topic_share: float
@@ -408,6 +407,7 @@ class _ReadTable(dict):
 REMOVED_KEYS = {
     "generation.batch_chunks": "removed with the LLM topic discovery (D37); graph_extraction_batch_chunks sets the extraction batch",
     "generation.filter_closed_book_answerable": "replaced by generation.closed_book_check (reject = true)",
+    "generation.stable_question_ids": "removed (D80): question ids are always content-derived",
 }
 
 
@@ -475,10 +475,6 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         user_variation_ratio=float(_get(data, "generation", "user_variation_ratio", 0.3)),
         ambiguous_variation_share=float(_get(data, "generation", "ambiguous_variation_share", 0.33)),
         max_candidate_rounds=int(_get(data, "generation", "max_candidate_rounds", 3)),
-        stable_question_ids=_as_bool(
-            _get(data, "generation", "stable_question_ids", True),
-            "generation.stable_question_ids",
-        ),
         question_type_targets={
             str(key): float(value)
             for key, value in dict(_get(data, "generation", "question_type_targets", {})).items()

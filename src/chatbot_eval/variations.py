@@ -219,7 +219,6 @@ class VariationsMixin:
         ambiguous_variation_share: float = 0.33,
         max_candidate_rounds: int = 3,
         excluded_questions: tuple[str, ...] = (),
-        stable_question_ids: bool = True,
         batch_size: int = 30,
         semantic_duplicate_threshold: float = 0.92,
         continue_on_call_failure: bool = False,
@@ -265,8 +264,7 @@ class VariationsMixin:
         )
         # Kept questions retain their IDs (a reviewed or regrounded question's content no longer
         # hashes to its ID); only the new variants get IDs, which must not collide with kept ones.
-        if stable_question_ids:
-            assign_stable_ids(variations, reserved={q.id for q in kept + retained})
+        assign_stable_ids(variations, reserved={q.id for q in kept + retained})
         merged = kept + retained + variations
         anchors = mark_anchors(merged, mode)
         diagnostics = {

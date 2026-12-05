@@ -53,7 +53,6 @@ def build_parser() -> argparse.ArgumentParser:
     generate.add_argument("--unanswerable-ratio", type=float)
     generate.add_argument("--user-variation-ratio", type=float, help="Share of the total set reserved for realistic user phrasings")
     generate.add_argument("--ambiguous-variation-share", type=float, help="Share of user variations that should require clarification")
-    generate.add_argument("--sequential-ids", action="store_true", help="Use legacy Q0001-style run-local IDs")
     generate.add_argument(
         "--verify-answer-completeness", dest="verify_answer_completeness", action="store_true", default=None,
         help="Re-check each generated reference answer against question-targeted evidence to catch answers made incomplete by topic-driven chunk selection (one extra model call per answerable question)",

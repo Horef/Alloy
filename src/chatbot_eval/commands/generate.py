@@ -166,7 +166,6 @@ def _generate(args, settings) -> int:
             "max_questions": maximum, "topic": args.topic, "topic_count": args.topic_count,
             "unanswerable_ratio": ratio, "user_variation_ratio": variation_ratio,
             "ambiguous_variation_share": ambiguous_share,
-            "stable_question_ids": settings.stable_question_ids and not args.sequential_ids,
             "question_type_targets": settings.question_type_targets,
             "verify_answer_completeness": (
                 settings.verify_answer_completeness if args.verify_answer_completeness is None
@@ -216,7 +215,6 @@ def _generate(args, settings) -> int:
             max_questions=maximum,
             unanswerable_ratio=ratio, user_variation_ratio=variation_ratio,
             ambiguous_variation_share=ambiguous_share,
-            stable_question_ids=settings.stable_question_ids and not args.sequential_ids,
             requested_topic=args.topic, requested_topic_count=args.topic_count,
             excluded_questions=excluded_questions, focus_chunk_ids=focus_chunk_ids,
             verify_answer_completeness=(
@@ -279,7 +277,6 @@ def _generate(args, settings) -> int:
         if merge_into_questions:
             questions, merge_diagnostics = merge_question_sets(
                 merge_into_questions, questions,
-                stable_question_ids=settings.stable_question_ids and not args.sequential_ids,
             )
             generation_diagnostics["merge"] = merge_diagnostics
         if incremental_diagnostics:
@@ -481,7 +478,6 @@ def _revary(args, settings) -> int:
             ambiguous_variation_share=ambiguous_share,
             max_candidate_rounds=settings.max_candidate_rounds,
             excluded_questions=excluded_questions,
-            stable_question_ids=settings.stable_question_ids,
             batch_size=settings.variation_batch_size,
             semantic_duplicate_threshold=settings.semantic_duplicate_threshold,
             continue_on_call_failure=settings.continue_on_call_failure,
@@ -623,8 +619,7 @@ def _add_broad(args, settings) -> int:
             existing=tuple(q.question for q in kept), concurrency=concurrency,
             tolerate=settings.continue_on_call_failure, rejected=rejected,
         )
-        if settings.stable_question_ids:
-            assign_stable_ids(broad, reserved={q.id for q in kept})
+        assign_stable_ids(broad, reserved={q.id for q in kept})
         csv_path, jsonl_path = write_questions(kept + broad, args.output)
         diagnostics = {
             "added": len(broad), "by_level": dict(Counter(q.broad_level for q in broad)),

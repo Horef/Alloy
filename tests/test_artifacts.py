@@ -2,12 +2,19 @@
 import json
 
 import pytest
+from pydantic import BaseModel
 
 from chatbot_eval.artifacts import (
     EvaluationCheckpoint, RunManifest, StructuredCallCheckpoint, evaluation_fingerprint,
 )
 from chatbot_eval.config import load_settings
-from chatbot_eval.models import ChatbotResult, EvaluationRecord, Outcome, SilverQuestion, TopicCandidate, TopicMap
+from chatbot_eval.models import ChatbotResult, EvaluationRecord, Outcome, SilverQuestion, TopicCandidate
+
+
+class TopicMap(BaseModel):
+    """A small structured response for the call-checkpoint tests."""
+
+    topics: list[TopicCandidate]
 
 
 def _record(answer="תשובה"):

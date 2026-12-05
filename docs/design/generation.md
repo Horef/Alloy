@@ -328,8 +328,8 @@ counted as unsupported, and a long, structured overview is not marked `too_much`
 
 - **Stable IDs** are `prefix-sha256(content)[:16]`, with prefixes `Q` (canonical), `U` (boundary),
   `V` (variant), `B` (broad). Re-generating identical content yields the same ID, which keeps
-  reviewer decisions and run comparisons attached to the right question. `--sequential-ids` restores
-  run-local `Q0001` IDs.
+  reviewer decisions and run comparisons attached to the right question. They are always on (D80);
+  older outputs with run-local `Q0001` IDs still load.
 - **`--merge-into`** appends new questions to an existing set, keeps existing rows verbatim, drops
   near-duplicates and orphaned variants, and never reuses an existing ID.
 - **Concurrency:** topic workers keep independent state and are merged in topic order, so output does

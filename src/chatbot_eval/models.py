@@ -58,10 +58,6 @@ class TopicCandidate(BaseModel):
     source_ids: list[str]
 
 
-class TopicMap(BaseModel):
-    topics: list[TopicCandidate]
-
-
 class NodeSignals(BaseModel):
     """LLM-extracted signals for one knowledge-graph node (chunk).
 
