@@ -103,11 +103,13 @@ class DerivedField(BaseModel):
 
 
 def display_value(item: ProfileField | None, value: Any) -> str:
-    """The text to show for a field's value in a Hebrew question or answer: the enum's `value_labels` entry, else the value."""
+    """The text to show for a field's value in a Hebrew question or answer: the enum's `value_labels` entry, a flag as כן/לא, else the value."""
     if item is not None and item.type == "enum" and isinstance(value, str):
         return item.value_labels.get(value.strip(), "").strip() or value
     if isinstance(value, bool):
         return "כן" if value else "לא"
+    if item is not None and item.type == "bool" and isinstance(value, str) and value.strip().lower() in {"true", "false"}:
+        return "כן" if value.strip().lower() == "true" else "לא"  # a rule's predicate value for a flag (D86)
     return str(value)
 
 

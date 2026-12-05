@@ -1,6 +1,6 @@
 # 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`, `persona_report.py`)
 
-Status: current (verified 2026-12-04)
+Status: current (verified 2026-12-05)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 The full plan, with research and the stages still to build, is
@@ -16,6 +16,12 @@ Read from the platform server's preProd code on 2026-10-27 (D17); recheck when t
   enabled fields, and renders them as one line, `label: value, label: value`, using its own Hebrew
   labels (for example `מין` and `סטטוס`, not the admin screen's `מגדר` and `מצב משפחתי`) and, for
   enum objects, their description.
+- The values in that line are the platform's own words, and Alloy keeps them (D86). An enum object prints its code-table
+  `description`, which for religion is English (`Jewish`, `Islamic`; D78), and a flag prints as JavaScript prints it
+  (`true`, `false`). `render_user_info` therefore writes `דת: Jewish` and `אינדיקציית אסיר: false`, and the Excel
+  column `פרטי משתמש` of a question set shows the same line: it is what the chatbot would receive, so a Hebrew rendering
+  would change what is measured. `value_labels` and כן/לא appear only in text Alloy builds for a reader (the "does not
+  apply" reason, the `personal_basic` answer, the drafting prompt's condition line).
 - That line is appended to the system prompt with an instruction to tailor answers to it unless the
   question states other details, and it is also prefixed to the retrieval query.
 - The three service toggles other than service type (ID, release date, end of mandatory service)
@@ -73,7 +79,8 @@ answer must not: the "does not apply" reason once read "דת שלך: Jewish (ה�
 `value_labels` (value -> Hebrew words) name each value for the reader. `profiles.display_value` returns the label (else
 the value, or כן/לא for a bool); `own_reason`, the `personal_basic` answer and the drafting prompt's condition line
 ("Islamic (מוסלמי)") use it, and the "question restates a condition" check also looks for the Hebrew words. The raw
-value stays in rules, predicates, persona profiles and `user_info`. `value_labels` is display text only, so it is left
+value stays in rules, predicates, persona profiles and `user_info`. A flag in a predicate (`"true"`) is shown as כן/לא in the
+"does not apply" reason, not in the drafting prompt (D86). `value_labels` is display text only, so it is left
 out of the schema fingerprint like `positive_aliases`. The code table has no Hebrew descriptions for this field; the
 labels are the field's own `aliases` words in their base form, written by hand in the schema.
 

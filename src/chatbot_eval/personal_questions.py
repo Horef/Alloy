@@ -135,7 +135,10 @@ def describe_predicate(schema: ProfileSchema, predicate) -> str:
 
 def _named_value(schema: ProfileSchema, key: str, value: str) -> str:
     """A rule value as the drafting prompt shows it: with its Hebrew words when the schema gives them ("Islamic (מוסלמי)")."""
-    shown = display_value(schema.field(key), value)
+    item = schema.field(key)
+    shown = display_value(item, value)
+    if item is not None and item.type == "bool":
+        return value  # the drafting prompt keeps the platform's true/false: the model reads it, and a changed prompt re-drafts the rule (D86)
     return value if shown == value else f"{value} ({shown})"
 
 

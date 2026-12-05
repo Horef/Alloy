@@ -1503,7 +1503,9 @@ Stages, in order (model calls in brackets):
    from the labels of exactly the missing fields, after the decision they settle ("כדי לקבוע אם מגיע לך מענק אני צריך לדעת: …"; the draft's `clarify_decision`, counted as `clarify_without_decision` when absent); a non-exclusive rule
    whose consequence the draft calls general information (a phone number, a procedure) gets no such
    clarification question. `personal_integration` questions carry the rule's quote and chunk as the source,
-   `persona_id`, `profile_keys` (the decisive profile fields), `user_info` and `persona_verdict` (`applies`,
+   `persona_id`, `profile_keys` (the decisive profile fields), `user_info` (the platform's own line, so it keeps the
+   enum descriptions and `true`/`false` as the platform prints them: `דת: Jewish`; the Hebrew words of `value_labels` and כן/לא are
+   used only in text Alloy builds for a reader, D78, D86) and `persona_verdict` (`applies`,
    `does_not_apply`, `clarify` or `profile_lookup`; set by code, taken as given by the judge and the report;
    a set written before it is read with a verdict derived from the task and rationale).
    `personal_basic` questions ("what is my birth date?") are built from the persona alone and cite no document.

@@ -1,5 +1,5 @@
 # 19. Known limitations
-Status: current (verified 2026-12-04)
+Status: current (verified 2026-12-05)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -130,3 +130,8 @@ mitigate them.
    the same kind of value start with ("אינדיקציה ל..."). It cannot judge Hebrew: a database word that only one field of
    its kind uses, or a name that is stilted for another reason ("table - column" labels such as "ילדים - סטטוס ילד"
    when the field has no `user_label`), passes, and a `user_label` is never second-guessed.
+20. **The profile line is the platform's, in the platform's words (D86).** `user_info` (the Excel column `פרטי משתמש`)
+   shows English enum descriptions and `true`/`false`, as the platform would; a reviewer who reads Hebrew sees `דת: Jewish`
+   there next to a Hebrew question. There is no Hebrew reading aid for the line, because rendering it in Hebrew would
+   deliver text the chatbot never receives. If the platform renders descriptions in Hebrew or booleans another way, recheck
+   section 22.1 and `render_user_info`.

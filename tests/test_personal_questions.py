@@ -376,3 +376,24 @@ def test_a_basic_question_answers_with_the_enum_s_hebrew_words_and_may_not_conta
     restating = PersonalDraft(**{**DRAFT.model_dump(), "question": "האם כמוסלמי מגיע לי מענק?"})
     assert draft_error(restating, RELIGION, rule) == "question_restates_condition"  # the Hebrew word is as telling as the value
     assert draft_error(PersonalDraft(**{**DRAFT.model_dump(), "question": "האם מגיע לי מענק?"}), RELIGION, rule) is None
+
+
+FLAG = ProfileSchema.model_validate({"fields": [
+    {"key": "religion", "label": "דת", "type": "enum", "values": ["Jewish", "Islamic"], "value_labels": {"Jewish": "יהודי", "Islamic": "מוסלמי"}},
+    {"key": "lone", "label": "אינדיקציית חייל בודד", "user_label": "מעמד חייל בודד", "type": "bool"},
+]})
+
+
+def test_a_flag_shows_as_yes_or_no_in_the_answer_while_the_profile_line_and_the_drafting_prompt_keep_true_and_false():
+    """D86. Round 8: "הכלל חל על מעמד אסיר = true" put the platform's word in a Hebrew sentence. The platform's own
+    line (`user_info`) shows an enum's description and a flag as JavaScript prints it, so it keeps both as they are."""
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="lone", op="eq", values=["true"])]})
+    result = _build(FakeLLM(), rule=rule, schema=FLAG, personas_per_rule=8)
+    refused = [q for q in result.questions if q.persona_verdict == "does_not_apply"]
+    assert refused
+    for question in refused:
+        assert "מעמד חייל בודד שלך: לא (הכלל חל על מעמד חייל בודד = כן)" in question.expected_answer
+        assert "true" not in question.expected_answer and "false" not in question.expected_answer
+        assert "אינדיקציית חייל בודד: false" in question.user_info  # what the platform would put in the prompt
+    assert any("דת: Jewish" in q.user_info or "דת: Islamic" in q.user_info for q in result.questions)
+    assert "מעמד חייל בודד (lone) = true" in build_prompt(FLAG, rule, CHUNK)  # unchanged: a changed prompt re-drafts every flag rule
