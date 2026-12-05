@@ -17,10 +17,10 @@ symbols of the repo).
     - `cache.py` — Content-addressed local cache for corpus analysis and other expensive stage outputs. · imported by 6
     - `calibration.py` — Judge calibration against human review: a stratified sample to review twice, then agreement and weighted estimates. · imported by 2
     - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 10
-    - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 6
+    - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 2
     - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 11
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 15
-    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 27
+    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 28
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 5
     - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
@@ -28,7 +28,7 @@ symbols of the repo).
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 16
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 5
     - `grounding.py` — Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. · imported by 3
-    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 18
+    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 21
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 4
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
@@ -45,7 +45,7 @@ symbols of the repo).
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
     - `planning.py` — Heuristic sizing of a question set from what a knowledge base actually contains. · imported by 5
-    - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 8
+    - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 12
     - `progress.py` — Progress bars (`track`) that show elapsed time and can be switched off with `--no-progress`. · imported by 7
     - `prompt_generator.py` — Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. · imported by 3
     - `prompt_policy.py` — Versioned, model-independent behavioral guidance assembled outside the LLM. · imported by 5
@@ -58,6 +58,10 @@ symbols of the repo).
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 4
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
+    - `rule_conflicts.py` — Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). · imported by 4
+    - `rule_dedup.py` — The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). · imported by 2
+    - `rule_quotes.py` — Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). · imported by 2
+    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 9
     - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 5
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
@@ -132,9 +136,9 @@ symbols of the repo).
 ## Most imported modules (change with care)
 
 - `chatbot_eval.models` — imported by 60
-- `chatbot_eval.documents` — imported by 27
+- `chatbot_eval.documents` — imported by 28
+- `chatbot_eval.hebrew_text` — imported by 21
 - `chatbot_eval.llm` — imported by 19
-- `chatbot_eval.hebrew_text` — imported by 18
 - `chatbot_eval.artifacts` — imported by 18
 - `chatbot_eval.graph` — imported by 16
 - `chatbot_eval.contracts` — imported by 15

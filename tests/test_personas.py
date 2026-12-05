@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from chatbot_eval import cli
-from chatbot_eval.conditions import ProfileRule, RulePredicate
+from chatbot_eval.rules import ProfileRule, RulePredicate
 from chatbot_eval.personas import (
     dimensions, pair_coverage, read_personas, rule_personas, source_date, synthesize_personas, write_personas,
 )

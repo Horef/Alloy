@@ -1771,7 +1771,11 @@ only a hash of the live chatbot URL.
 | `stats.py` | Pure-stdlib statistics shared by reporting and calibration: Wilson intervals, Cohen's kappa, effective sample size, McNemar's exact test and the paired-difference interval. |
 | `profiles.py` | Profile schema for personalized questions: fields, validation, derived fields, the platform's user-info line. |
 | `personas.py` | Deterministic synthetic personas with pairwise coverage of the schema's condition values, and rule-driven personas (satisfying, violating, missing, boundary). |
-| `conditions.py` | Profile-conditioned applicability rules: model prompt, validation, prefilter, evaluation against a profile, cached extraction. |
+| `conditions.py` | Profile-conditioned applicability rules, the extraction stage: candidate validation, cached extraction per chunk, round-robin spread (the module docstring explains rules). |
+| `rules.py` | Rule models, the extraction prompt, prefilter, schema lookups shared by the rule checks, rule ids. |
+| `rule_quotes.py` | Whether a rule's quote states its conditions (`predicate_errors`, `predicate_stated`). |
+| `rule_conflicts.py` | Evaluating a rule against a profile; band edges, gaps and near values between rules. |
+| `rule_dedup.py` | The same rule found in several chunks or files: similarity bars and `consolidate_duplicates`. |
 | `hebrew_text.py` | Every Hebrew text rule in one leaf module: canonical forms, prefix stems, duplicate similarity, word stems, quote normalization, number words and digits with token positions. |
 | `personal_questions.py` | `personal_integration` and `personal_basic` questions from rules and personas; code picks each persona's verdict. |
 | `persona_report.py` | Personalization metrics: accuracy by verdict class and delivery, unneeded clarification, wrong-persona rate, paired comparison with a control run. |

@@ -1,4 +1,4 @@
-# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `personal_questions.py`, `persona_report.py`)
+# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `personal_questions.py`, `persona_report.py`)
 
 Status: current (verified 2026-12-05)
 
@@ -196,7 +196,12 @@ the constraints forbid (age 22 with a 12-year-old child) is thus not generated, 
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
 (section 22.4); `PERSONA_VERSION` 4 marks this behavior in the cache keys (3 until the date constraints and repeated passes of D76).
 
-## 22.4 Applicability rules and personal questions (`conditions.py`, `personal_questions.py`, `hebrew_text.py`)
+## 22.4 Applicability rules and personal questions (`conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `personal_questions.py`, `hebrew_text.py`)
+
+Where the code lives (D89): `rules.py` the models, the extraction prompt, the prefilter, the schema lookups and rule ids;
+`rule_quotes.py` the quote checks (`predicate_errors`, `predicate_stated`); `rule_conflicts.py` the evaluation of a rule against
+a profile and the edges, gaps and near values between rules; `rule_dedup.py` the duplicate merge; `conditions.py` candidate
+validation and the cached, per-chunk extraction stage. The sections below name functions, not files.
 
 **Rule extraction.** `extract_rules` shows each chunk the schema's condition fields (key, label,
 type, listed values, derived fields) and asks for rules `{when: [predicate], consequence, otherwise,
@@ -261,7 +266,7 @@ computed from it share their words and do not count against each other, D70) or 
 the number as digits or as a Hebrew number word (`hebrew_text.py`: שנתיים, שש, עשרים ושלוש; for an
 ordered operator also its neighbour, since "מעל 24" is `gte 25`; a derived field of months, years or days also
 takes a time given in another unit, "3 שנים" for 36 months, "שנה וארבעה חודשים" for 16, `hebrew_text.find_durations`
-and `conditions._in_field_unit`, D71), a date the year. A threshold of 0 or
+and `rule_quotes._in_field_unit`, D71), a date the year. A threshold of 0 or
 1 must also stand within three words of a word of the field ("ילד אחד", "אין לו ילדים"; D26): the
 field word alone no longer states it, which had accepted a paragraph that merely mentions a child for
 `numberOfChildren >= 1`. Thresholds of 2 or more may stand anywhere, since quotes like "מי שמלאו לו 18"
@@ -346,7 +351,7 @@ is skipped as `rule_unsatisfiable`.
 
 **Band edges (D57).** Sources say "up to 35" in one place and "35 to 45" in another, and the extractor
 encodes both edges inclusive, so a persona at 35 meets both bands and their consequences contradict
-(21 of 109 "applies" questions in round 4, corpus B). `conditions.band_edge_conflicts` finds, for a persona
+(21 of 109 "applies" questions in round 4, corpus B). `rule_conflicts.band_edge_conflicts` finds, for a persona
 and a rule, the other rules (without unexpressed conditions) that share an ordered key (number, derived or
 date) with it, bound it from the other side at the persona's value (one from above with `lt`/`lte`, the other
 from below with `gt`/`gte`; two bands that both start at 35 split nothing there), are satisfied on that key and have the
@@ -368,7 +373,7 @@ also count as neighbours, which costs that persona and no question.
 touch and leave exactly 36 months. Both rules are exclusive, so the persona with 36 months was a "does not apply"
 persona of each, and their `otherwise` answers ("proportional quota", "full quota") contradicted each other,
 while the source says nothing about exactly three years (round 6b corpus B, R-f2f77f0178 and R-3fa8ec67f0).
-`conditions.band_gap_conflicts` finds, for a persona and a rule, the other rules that share an ordered key
+`rule_conflicts.band_gap_conflicts` finds, for a persona and a rule, the other rules that share an ordered key
 with it where the persona fails both rules' conditions on that key, a bound of one from above and a bound of the
 other from below leave the persona's value as the only value between them (`_gap_point`), the persona meets the
 rest of the other rule's conditions (as for edges, D72) and no third rule from the same file as either holds the
@@ -390,7 +395,7 @@ stay off every shared edge (D57); the round 5 review measured 0 conflicting answ
 
 **Near values (D61).** A rule written for service type "קבע" usually also reaches "מילואים בת קבע", but the
 passage does not say so. The schema's per-field `covered_by` (`{"מילואים בת קבע" = ["קבע"]}`) declares that
-a value is usually covered by another. `conditions.near_value_conflicts` finds, for a profile, the
+a value is usually covered by another. `rule_conflicts.near_value_conflicts` finds, for a profile, the
 predicates that name a covering value (any operator) while the profile holds the covered one and the
 rule does not name it. `rule_personas` never uses such a profile for any role: not as the persona that
 meets the rule (it might not), not as a counterexample (it might), so the rule's persona set avoids it

@@ -5,14 +5,11 @@ import json
 import pytest
 
 from chatbot_eval.cache import CorpusAnalysisCache
-from chatbot_eval.conditions import (
-    AnyOf, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, consequence_similarity, decisive_fields,
-    band_edge_conflicts, band_gap_conflicts, evaluate_rule,
-    normalized_conditions,
-    rule_id,
-    extract_rules, mentions_profile, near_value_conflicts, predicate_stated, profile_field_lines, profile_terms, prompt_fingerprint,
-    validate_candidate,
-)
+from chatbot_eval.rules import AnyOf, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, rule_id, mentions_profile, profile_field_lines, profile_terms, prompt_fingerprint
+from chatbot_eval.rule_dedup import consequence_similarity, normalized_conditions
+from chatbot_eval.rule_conflicts import decisive_fields, band_edge_conflicts, band_gap_conflicts, evaluate_rule, near_value_conflicts
+from chatbot_eval.conditions import extract_rules, validate_candidate
+from chatbot_eval.rule_quotes import predicate_stated
 from chatbot_eval.documents import Chunk
 from chatbot_eval.personas import rule_personas, synthesize_personas
 from chatbot_eval.profiles import ProfileSchema, derive
@@ -647,7 +644,7 @@ def test_copies_from_two_files_with_unexpressed_conditions_on_both_sides_still_m
 
 
 def test_the_second_pass_does_not_fold_a_conditioned_copy_into_another_file_either():
-    from chatbot_eval.conditions import consolidate_duplicates
+    from chatbot_eval.rule_dedup import consolidate_duplicates
 
     result = _two_files(["לזוגות בלבד"], [])
     narrow, wide = sorted(result.rules, key=lambda rule: not rule.unexpressed_conditions)

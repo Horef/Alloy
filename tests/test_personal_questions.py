@@ -2,7 +2,8 @@
 import csv
 import datetime as dt
 
-from chatbot_eval.conditions import AnyOf, ProfileRule, RulePredicate, evaluate_rule
+from chatbot_eval.rules import AnyOf, ProfileRule, RulePredicate
+from chatbot_eval.rule_conflicts import evaluate_rule
 from chatbot_eval.documents import Chunk
 from chatbot_eval.io import read_questions, write_questions
 from chatbot_eval.models import ExpectedBehavior, QuestionForm, QuestionType
@@ -186,7 +187,7 @@ def test_generate_personal_command_writes_rules_personas_questions_and_manifest(
 
     from chatbot_eval import cli
     from chatbot_eval.commands import common
-    from chatbot_eval.conditions import RuleBatch, RuleCandidate
+    from chatbot_eval.rules import RuleBatch, RuleCandidate
 
     (tmp_path / "schema.json").write_text(json.dumps(SCHEMA.model_dump(mode="json")), encoding="utf-8")
     config = tmp_path / "config.toml"

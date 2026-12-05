@@ -1,11 +1,11 @@
 """Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions.
 
 `build_personal_questions(rules, chunks, schema, llm, model, as_of, base_personas, ...)` takes the
-validated `conditions.ProfileRule`s, builds the few personas that exercise each rule
+validated `rules.ProfileRule`s, builds the few personas that exercise each rule
 (`personas.rule_personas`) and asks the model ONE call per rule for a first-person Hebrew question
 plus the reference answer for the user who meets the rule and, for an `exclusive` rule only, for the
 user who does not. The model never decides which side a persona is on: code evaluates the rule
-against the persona's profile (`conditions.evaluate_rule`) and attaches the matching side. A persona
+against the persona's profile (`rule_conflicts.evaluate_rule`) and attaches the matching side. A persona
 that lacks a decisive field gets `expected_behavior=clarify` (form `ambiguous`, no factual claims)
 whose expected answer asks for exactly the missing fields, built from their labels in code
 (`clarification_for`), prefixed by the decision they settle ("כדי לקבוע אם מגיע לך מענק ...", the draft's `clarify_decision`;
@@ -35,7 +35,8 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from .conditions import AS_OF, ProfileRule, all_predicates, decisive_fields, evaluate_any_of, evaluate_predicate, evaluate_rule
+from .rules import AS_OF, ProfileRule
+from .rule_conflicts import all_predicates, decisive_fields, evaluate_any_of, evaluate_predicate, evaluate_rule
 from .documents import Chunk
 from .question_sets import assign_stable_ids
 from .hebrew_text import quote_normalized

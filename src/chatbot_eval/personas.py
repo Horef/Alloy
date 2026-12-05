@@ -7,7 +7,7 @@ bool fields (their whole domain), date and number fields with `sample_values`, a
 with `sample_values`, for which the source date is set so the derived value is exactly that.
 `write_personas` / `read_personas` store them as JSONL; `pair_coverage` measures a persona list.
 `rule_personas(schema, rule, as_of, base_personas, seed=, limit=)` builds the few personas that
-exercise one `conditions.ProfileRule`: one that satisfies it, one that violates it, one missing the
+exercise one `rules.ProfileRule`: one that satisfies it, one that violates it, one missing the
 decisive field, and the exact date or number boundary on each side, with every date boundary found
 by scanning the derivation itself rather than assuming calendar arithmetic.
 
@@ -32,10 +32,8 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .conditions import (
-    AS_OF, ProfileRule, RulePredicate, band_edge_conflicts, band_gap_conflicts, decisive_fields, evaluate_any_of, evaluate_predicates,
-    evaluate_rule, near_value_conflicts,
-)
+from .rules import AS_OF, ProfileRule, RulePredicate
+from .rule_conflicts import band_edge_conflicts, band_gap_conflicts, decisive_fields, evaluate_any_of, evaluate_predicates, evaluate_rule, near_value_conflicts
 from .profiles import (
     ProfileField, ProfileSchema, SameAsConstraint, apply_constraints, derive, profile_errors, render_user_info,
     same_as_choices, schema_fingerprint,
