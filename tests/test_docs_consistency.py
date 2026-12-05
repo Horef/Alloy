@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 DESIGN_DOCS = ["docs/ARCHITECTURE.md", *sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs" / "design").glob("*.md"))]
 ARCHITECTURE = "\n".join((ROOT / name).read_text(encoding="utf-8") for name in DESIGN_DOCS)
-# Read for backward compatibility only; documented as legacy in the README, absent from the example.
-LEGACY_SETTINGS = {"generation.filter_closed_book_answerable"}
 
 
 def _toml_settings() -> set[str]:
@@ -28,7 +26,7 @@ def test_every_setting_is_in_the_readme_table_and_the_example_config():
     example = tomllib.loads((ROOT / "config.example.toml").read_text(encoding="utf-8"))
     in_example = {f"{section}.{key}" for section, table in example.items() for key in table}
     missing_readme = sorted(name for name in settings if f"| `{name}` |" not in README)
-    missing_example = sorted(settings - in_example - LEGACY_SETTINGS)
+    missing_example = sorted(settings - in_example)
     assert not missing_readme, f"add these settings to the README parameter table: {missing_readme}"
     assert not missing_example, f"add these settings to config.example.toml: {missing_example}"
     assert not in_example - settings, f"config.example.toml has keys config.py ignores: {sorted(in_example - settings)}"

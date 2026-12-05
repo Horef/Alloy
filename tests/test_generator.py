@@ -1842,7 +1842,7 @@ def test_generation_options_are_built_from_settings_by_field_name(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text(
         '[generation]\nmax_questions = 7\nquestions_per_call = 3\nmode = "user_facing"\n'
-        "max_concurrency = 5\n[generation.question_type_targets]\nbasic_knowledge = 1.0\n",
+        "[generation.question_type_targets]\nbasic_knowledge = 1.0\n[evaluation]\nmax_concurrency = 5\n",
         encoding="utf-8",
     )
     settings = load_settings(path, require_api_key=False)

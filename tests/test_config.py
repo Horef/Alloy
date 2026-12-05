@@ -240,10 +240,6 @@ def test_optional_generation_checks_default_off_and_are_validated(tmp_path):
     assert settings.variation_batch_size == 30 and settings.semantic_duplicate_threshold == 0.92
     assert settings.questions_per_call == 8 and settings.seed == 7
 
-    legacy_path = tmp_path / "legacy.toml"
-    legacy_path.write_text("[generation]\nfilter_closed_book_answerable = true\n", encoding="utf-8")
-    assert load_settings(legacy_path, require_api_key=False).closed_book_check == "reject"
-
     bad_path = tmp_path / "bad.toml"
     bad_path.write_text("[generation]\nsemantic_duplicate_threshold = 1.5\nvariation_batch_size = 0\n", encoding="utf-8")
     with pytest.raises(ValueError, match="semantic_duplicate_threshold.*variation_batch_size"):
@@ -357,3 +353,33 @@ def test_rule_extraction_is_uncapped_by_default(tmp_path):
     empty = tmp_path / "config.toml"
     empty.write_text("", encoding="utf-8")
     assert load_settings(empty, require_api_key=False).personalization_max_rules == 0
+
+
+def test_chunk_defaults_follow_d2(tmp_path):
+    path = tmp_path / "empty.toml"
+    path.write_text("", encoding="utf-8")
+    settings = load_settings(path, require_api_key=False)
+    assert (settings.chunk_chars, settings.chunk_overlap_chars) == (2000, 200)
+
+
+def test_unknown_keys_fail_loudly_and_every_one_is_named(tmp_path):
+    path = tmp_path / "typo.toml"
+    path.write_text(
+        '[generation]\nbatch_chunks = 8\nmax_questionz = 5\nfilter_closed_book_answerable = true\n'
+        '[evaluation]\njudge_samples = 2\n[extra]\nx = 1\nstray = "y"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError) as caught:
+        load_settings(path, require_api_key=False)
+    message = str(caught.value)
+    for name in ("generation.batch_chunks", "generation.max_questionz", "generation.filter_closed_book_answerable", "extra.x", "extra.stray"):
+        assert name in message
+    assert "evaluation.judge_samples" not in message  # a known key is not listed
+    assert "closed_book_check" in message  # a removed key says what replaced it
+
+
+def test_the_example_config_has_no_unknown_keys():
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "config.example.toml"
+    assert load_settings(example, require_api_key=False).chunk_chars == 2000

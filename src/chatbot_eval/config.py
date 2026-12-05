@@ -369,6 +369,48 @@ class Settings:
         return self
 
 
+class _ReadSection(dict):
+    """A TOML table that remembers which keys were asked for (`_get` goes through `.get`)."""
+
+    def __init__(self, table: dict[str, Any]) -> None:
+        super().__init__(table)
+        self.read: set[str] = set()
+
+    def get(self, key, default=None):
+        self.read.add(key)
+        return super().get(key, default)
+
+
+class _ReadTable(dict):
+    """The parsed TOML file; `unknown_keys()` lists what no setting asked for, so a typo or a removed key is
+    never silently ignored (D79). The known keys are the ones `load_settings` reads: no list to keep."""
+
+    def __init__(self, data: dict[str, Any]) -> None:
+        super().__init__({k: _ReadSection(v) if isinstance(v, dict) else v for k, v in data.items()})
+        self.asked: set[str] = set()
+
+    def get(self, section, default=None):
+        self.asked.add(section)
+        return super().get(section, default)
+
+    def unknown_keys(self) -> list[str]:
+        unknown = []
+        for section, value in self.items():
+            if not isinstance(value, _ReadSection):
+                unknown.append(section)
+            else:
+                known = value.read if section in self.asked else set()
+                unknown.extend(f"{section}.{key}" for key in value if key not in known)
+        return sorted(unknown)
+
+
+# Keys that earlier versions read; the message says what replaced them.
+REMOVED_KEYS = {
+    "generation.batch_chunks": "removed with the LLM topic discovery (D37); graph_extraction_batch_chunks sets the extraction batch",
+    "generation.filter_closed_book_answerable": "replaced by generation.closed_book_check (reject = true)",
+}
+
+
 def _get(data: dict[str, Any], section: str, key: str, default: Any) -> Any:
     section_value = data.get(section, {})
     if not isinstance(section_value, dict):
@@ -385,7 +427,7 @@ def _as_bool(value: Any, name: str) -> bool:
 def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
     config_path = config_path.resolve()
     with config_path.open("rb") as handle:
-        data = tomllib.load(handle)
+        data = _ReadTable(tomllib.load(handle))
     load_dotenv(config_path.parent / ".env")
     section = data.get("evaluation", {})
     retired = [key for key in ("second_vote", "second_vote_numbers") if isinstance(section, dict) and key in section]
@@ -415,7 +457,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
             f"Missing {selected_key_name}. Copy .env.example to {config_path.parent / '.env'} "
             "and set the key there."
         )
-    return Settings(
+    settings = Settings(
         api_key=api_key,
         gemini_transport=transport,
         apigee_api_key=apigee_api_key,
@@ -427,8 +469,8 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         verify_model=str(_get(data, "gemini", "verify_model", "gemini-4-neon")).strip(),
         verify_thinking_level=str(_get(data, "gemini", "verify_thinking_level", "")).strip().lower(),
         max_questions=int(_get(data, "generation", "max_questions", 30)),
-        chunk_chars=int(_get(data, "generation", "chunk_chars", 12000)),
-        chunk_overlap_chars=int(_get(data, "generation", "chunk_overlap_chars", 800)),
+        chunk_chars=int(_get(data, "generation", "chunk_chars", 2000)),
+        chunk_overlap_chars=int(_get(data, "generation", "chunk_overlap_chars", 200)),
         unanswerable_ratio=float(_get(data, "generation", "unanswerable_ratio", 0.1)),
         user_variation_ratio=float(_get(data, "generation", "user_variation_ratio", 0.3)),
         ambiguous_variation_share=float(_get(data, "generation", "ambiguous_variation_share", 0.33)),
@@ -493,7 +535,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
             _get(data, "generation", "verify_unanswerable", False), "generation.verify_unanswerable",
         ),
         unanswerable_evidence_limit=int(_get(data, "generation", "unanswerable_evidence_limit", 16)),
-        closed_book_check=_closed_book_check(data),
+        closed_book_check=str(_get(data, "generation", "closed_book_check", "off")).strip().lower(),
         continue_on_call_failure=_as_bool(
             _get(data, "generation", "continue_on_call_failure", False), "generation.continue_on_call_failure",
         ),
@@ -554,16 +596,15 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
             _get(data, "evaluation", "judge_samples_numbers", True), "evaluation.judge_samples_numbers",
         ),
         too_much_extraneous_claims=int(_get(data, "evaluation", "too_much_extraneous_claims", 3)),
-    ).validate()
-
-
-def _closed_book_check(data: dict[str, Any]) -> str:
-    mode = _get(data, "generation", "closed_book_check", None)
-    if mode is not None:
-        return str(mode).strip().lower()
-    # Legacy boolean from earlier configs: true meant reject.
-    legacy = _get(data, "generation", "filter_closed_book_answerable", False)
-    return "reject" if _as_bool(legacy, "generation.filter_closed_book_answerable") else "off"
+    )
+    unknown = data.unknown_keys()
+    if unknown:
+        raise ValueError(
+            f"Unknown keys in {config_path.name}: "
+            + "; ".join(f"{key} ({REMOVED_KEYS[key]})" if key in REMOVED_KEYS else key for key in unknown)
+            + ". Fix the spelling or delete them (a key the program does not read would be ignored without a message)."
+        )
+    return settings.validate()
 
 
 def _seed(value: Any) -> int | None:

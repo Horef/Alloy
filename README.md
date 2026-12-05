@@ -109,7 +109,8 @@ python -m chatbot_eval.cli --help
 
 Settings are read from TOML. A command-line option overrides the corresponding TOML value where an
 override exists. The API key is read from the environment after loading `.env` next to the selected
-config file.
+config file. A key that no setting reads (a typo, or one that was removed) fails the load and is named in the
+error, with every other such key (D79); delete it from the config.
 
 Global CLI options must appear **before** `generate`, `evaluate`, or `evaluate-file`.
 
@@ -124,8 +125,8 @@ judge_model = "gemini-4-hydrogen"
 
 [generation]
 max_questions = 30
-chunk_chars = 12000
-chunk_overlap_chars = 800
+chunk_chars = 2000
+chunk_overlap_chars = 200
 unanswerable_ratio = 0.10
 user_variation_ratio = 0.30
 ambiguous_variation_share = 0.33
@@ -189,8 +190,8 @@ log_level = "INFO"
 | `gemini.verify_thinking_level` | empty | Thinking level for `verify_model`, with the same values; needs a `verify_model`. |
 | `gemini.seed` | `7` | Fixed sampling seed for every structured call, so identical prompts give identical responses (verified through a Gemini gateway). Sent to `direct`, `apigee` and `openai`; Bedrock has no seed, so its responses are only as repeatable as the model. Use `-1` for fresh sampling. |
 | `generation.max_questions` | `30` | Maximum requested questions. This is a ceiling, not a guaranteed count. |
-| `generation.chunk_chars` | `12000` | Maximum normalized characters in one document chunk. The shipped example and corpus configs use `2000` (~500 tokens): smaller chunks give each document multiple knowledge-graph nodes (enabling `document_wide` questions and finer edges) and are easier for smaller models to process, while staying large enough to keep a typical rule intact. |
-| `generation.chunk_overlap_chars` | `800` | Overlap between consecutive chunks; must be smaller than `chunk_chars`. The example/corpus configs use `200` to match the smaller chunk size. |
+| `generation.chunk_chars` | `2000` | Maximum normalized characters in one document chunk (D2; ~500 tokens): smaller chunks give each document multiple knowledge-graph nodes (enabling `document_wide` questions and finer edges) and are easier for smaller models to process, while staying large enough to keep a typical rule intact. |
+| `generation.chunk_overlap_chars` | `200` | Overlap between consecutive chunks; must be smaller than `chunk_chars`. |
 | `generation.unanswerable_ratio` | `0.10` | Fraction of the total budget reserved for realistic unanswerable questions; valid range `[0, 1)`. |
 | `generation.user_variation_ratio` | `0.30` | Fraction of the total budget reserved for natural/ambiguous variants derived from canonical questions. Set to `0` to disable variants. The sum with `unanswerable_ratio` must be below `1`. |
 | `generation.ambiguous_variation_share` | `0.33` | Fraction of the variation budget that should require clarification; valid range `[0, 1]`. The remainder is natural but answerable wording. |
@@ -217,7 +218,6 @@ log_level = "INFO"
 | `generation.semantic_duplicate_threshold` | `0.92` | Cosine similarity at or above which two questions are duplicates (embedding model only). Variants are compared only with other variants. |
 | `generation.verify_unanswerable` | `false` | Re-check each boundary candidate against evidence retrieved from the whole corpus and reject it when that evidence answers it. One extra call per boundary candidate. |
 | `generation.unanswerable_evidence_limit` | `16` | Chunks retrieved per boundary candidate for that check. |
-| `generation.filter_closed_book_answerable` | `false` | Legacy boolean read only when `closed_book_check` is absent: `true` means `closed_book_check = "reject"`. |
 | `generation.continue_on_call_failure` | `false` | Count a failed model call as `llm_call_failed` in the diagnostics and finish the run with a shortfall instead of aborting. The checkpoint does not record failures, so `--resume` retries them. |
 | `generation.max_consecutive_call_failures` | `5` | With `continue_on_call_failure`, abort generation after this many identical model-call errors in a row (a persistent quota or credential failure) instead of finishing every round with nothing; `0` disables the breaker. A different error or a successful call resets the count. |
 | `generation.min_quote_words` | `4` | Fewest words a supporting quote must contain; a shorter one rejects the candidate as `quote_too_short` (`0` disables). Measured on earlier sets, 0.4% of quotes are shorter than 5 words. |

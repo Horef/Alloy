@@ -85,7 +85,6 @@ verify_unanswerable = false
 unanswerable_evidence_limit = 16
 # Closed-book check (two small calls per canonical candidate): "off", "tag" marks questions a model
 # answers fully without the documents (closed_book_answerable=true) and keeps them, "reject" drops them.
-# Replaces the legacy boolean filter_closed_book_answerable (true meant "reject").
 closed_book_check = "off"
 # Record failed model calls as shortfalls and finish the run instead of aborting (then --resume later).
 continue_on_call_failure = false
