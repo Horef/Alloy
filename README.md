@@ -1087,7 +1087,7 @@ Nested response fields use dotted paths. For `{"data":{"message":{"answer":"..."
 | `--compare-with PATH` | unset | Previous Alloy output directory or `evaluation_details.jsonl`; adds aggregate and matched-question comparison to the report. |
 | `--soft-compare` | off | Show approximate deltas on matched questions even when the benchmark or evaluation contract changed. Warnings still appear but are framed as informational. Requires `--compare-with`. |
 | `--retry-errors` | off | With `--resume`, retry prior `chatbot_error` and `judge_error` rows while preserving successful rows. |
-| `--max-concurrency N` | config value (`1`) | Opt-in concurrent chatbot/judge workers; output order remains the question-file order. |
+| `--max-concurrency N` | `evaluation.max_concurrency` (`1`) | Opt-in concurrent chatbot/judge workers; output order remains the question-file order. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
 | `--judge-samples N` | config value (`2`) | Override `evaluation.judge_samples`: judge uncertain rows N times in all (1 to 10) and check the union of the claims once; `1` makes no extra sample. |
 | `--persona-delivery user_line\|prompt_prefix\|none` | required when the set has personal questions | How a personal question's profile reaches the chatbot (D44): `user_line` sends `user_info` in the request property named by `--user-line-field`; `prompt_prefix` prepends a Hebrew preamble to the question text; `none` asks the bare question (the control). Never defaulted: the strategy changes what is measured. Record the choice with the run and compare it to a `none` run with `--compare-with`. |
@@ -1171,22 +1171,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--results PATH` | required | Input `.xlsx`, `.csv`, or `.jsonl`. |
 | `--sheet NAME` | active sheet | Excel worksheet; ignored for CSV/JSONL. |
 | `--output DIR` | `outputs/file-evaluation` | Output directory. |
-| `--question-column NAME` | auto | Question column. |
-| `--expected-answer-column NAME` | auto | Reference-answer column. |
-| `--answer-column NAME` | auto | Saved chatbot-answer column. |
-| `--source-column NAME` | optional/auto | Retrieved context for retrieval diagnostics. |
-| `--id-column NAME` | optional/auto | External ID, used as the question ID when its value is unique in the file (otherwise the ID is derived from the normalized question text, never from the row position; D33). Also kept in metadata/reviewer notes. |
-| `--topic-column NAME` | optional/auto | Topic; missing values become `לא סווג`. |
-| `--answerable-column NAME` | optional/auto | true/false, 1/0, or yes/no; defaults to true. |
-| `--error-column NAME` | optional/auto | Stored error; such rows bypass judging. |
-| `--expected-behavior-column NAME` | optional/auto | Expected `answer`, `clarify`, or `abstain` behavior. |
-| `--question-form-column NAME` | optional/auto | `canonical`, `natural_user`, `ambiguous`, or `broad`. |
-| `--parent-question-id-column NAME` | optional/auto | External parent ID; resolved to the imported parent row's Alloy ID. |
-| `--question-type-column NAME` | optional/auto | Silver-question type such as `basic_knowledge` or `document_wide`. |
-| `--difficulty-column NAME` | optional/auto | Difficulty label retained on the imported question. |
-| `--reference-claims-column NAME` | optional/auto | JSON array of atomic reference claims. |
-| `--supporting-quotes-column NAME` | optional/auto | JSON array of `{source_id, quote}` objects. |
-| `--reference-sources-column NAME` | optional/auto | JSON array of explicit gold `{source_id, file, location, excerpt}` objects. |
+| `--column FIELD=HEADER` | auto | Repeatable. Use the file header `HEADER` for the field `FIELD` instead of the automatic match by alias. Fields (`-` may stand for `_`): `question` (question text), `expected_answer` (reference answer), `answer` (saved chatbot answer), `source` (retrieved context for retrieval diagnostics), `id` (external ID, used as the question ID when its value is unique in the file; otherwise the ID is derived from the normalized question text), `topic` (missing values become `לא סווג`), `answerable` (true/false, 1/0, or yes/no; defaults to true), `error` (stored error; such rows bypass judging), `expected_behavior` (`answer`, `clarify` or `abstain`), `question_form` (`canonical`, `natural_user`, `ambiguous` or `broad`), `parent_question_id` (external parent ID, resolved to the imported parent row's Alloy ID), `question_type` (for example `basic_knowledge` or `document_wide`), `difficulty`, `reference_claims` (JSON array of atomic claims), `supporting_quotes` (JSON array of `{source_id, quote}`) and `reference_sources` (JSON array of explicit gold `{source_id, file, location, excerpt}` objects). An unknown field, a repeated field or a text without `=` fails with every problem named. The 16 former `--question-column`-style options were replaced by this one; using one prints which `--column` to use instead. |
 | `--infer-topics` | off | Infer broad Hebrew topics for unclassified rows, bounded by both 250 rows and 60,000 rendered characters per batch. |
 | `--generate-insights` | off | Write and embed optional cross-result insights. |
 | `--hide-correct-answer-metrics` | off | Hide correctness presentation metrics but retain data. |
@@ -1196,7 +1181,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--compare-with PATH` | unset | Previous Alloy output directory or `evaluation_details.jsonl`; adds comparison to the report. Questions of a run made before D33 (ids `ROW00042`) are paired with the same question text in the new run. |
 | `--soft-compare` | off | Show approximate deltas on matched questions even when the benchmark or evaluation contract changed. Warnings still appear but are framed as informational. Requires `--compare-with`. |
 | `--retry-errors` | off | With `--resume`, retry prior judge errors while preserving imported chatbot errors and successful rows. |
-| `--max-concurrency N` | config value (`1`) | Opt-in concurrent judge workers; final row order remains stable. |
+| `--max-concurrency N` | `evaluation.max_concurrency` (`1`) | Opt-in concurrent judge workers; final row order remains stable. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
 | `--judge-samples N` | config value (`2`) | Override `evaluation.judge_samples`: judge uncertain rows N times in all (1 to 10) and check the union of the claims once; `1` makes no extra sample. |
 | `--persona-delivery prompt_prefix\|user_line\|none` | required when a personal row has no `persona_delivery` value | How the file's personal questions (rows with a `persona_id`) reached the chatbot, for rows whose `persona_delivery` column is empty; a column value wins. It is recorded in the results, and the report compares deliveries. |
@@ -1208,10 +1193,10 @@ Explicit mappings are recommended for stable production jobs.
 chatbot-eval --config config.toml evaluate-file \
   --results ./custom-results.xlsx \
   --sheet Sheet1 \
-  --question-column prompt \
-  --expected-answer-column gold_answer \
-  --answer-column bot_response \
-  --source-column retrieved_chunks \
+  --column question=prompt \
+  --column expected_answer=gold_answer \
+  --column answer=bot_response \
+  --column source=retrieved_chunks \
   --infer-topics \
   --generate-insights \
   --hide-correct-answer-metrics \
@@ -1228,7 +1213,7 @@ The expected-answer column is the judging reference. The optional source column 
 chatbot's retrieved context for diagnostics, not as a separately reviewed gold reference. Gold
 document evidence must use an explicit reference-source column (or Alloy's canonical `sources_json`);
 it remains separate from runtime retrieval. If multiple aliases for one logical field occur, the
-import fails until the corresponding explicit `--*-column` mapping selects one, so metadata is not
+import fails until the corresponding explicit `--column FIELD=HEADER` mapping selects one, so metadata is not
 chosen silently. Parent values refer to external IDs in the imported file and unresolved parents are
 cleared while the original value is retained in result metadata.
 

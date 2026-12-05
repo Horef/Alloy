@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import shutil
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 from .commands import COMMANDS
@@ -22,6 +23,7 @@ from .commands.common import progress_on
 from .config import load_settings
 from .logging_utils import configure_logging
 from .models import PERSONA_DELIVERIES
+from .results_io import ResultColumns
 
 logger = logging.getLogger(__name__)
 
@@ -36,15 +38,81 @@ def _ensure_config(path: Path) -> None:
     raise SystemExit(f"Config file not found: {path}")
 
 
+class _Parser(argparse.ArgumentParser):
+    """An argument parser that explains the options which were replaced (the `--*-column` options of evaluate-file)."""
+
+    def parse_args(self, args=None, namespace=None):
+        parsed, extra = self.parse_known_args(args, namespace)
+        if extra:
+            self.error(_unrecognized(extra))
+        return parsed
+
+
+def _unrecognized(extra: list[str]) -> str:
+    notes = []
+    for token in extra:
+        old = re.fullmatch(r"--([a-z][a-z-]*)-column(?:=.*)?", token)
+        if old and old.group(1).replace("-", "_") in {item.name for item in fields(ResultColumns)}:
+            notes.append(f"{token.split('=')[0]} was replaced by --column {old.group(1).replace('-', '_')}=HEADER")
+    return "; ".join(notes) if notes else "unrecognized arguments: " + " ".join(extra)
+
+
+def _parent(*arguments) -> argparse.ArgumentParser:
+    """A parser with no help of its own, whose options several commands share (`parents=[...]`)."""
+    parent = argparse.ArgumentParser(add_help=False)
+    for flags, options in arguments:
+        parent.add_argument(*flags, **options)
+    return parent
+
+
+def _cache_parent() -> argparse.ArgumentParser:
+    parent = argparse.ArgumentParser(add_help=False)
+    parent.add_argument("--cache-dir", type=Path, help="Override the shared local workflow cache directory")
+    group = parent.add_mutually_exclusive_group()
+    group.add_argument("--refresh-cache", action="store_true", help="Recompute and replace matching workflow cache entries")
+    group.add_argument("--no-cache", action="store_true", help="Do not read or write the workflow cache")
+    parent.add_argument(
+        "--keep-stale-cache", action="store_true",
+        help="Keep superseded cache entries. By default the cache is swept after a run so entries "
+             "no longer matching the current corpus and settings are deleted.",
+    )
+    return parent
+
+
+def _concurrency_parent(workers: str) -> argparse.ArgumentParser:
+    """`--max-concurrency`; ``workers`` says what runs concurrently in this command."""
+    return _parent((("--max-concurrency",), {
+        "type": int, "help": f"Concurrent {workers}; default is config evaluation.max_concurrency",
+    }))
+
+
+def _resume_parent(resume_help: str) -> argparse.ArgumentParser:
+    return _parent(
+        (("--resume",), {"action": "store_true", "help": resume_help}),
+        (("--checkpoint",), {"type": Path, "help": "Checkpoint JSONL path; defaults inside the output directory"}),
+    )
+
+
+def _comparison_parent() -> argparse.ArgumentParser:
+    return _parent(
+        (("--compare-with",), {"type": Path, "help": "Previous Alloy output directory or evaluation_details.jsonl to compare in the report"}),
+        (("--soft-compare",), {"action": "store_true", "help": "Show approximate deltas on matched questions even when the benchmark or evaluation contract changed; warnings remain but are informational"}),
+        (("--hide-correct-answer-metrics",), {"action": "store_true", "help": "Hide correct-answer metrics from the report summary and topic table"}),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="chatbot-eval", description="Generate and evaluate chatbot question sets")
+    parser = _Parser(prog="chatbot-eval", description="Generate and evaluate chatbot question sets")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--no-progress", action="store_true", help="Disable progress bars for production/non-interactive runs")
     parser.add_argument("--log-file", type=Path, help="Write operational logs to this file")
     parser.add_argument("--log-level", choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Logging verbosity")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    generate = commands.add_parser("generate", help="Generate a reviewable silver question set")
+    generate = commands.add_parser(
+        "generate", help="Generate a reviewable silver question set",
+        parents=[_cache_parent(), _concurrency_parent("workers for knowledge-graph extraction, per-topic question generation, and embeddings"), _resume_parent("Resume successful structured generation calls")],
+    )
     generate.add_argument("--documents", type=Path, required=True)
     generate.add_argument("--output", type=Path, default=Path("outputs/questions"))
     generate.add_argument("--max-questions", type=int)
@@ -73,29 +141,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--incremental", action="store_true",
         help="With --merge-into: after the documents changed, mark existing questions whose source text is gone or edited as needs_reground and generate only from new or edited chunks (needs the chunk_fingerprints.json written beside the --merge-into set)",
     )
-    generate.add_argument("--resume", action="store_true", help="Resume successful structured generation calls")
-    generate.add_argument("--checkpoint", type=Path, help="Generation-call checkpoint; defaults inside output")
     plan_source = generate.add_mutually_exclusive_group()
     plan_source.add_argument("--plan", type=Path, help="generation_plan.json from `plan` (possibly hand-edited); sets exact budgets and per-topic quotas, overriding --max-questions and the ratios")
     plan_source.add_argument("--auto-plan", action="store_true", help="Size the set automatically from the corpus (see `plan`) and save the plan in the output directory")
-    generate.add_argument("--max-concurrency", type=int, help="Concurrent workers for knowledge-graph extraction, per-topic question generation, and embeddings; default is config value 1")
-    _add_cache_arguments(generate)
 
     plan = commands.add_parser(
         "plan",
         help="Measure a knowledge base and propose an editable question-set size and split (generation_plan.json)",
+        parents=[_cache_parent(), _concurrency_parent("workers for knowledge-graph extraction")],
     )
     plan.add_argument("--documents", type=Path, required=True)
     plan.add_argument("--output", type=Path, default=Path("outputs/plan"))
     plan.add_argument("--auto-graph", action="store_true", help="Apply the suggested topic granularity and window size instead of the configured ones")
-    plan.add_argument("--max-concurrency", type=int, help="Concurrent workers for knowledge-graph extraction")
     plan.add_argument(
         "--themes-from", type=Path,
         help="Earlier generation_plan.json whose theme vocabulary to keep, so after document edits only the changed documents are re-tagged and unchanged themes keep their names",
     )
-    _add_cache_arguments(plan)
 
-    generate_prompt = commands.add_parser("generate-prompt", help="Generate a reviewable Hebrew system prompt from a document base")
+    generate_prompt = commands.add_parser(
+        "generate-prompt", help="Generate a reviewable Hebrew system prompt from a document base", parents=[_cache_parent()],
+    )
     generate_prompt.add_argument("--documents", type=Path, required=True)
     generate_prompt.add_argument("--output", type=Path, default=Path("outputs/prompt"))
     generate_prompt.add_argument("--assistant-name", help="Name of the assistant in the prompt; default is config wording.assistant_name")
@@ -105,9 +170,11 @@ def build_parser() -> argparse.ArgumentParser:
     generate_prompt.add_argument("--current-prompt", type=Path, help="Current prompt file, prompt_package.json, or prompt output directory")
     generate_prompt.add_argument("--instruction-profile", choices=["compact", "guided"])
     generate_prompt.add_argument("--answer-policy", choices=["balanced", "conservative"])
-    _add_cache_arguments(generate_prompt)
 
-    evaluate = commands.add_parser("evaluate", help="Call a chatbot and judge its responses")
+    evaluate = commands.add_parser(
+        "evaluate", help="Call a chatbot and judge its responses",
+        parents=[_cache_parent(), _concurrency_parent("chatbot/judge workers"), _resume_parent("Resume completed rows from a compatible checkpoint"), _comparison_parent()],
+    )
     evaluate.add_argument("--questions", type=Path, required=True)
     evaluate.add_argument("--chatbot-url", required=True)
     evaluate.add_argument("--deployment-id", default="", help="Nonsecret identity for chatbot prompt/model/tenant deployment; change when behavior or routing changes")
@@ -118,53 +185,31 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--header", action="append", default=[], help="HTTP header as Name=Value; repeatable")
     evaluate.add_argument("--approved-only", action="store_true")
     evaluate.add_argument("--generate-insights", action="store_true", help="Generate an optional Hebrew cross-result insights block")
-    evaluate.add_argument("--hide-correct-answer-metrics", action="store_true", help="Hide correct-answer metrics from the report summary and topic table")
-    evaluate.add_argument("--resume", action="store_true", help="Resume completed rows from a compatible checkpoint")
-    evaluate.add_argument("--checkpoint", type=Path, help="Checkpoint JSONL path; defaults inside the output directory")
-    evaluate.add_argument("--compare-with", type=Path, help="Previous Alloy output directory or evaluation_details.jsonl to compare in the report")
-    evaluate.add_argument("--soft-compare", action="store_true", help="Show approximate deltas on matched questions even when the benchmark or evaluation contract changed; warnings remain but are informational")
     evaluate.add_argument("--retry-errors", action="store_true", help="Retry checkpointed chatbot/judge errors while preserving successes")
-    evaluate.add_argument("--max-concurrency", type=int, help="Concurrent chatbot/judge workers; default is config value 1")
     evaluate.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
     evaluate.add_argument("--judge-samples", type=int, help="Judge samples for uncertain rows (the first judge plus N-1 more, whose contradicted claims are united and checked once; 1 turns the extra samples off); default is config evaluation.judge_samples")
     evaluate.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How a personal question's profile reaches the chatbot: a separate request property (user_line, needs --user-line-field), a preamble in the question (prompt_prefix), or not at all (none, the control); required when the set has personal questions")
     evaluate.add_argument("--user-line-field", help="Flat request property that carries the profile line for --persona-delivery user_line")
-    _add_cache_arguments(evaluate)
 
-    evaluate_file = commands.add_parser("evaluate-file", help="Judge premade chatbot questions and answers")
+    evaluate_file = commands.add_parser(
+        "evaluate-file", help="Judge premade chatbot questions and answers",
+        parents=[_cache_parent(), _concurrency_parent("judge workers"), _resume_parent("Resume completed rows from a compatible checkpoint"), _comparison_parent()],
+    )
     evaluate_file.add_argument("--results", type=Path, required=True, help="Input .xlsx, .csv, or .jsonl file")
     evaluate_file.add_argument("--sheet", help="Excel sheet name; defaults to the active sheet")
     evaluate_file.add_argument("--output", type=Path, default=Path("outputs/file-evaluation"))
-    evaluate_file.add_argument("--question-column")
-    evaluate_file.add_argument("--expected-answer-column")
-    evaluate_file.add_argument("--answer-column")
-    evaluate_file.add_argument("--source-column")
-    evaluate_file.add_argument("--id-column")
-    evaluate_file.add_argument("--topic-column")
-    evaluate_file.add_argument("--answerable-column")
-    evaluate_file.add_argument("--error-column")
-    evaluate_file.add_argument("--expected-behavior-column")
-    evaluate_file.add_argument("--question-form-column")
-    evaluate_file.add_argument("--parent-question-id-column")
-    evaluate_file.add_argument("--question-type-column")
-    evaluate_file.add_argument("--difficulty-column")
-    evaluate_file.add_argument("--reference-claims-column")
-    evaluate_file.add_argument("--supporting-quotes-column")
-    evaluate_file.add_argument("--reference-sources-column")
+    evaluate_file.add_argument(
+        "--column", action="append", default=[], metavar="FIELD=HEADER",
+        help="Use the file header HEADER for the field FIELD instead of the automatic match; repeatable. Fields: "
+             + ", ".join(item.name for item in fields(ResultColumns)),
+    )
     evaluate_file.add_argument("--infer-topics", action="store_true", help="Infer consistent Hebrew topics with Gemini when no topic column exists")
     evaluate_file.add_argument("--generate-insights", action="store_true", help="Generate an optional Hebrew cross-result insights block")
-    evaluate_file.add_argument("--hide-correct-answer-metrics", action="store_true", help="Hide correct-answer metrics from the report summary and topic table")
     evaluate_file.add_argument("--strict", action="store_true", help="Fail if any imported row is invalid or skipped")
-    evaluate_file.add_argument("--resume", action="store_true", help="Resume completed rows from a compatible checkpoint")
-    evaluate_file.add_argument("--checkpoint", type=Path, help="Checkpoint JSONL path; defaults inside the output directory")
-    evaluate_file.add_argument("--compare-with", type=Path, help="Previous Alloy output directory or evaluation_details.jsonl to compare in the report")
-    evaluate_file.add_argument("--soft-compare", action="store_true", help="Show approximate deltas on matched questions even when the benchmark or evaluation contract changed; warnings remain but are informational")
     evaluate_file.add_argument("--retry-errors", action="store_true", help="Retry checkpointed judge errors while preserving other rows")
-    evaluate_file.add_argument("--max-concurrency", type=int, help="Concurrent judge workers; default is config value 1")
     evaluate_file.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
     evaluate_file.add_argument("--judge-samples", type=int, help="Judge samples for uncertain rows (the first judge plus N-1 more, whose contradicted claims are united and checked once; 1 turns the extra samples off); default is config evaluation.judge_samples")
     evaluate_file.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How the file's personal questions reached the chatbot, for rows with no persona_delivery column value (prompt_prefix, user_line or none); required when such rows exist")
-    _add_cache_arguments(evaluate_file)
 
     review_export = commands.add_parser(
         "review-export", help="Export a human-readable review file from a generated silver question set",
@@ -207,6 +252,7 @@ def build_parser() -> argparse.ArgumentParser:
     revary = commands.add_parser(
         "revary",
         help="Regenerate only the derived user variations (natural-user and ambiguous) on an existing silver set, keeping canonical and boundary questions",
+        parents=[_cache_parent()],
     )
     revary.add_argument("--questions", type=Path, required=True, help="Silver CSV/JSONL whose variations should be regenerated")
     revary.add_argument("--output", type=Path, default=Path("outputs/questions-revaried"), help="Destination for the refreshed silver CSV/JSONL")
@@ -216,11 +262,11 @@ def build_parser() -> argparse.ArgumentParser:
     revary.add_argument("--mode", choices=["standard", "user_facing"], help="Variation mode; defaults to config generation.mode. user_facing gives every canonical and boundary question one natural phrasing and makes it an anchor")
     revary.add_argument("--keep-existing", action="store_true", help="Keep existing variants (and their review state) and only add missing ones")
     revary.add_argument("--documents", type=Path, help="Document root; with generation.verify_unanswerable, boundary rewrites are re-checked against the whole corpus")
-    _add_cache_arguments(revary)
 
     reground = commands.add_parser(
         "reground",
         help="Regenerate only the grounding (sources, quotes, reference claims) for human-edited questions against the documents",
+        parents=[_cache_parent()],
     )
     reground.add_argument("--questions", type=Path, required=True, help="Silver CSV/JSONL containing questions to re-ground")
     reground.add_argument("--documents", type=Path, required=True, help="Document root the questions were generated from")
@@ -231,37 +277,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-rewrite", action="store_true",
         help="Refuse an answer that cannot be grounded as written instead of rewriting it from the documents",
     )
-    _add_cache_arguments(reground)
 
     add_broad = commands.add_parser(
         "add-broad",
         help="Add broad overview questions (corpus, population, and per-topic) to an existing silver set without regenerating it",
+        parents=[_cache_parent(), _concurrency_parent("broad-question calls")],
     )
     add_broad.add_argument("--questions", type=Path, required=True, help="Silver CSV/JSONL to extend; its existing broad questions are replaced")
     add_broad.add_argument("--documents", type=Path, required=True, help="Document root the set was generated from")
     add_broad.add_argument("--output", type=Path, default=Path("outputs/questions-broad"), help="Destination for the extended silver CSV/JSONL")
     add_broad.add_argument("--plan", type=Path, help="generation_plan.json the set was generated with, so the same topics are used")
-    add_broad.add_argument("--max-concurrency", type=int, help="Concurrent broad-question calls; default is config value")
-    _add_cache_arguments(add_broad)
 
     convert = commands.add_parser(
         "convert-pdf", help="Convert PDFs to Markdown for the knowledge base (local and offline, or Gemini-assisted)",
+        parents=[_cache_parent(), _concurrency_parent("Gemini calls per document")],
     )
     convert.add_argument("--input", type=Path, required=True, help="A PDF file or a folder searched recursively for PDFs")
     convert.add_argument("--output", type=Path, default=Path("outputs/markdown"), help="Destination folder; the input layout is mirrored as .md files")
     convert.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
     convert.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
     convert.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
-    convert.add_argument("--max-concurrency", type=int, help="Concurrent Gemini calls per document; default is config value")
-    _add_cache_arguments(convert)
 
-    report = commands.add_parser("report", help="Regenerate a report from completed Alloy evaluation JSONL")
+    report = commands.add_parser(
+        "report", help="Regenerate a report from completed Alloy evaluation JSONL", parents=[_comparison_parent()],
+    )
     report.add_argument("--results", type=Path, required=True, help="Current output directory or evaluation_details.jsonl")
     report.add_argument("--output", type=Path, default=Path("outputs/report"))
-    report.add_argument("--compare-with", type=Path, help="Previous output directory or evaluation_details.jsonl")
     report.add_argument("--insights", type=Path, help="Optional evaluation_insights.json or its output directory")
-    report.add_argument("--hide-correct-answer-metrics", action="store_true")
-    report.add_argument("--soft-compare", action="store_true", help="Show approximate deltas on matched questions even when the benchmark or evaluation contract changed; warnings remain but are informational")
 
     profile_check = commands.add_parser(
         "profile-check", help="Validate a profile schema and, optionally, a synthetic profile JSON against it (offline, no config needed)",
@@ -283,6 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
     personal = commands.add_parser(
         "generate-personal",
         help="Generate personal_integration questions: extract profile-conditioned rules from the documents and ask them as synthetic personas",
+        parents=[_cache_parent(), _concurrency_parent("rule-extraction and question calls")],
     )
     personal.add_argument("--documents", type=Path, required=True, help="Document root to extract rules from")
     personal.add_argument("--output", type=Path, default=Path("outputs/personal"), help="Destination for the silver CSV/JSONL, profile_rules.jsonl, personas.jsonl and diagnostics")
@@ -292,21 +335,7 @@ def build_parser() -> argparse.ArgumentParser:
     personal.add_argument("--personas-per-rule", type=int, help="Personas per rule; default is config personalization.personas_per_rule")
     personal.add_argument("--personal-basic", type=int, help="Also write N personal_basic questions answered from the persona alone; default is config personalization.personal_basic_questions")
     personal.add_argument("--no-prefilter", action="store_true", help="Send every chunk to rule extraction instead of only chunks naming a profile field or value")
-    personal.add_argument("--max-concurrency", type=int, help="Concurrent rule-extraction and question calls; default is config value")
-    _add_cache_arguments(personal)
     return parser
-
-
-def _add_cache_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--cache-dir", type=Path, help="Override the shared local workflow cache directory")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--refresh-cache", action="store_true", help="Recompute and replace matching workflow cache entries")
-    group.add_argument("--no-cache", action="store_true", help="Do not read or write the workflow cache")
-    parser.add_argument(
-        "--keep-stale-cache", action="store_true",
-        help="Keep superseded cache entries. By default the cache is swept after a run so entries "
-             "no longer matching the current corpus and settings are deleted.",
-    )
 
 
 def main(argv: list[str] | None = None) -> int:

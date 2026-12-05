@@ -53,7 +53,7 @@ symbols of the repo).
     - `reground.py` — Repair of reviewed questions: completeness verification and fresh grounding. · imported by 1
     - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 8
     - `response_errors.py` — Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. · imported by 6
-    - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 2
+    - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 4
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
     - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 4

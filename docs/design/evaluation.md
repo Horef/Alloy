@@ -14,7 +14,7 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
 - **Personal questions** (`persona_id` set) are asked by the same adapter with a `--persona-delivery`
   strategy (`user_line`, `prompt_prefix` or `none`); see section 22.5 (D44).
 - **Saved** (`evaluate-file`): `.xlsx`, `.csv`, or `.jsonl`, with columns found by alias (English or
-  Hebrew) or explicit `--*-column` flags. Two columns matching one field is an error rather than a
+  Hebrew) or explicit `--column FIELD=HEADER` options (`results_io.ResultColumns.from_mappings`). Two columns matching one field is an error rather than a
   silent choice. Stored errors, empty answers, gateway fault payloads, and throttling messages become
   `chatbot_error`. The retrieved-context column is kept strictly separate from gold reference
   evidence.

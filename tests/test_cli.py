@@ -142,23 +142,66 @@ def test_live_parser_exposes_deployment_identity():
     assert args.deployment_id == "blue-2026-09"
 
 
-def test_evaluate_file_parser_exposes_behavioral_metadata_columns():
+def test_evaluate_file_maps_columns_with_one_repeatable_option():
+    from chatbot_eval.results_io import ResultColumns
+
     args = cli.build_parser().parse_args([
         "evaluate-file", "--results", "results.jsonl",
-        "--expected-behavior-column", "mode", "--question-form-column", "shape",
-        "--parent-question-id-column", "parent", "--question-type-column", "kind",
-        "--difficulty-column", "level", "--reference-claims-column", "claims",
-        "--supporting-quotes-column", "quotes", "--reference-sources-column", "gold_docs",
+        "--column", "expected_behavior=mode", "--column", "question-form=shape",
+        "--column", "parent_question_id=parent", "--column", "reference_sources=gold_docs",
     ])
+    columns = ResultColumns.from_mappings(args.column)
 
-    assert args.expected_behavior_column == "mode"
-    assert args.question_form_column == "shape"
-    assert args.parent_question_id_column == "parent"
-    assert args.question_type_column == "kind"
-    assert args.difficulty_column == "level"
-    assert args.reference_claims_column == "claims"
-    assert args.supporting_quotes_column == "quotes"
-    assert args.reference_sources_column == "gold_docs"
+    assert columns.expected_behavior == "mode" and columns.question_form == "shape"
+    assert columns.parent_question_id == "parent" and columns.reference_sources == "gold_docs"
+    assert columns.question is None
+    assert ResultColumns.from_mappings([]) == ResultColumns()
+
+
+def test_column_mappings_name_every_problem():
+    from chatbot_eval.results_io import ResultColumns
+
+    with pytest.raises(ValueError) as caught:
+        ResultColumns.from_mappings(["nonsense=x", "question", "answer=a", "answer=b", "topic= "])
+    message = str(caught.value)
+    for part in ("unknown field 'nonsense'", "'question' is not FIELD=HEADER", "answer is given twice", "'topic= ' is not FIELD=HEADER"):
+        assert part in message
+
+
+def test_the_old_column_options_fail_with_the_replacement(capsys):
+    for old in (["--question-column", "q"], ["--expected-behavior-column=mode"]):
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(["evaluate-file", "--results", "r.jsonl", *old])
+        error = capsys.readouterr().err
+        field = old[0].split("=")[0][2:-len("-column")].replace("-", "_")
+        assert f"was replaced by --column {field}=HEADER" in error
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["evaluate-file", "--results", "r.jsonl", "--nonsense", "x"])
+    assert "unrecognized arguments: --nonsense x" in capsys.readouterr().err
+
+
+def test_shared_option_groups_are_the_same_on_every_command_that_has_them():
+    import argparse
+
+    commands = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices
+    groups = {
+        "cache": ["--cache-dir", "--refresh-cache", "--no-cache", "--keep-stale-cache"],
+        "concurrency": ["--max-concurrency"],
+        "resume": ["--resume", "--checkpoint"],
+        "comparison": ["--compare-with", "--soft-compare", "--hide-correct-answer-metrics"],
+    }
+    having = {name: [] for name in groups}
+    for command, parser in commands.items():
+        flags = {option for action in parser._actions for option in action.option_strings}
+        for name, options in groups.items():
+            if flags & set(options):
+                assert set(options) <= flags, f"{command} has only part of the {name} options"
+                having[name].append(command)
+    assert len(having["cache"]) == 10 and set(having["resume"]) == {"generate", "evaluate", "evaluate-file"}
+    assert set(having["comparison"]) == {"evaluate", "evaluate-file", "report"}
+    for action in commands["evaluate"]._actions:
+        if "--max-concurrency" in action.option_strings:
+            assert "evaluation.max_concurrency" in action.help  # not the stale "default is config value 1"
 
 
 def test_evaluate_commands_accept_judge_samples_override():

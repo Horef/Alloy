@@ -15,7 +15,7 @@ import csv
 import json
 import logging
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +83,30 @@ class ResultColumns:
     reference_claims: str | None = None
     supporting_quotes: str | None = None
     reference_sources: str | None = None
+
+    @classmethod
+    def from_mappings(cls, mappings: list[str]) -> "ResultColumns":
+        """Columns from ``FIELD=HEADER`` texts (the repeatable `--column` option); a field name takes `-` for `_`.
+
+        Fails with every problem named: a text without `=`, an unknown field, an empty header, a field given twice.
+        """
+        known = {item.name for item in fields(cls)}
+        values: dict[str, str] = {}
+        errors: list[str] = []
+        for text in mappings:
+            name, separator, header = text.partition("=")
+            field_name = name.strip().replace("-", "_")
+            if not separator or not header.strip():
+                errors.append(f"{text!r} is not FIELD=HEADER")
+            elif field_name not in known:
+                errors.append(f"unknown field {name.strip()!r}")
+            elif field_name in values:
+                errors.append(f"{field_name} is given twice")
+            else:
+                values[field_name] = header.strip()
+        if errors:
+            raise ValueError(f"--column: {'; '.join(errors)}. Fields: {', '.join(sorted(known))}")
+        return cls(**values)
 
 
 def _normalize(value: Any) -> str:

@@ -329,15 +329,7 @@ def _evaluate_file(args, settings) -> int:
     progress_enabled = progress_on(args, settings)
     previous_records = read_evaluation_records(args.compare_with) if args.compare_with else None
     previous_contract = read_evaluation_contract(args.compare_with) if args.compare_with else None
-    columns = ResultColumns(
-        question=args.question_column, expected_answer=args.expected_answer_column,
-        answer=args.answer_column, source=args.source_column, id=args.id_column,
-        topic=args.topic_column, answerable=args.answerable_column, error=args.error_column,
-        expected_behavior=args.expected_behavior_column, question_form=args.question_form_column,
-        parent_question_id=args.parent_question_id_column, question_type=args.question_type_column,
-        difficulty=args.difficulty_column, reference_claims=args.reference_claims_column,
-        supporting_quotes=args.supporting_quotes_column, reference_sources=args.reference_sources_column,
-    )
+    columns = ResultColumns.from_mappings(args.column)
     import_diagnostics = ImportDiagnostics()
     pairs = read_premade_results(
         args.results, sheet_name=args.sheet, columns=columns, progress_enabled=progress_enabled,
