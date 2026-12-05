@@ -10,6 +10,7 @@ Every other module takes its text rules from here, so two parts of Alloy never d
 - Prefix tolerance. `prefix_stems` lists the stems of a token with attached one-letter prefixes
   (ו ה ב ל כ מ ש) removed; a stem is trusted only when the other side contains it as a word of its
   own. `dedup_tokens` and `token_similarity` are the near-duplicate measure built on it.
+- Word lists. `NEGATIONS` (no / without / not) and `DOCUMENT_REFERENCE_PHRASES` (attributions to "the document").
 - Word stems. `prefix_forms`, `same_stem` and `rough_stem` compare words that differ by prefixes and
   endings (נשוי ~ נשואים), for the profile-rule checks, and `plural_forms` gives a word's regular plural of
   its own gender (חייל ~ חיילים, חיילת ~ חיילות); `long_words`, `quote_words`, `digit_groups`,
@@ -36,6 +37,18 @@ from dataclasses import dataclass
 
 # Hebrew attached prefixes that are frequently glued to a following word.
 HEBREW_PREFIXES = ("ו", "ה", "ב", "ל", "כ", "מ", "ש")
+# Words of negation: "no", "without", "not" (matched after the prefix letters are stripped).
+NEGATIONS = frozenset({"אין", "אינו", "אינה", "ללא", "בלי", "לא"})
+# Attribution phrases the canonical prompt forbids in an answer ("the document says ..."). Only phrases
+# that cite the source are listed, so an answer that mentions a document as a thing the user must
+# supply ("יש להגיש מסמך חתום") is never rejected. Matched as substrings, so prefixed forms (ולפי) count.
+DOCUMENT_REFERENCE_PHRASES = (
+    "לפי המסמך", "לפי המסמכים", "על פי המסמך", "על פי המסמכים", "בהתאם למסמך", "בהתאם למסמכים",
+    "במסמך מצוין", "במסמך נכתב", "במסמך נאמר", "במסמך מפורט", "במסמך זה", "במסמכים מצוין", "במסמכים נכתב",
+    "המסמך קובע", "המסמך מציין", "המסמך מגדיר", "המסמך מפרט", "המסמכים קובעים", "המסמכים מציינים",
+    "מצוין במסמך", "נכתב במסמך", "מופיע במסמך", "מפורט במסמך", "מהמסמך עולה",
+    "לפי המקורות", "על פי המקורות", "לפי הראיות", "על פי הראיות", "בראיות שסופקו", "במקורות שסופקו",
+)
 NIQQUD = re.compile(r"[\u0591-\u05c7]")
 GERSHAYIM = re.compile(r"[\"'\u05F3\u05F4\u2018\u2019\u201C\u201D`]")
 _NON_WORD = re.compile(r"[^\w\u0590-\u05FF]+", re.UNICODE)

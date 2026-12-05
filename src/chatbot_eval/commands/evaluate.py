@@ -23,6 +23,7 @@ from ..history import (
 )
 from ..insights import generate_insights, insights_fingerprint, write_insights
 from ..io import read_questions, write_evaluations
+from ..labels import UNCLASSIFIED_TOPIC
 from ..models import ChatbotResult, Outcome, PERSONA_DELIVERIES, SilverQuestion
 from ..report import write_report
 from ..retrieval import PassageLookup
@@ -356,7 +357,7 @@ def _evaluate_file(args, settings) -> int:
         },
     ) as manifest:
         if args.infer_topics:
-            candidates = [q for q, _ in pairs if q.topic in {"", "premade", "לא סווג"}]
+            candidates = [q for q, _ in pairs if q.topic in {"", "premade", UNCLASSIFIED_TOPIC}]
             assignments = cache.load_question_topics(
                 candidates, model=settings.judge_target, transport=settings.gemini_transport,
                 batch_size=250, implementation_sha256=topic_inference_fingerprint(),
@@ -365,7 +366,7 @@ def _evaluate_file(args, settings) -> int:
                 ),
             )
             for question in candidates:
-                question.topic = assignments.get(question.id, "לא סווג")
+                question.topic = assignments.get(question.id, UNCLASSIFIED_TOPIC)
         contract = {
             "kind": "premade", "judge_model": settings.judge_target,
             "transport": settings.gemini_transport,

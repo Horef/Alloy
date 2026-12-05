@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .io import staged_text_file, safe_csv_value, csv_question_row
-from .labels import EXPECTED_BEHAVIOR_HEBREW, QUESTION_FORM_HEBREW
+from .labels import EXPECTED_BEHAVIOR_HEBREW, QUESTION_FORM_HEBREW, UNCLASSIFIED_TOPIC
 from .models import ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion
 from .validation import parse_bool, validate_question_set
 
@@ -432,7 +432,7 @@ def _manual_question(identifier: str, row: dict) -> SilverQuestion | None:
         return None
     return SilverQuestion(
         id=identifier,
-        topic=(row.get("topic") or "").strip() or "לא סווג",
+        topic=(row.get("topic") or "").strip() or UNCLASSIFIED_TOPIC,
         question=question,
         expected_answer=answer,
         question_form=(

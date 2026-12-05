@@ -21,6 +21,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 
+from .labels import UNCLASSIFIED_TOPIC
 from .models import ChatbotResult, ExpectedBehavior, SilverQuestion, SourceRef
 from .progress import track
 from .question_ids import question_hash_id
@@ -264,9 +265,9 @@ def read_premade_results(
             question_id = _unique_id(external_id if usable_id else question_hash_id(question_text), used_ids)
             source = str(row.get(mapping["source"], "") or "").strip() if mapping["source"] else ""
             explicit_error = str(row.get(mapping["error"], "") or "").strip() if mapping["error"] else ""
-            topic = str(row.get(mapping["topic"], "") or "לא סווג").strip() if mapping["topic"] else "לא סווג"
+            topic = str(row.get(mapping["topic"], "") or UNCLASSIFIED_TOPIC).strip() if mapping["topic"] else UNCLASSIFIED_TOPIC
             payload = {key: row[key] for key in SilverQuestion.model_fields if key in row and key != "sources"}
-            payload.update(id=question_id, topic=topic or "לא סווג", question=question_text,
+            payload.update(id=question_id, topic=topic or UNCLASSIFIED_TOPIC, question=question_text,
                            expected_answer=expected, review_status=row.get("review_status") or "premade")
             if mapping["answerable"]:
                 payload["answerable"] = row.get(mapping["answerable"])

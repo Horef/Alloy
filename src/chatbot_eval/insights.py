@@ -15,6 +15,7 @@ from pathlib import Path
 from .contracts import closure_fingerprint
 from .artifacts import atomic_write_text
 from .llm import StructuredLLM
+from .labels import UNCLASSIFIED_TOPIC
 from .models import EvaluationInsights, EvaluationRecord, Outcome
 from .report import build_summary
 
@@ -135,7 +136,7 @@ def generate_insights(
             continue
         issue.example_question_ids = identifiers
         issue.evidence_count = len(identifiers)
-        issue.affected_topics = sorted({by_id[identifier].question.topic or "לא סווג" for identifier in identifiers})
+        issue.affected_topics = sorted({by_id[identifier].question.topic or UNCLASSIFIED_TOPIC for identifier in identifiers})
         if issue.priority == "high" and issue.evidence_count == 1:
             issue.priority = "medium"
             issue.confidence = "low"

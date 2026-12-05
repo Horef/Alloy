@@ -17,7 +17,6 @@ import json
 import logging
 import math
 import threading
-import time
 from pathlib import Path
 from typing import Protocol, TypeVar
 
@@ -26,7 +25,7 @@ from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
 from .models import split_thinking
-from .response_errors import bounded_retry_delay
+from .response_errors import bounded_retry_delay, call_with_retries
 
 T = TypeVar("T", bound=BaseModel)
 logger = logging.getLogger(__name__)
@@ -288,30 +287,9 @@ class GeminiStructuredLLM:
         return vectors
 
     def _with_retries(self, call, model: str):
-        started = time.perf_counter()
-        last_error: Exception | None = None
-        for attempt in range(self._max_retries + 1):
-            try:
-                return call()
-            except Exception as exc:
-                last_error = exc
-                retryable = self._is_retryable(exc)
-                delay = self._retry_delay(exc, attempt, getattr(self, "_max_retry_delay_seconds", 60.0))
-                deadline = getattr(self, "_retry_deadline_seconds", 0.0)
-                within_deadline = not deadline or time.perf_counter() - started + delay <= deadline
-                if attempt < self._max_retries and retryable and within_deadline:
-                    logger.warning(
-                        "gemini_call_retry model=%s attempt=%d max_attempts=%d error_type=%s",
-                        model, attempt + 1, self._max_retries + 1, type(exc).__name__,
-                    )
-                    time.sleep(delay)
-                else:
-                    logger.error(
-                        "gemini_call_failed model=%s attempts=%d retryable=%s deadline_reached=%s "
-                        "elapsed_seconds=%.3f error_type=%s",
-                        model, attempt + 1, retryable, not within_deadline, time.perf_counter() - started,
-                        type(exc).__name__,
-                    )
-                    break
-        assert last_error is not None
-        raise last_error
+        cap = getattr(self, "_max_retry_delay_seconds", 60.0)
+        return call_with_retries(
+            call, model=model, max_retries=self._max_retries, is_retryable=self._is_retryable,
+            delay_for=lambda exc, attempt: self._retry_delay(exc, attempt, cap),
+            deadline_seconds=getattr(self, "_retry_deadline_seconds", 0.0), log=logger, event="gemini",
+        )

@@ -6,7 +6,7 @@ the cited chunks or the rejection reason that the diagnostics count.
 from __future__ import annotations
 
 from .documents import Chunk
-from .hebrew_text import quote_normalized
+from .hebrew_text import DOCUMENT_REFERENCE_PHRASES, quote_normalized
 from .models import (
     GeneratedQuestion,
     QuestionType,
@@ -15,18 +15,6 @@ from .models import (
 # Fewest words a supporting quote must have. Measured on 4,910 quotes of earlier silver sets: the 5th
 # percentile is 10 words and only 0.4% are shorter than 5, so 4 rejects the fragments that "prove" nothing.
 DEFAULT_MIN_QUOTE_WORDS = 4
-
-
-# Attribution phrases the canonical prompt forbids in an answer ("the document says ..."). Only phrases
-# that cite the source are listed, so an answer that mentions a document as a thing the user must
-# supply ("יש להגיש מסמך חתום") is never rejected. Matched as substrings, so prefixed forms (ולפי) count.
-DOCUMENT_REFERENCE_PHRASES = (
-    "לפי המסמך", "לפי המסמכים", "על פי המסמך", "על פי המסמכים", "בהתאם למסמך", "בהתאם למסמכים",
-    "במסמך מצוין", "במסמך נכתב", "במסמך נאמר", "במסמך מפורט", "במסמך זה", "במסמכים מצוין", "במסמכים נכתב",
-    "המסמך קובע", "המסמך מציין", "המסמך מגדיר", "המסמך מפרט", "המסמכים קובעים", "המסמכים מציינים",
-    "מצוין במסמך", "נכתב במסמך", "מופיע במסמך", "מפורט במסמך", "מהמסמך עולה",
-    "לפי המקורות", "על פי המקורות", "לפי הראיות", "על פי הראיות", "בראיות שסופקו", "במקורות שסופקו",
-)
 
 
 def refers_to_document(answer: str) -> bool:

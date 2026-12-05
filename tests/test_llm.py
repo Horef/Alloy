@@ -155,7 +155,7 @@ def test_non_retryable_client_error_fails_immediately(monkeypatch):
     llm = object.__new__(GeminiStructuredLLM)
     llm._client = type("Client", (), {"models": Models()})()
     llm._max_retries = 3
-    monkeypatch.setattr("chatbot_eval.llm.time.sleep", lambda _: pytest.fail("must not sleep"))
+    monkeypatch.setattr("chatbot_eval.response_errors.time.sleep", lambda _: pytest.fail("must not sleep"))
 
     with pytest.raises(errors.ClientError):
         llm.generate("prompt", JudgeScores, "model")
@@ -186,7 +186,7 @@ def test_retryable_server_error_honors_retry_after(monkeypatch):
     llm._client = type("Client", (), {"models": Models()})()
     llm._max_retries = 1
     delays = []
-    monkeypatch.setattr("chatbot_eval.llm.time.sleep", delays.append)
+    monkeypatch.setattr("chatbot_eval.response_errors.time.sleep", delays.append)
 
     llm.generate("prompt", JudgeScores, "model")
     assert delays == [0.0]
@@ -220,7 +220,7 @@ def test_retry_deadline_stops_retries_that_would_start_too_late(monkeypatch):
     llm._client = type("Client", (), {"models": Models()})()
     llm._max_retries = 3
     llm._retry_deadline_seconds = 10.0
-    monkeypatch.setattr("chatbot_eval.llm.time.sleep", lambda _: pytest.fail("must not wait past the deadline"))
+    monkeypatch.setattr("chatbot_eval.response_errors.time.sleep", lambda _: pytest.fail("must not wait past the deadline"))
     with pytest.raises(errors.ServerError):
         llm.generate("prompt", JudgeScores, "model")
     assert llm._client.models.calls == 1

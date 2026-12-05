@@ -40,7 +40,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _json_hash(value: Any) -> str:
+def json_hash(value: Any) -> str:
+    """SHA-256 of the canonical JSON of ``value`` (sorted keys, no spaces, UTF-8): the one key hash of the package."""
     payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -81,7 +82,7 @@ def evaluation_fingerprint(
         value["premade_result"] = premade
     if contract is not None:
         value["evaluation_contract"] = contract
-    return _json_hash(value)
+    return json_hash(value)
 
 
 def atomic_write_text(path: Path, content: str) -> None:
@@ -141,7 +142,7 @@ def _row_identity(question: SilverQuestion, result: ChatbotResult | None) -> str
     }}
     if result is not None:
         value["answer"], value["retrieved_context"] = result.answer, result.retrieved_context
-    return _json_hash(value)
+    return json_hash(value)
 
 
 class EvaluationCheckpoint:
@@ -247,7 +248,7 @@ class StructuredCallCheckpoint:
                 raise ValueError(f"Invalid generation checkpoint entry at line {index}: {exc}") from exc
 
     def generate(self, prompt: str, schema, model: str):
-        call_key = _json_hash({
+        call_key = json_hash({
             "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
             "schema": schema.model_json_schema(),
             "model": model,
@@ -295,7 +296,7 @@ def _implementation_hash() -> str:
         {"file": path.name, "sha256": file_sha256(path)}
         for path in sorted(package_root.glob("*.py"))
     ]
-    return _json_hash(values)
+    return json_hash(values)
 
 
 def _dependency_versions() -> dict[str, str]:

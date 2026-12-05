@@ -53,7 +53,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `personal` (+9) |
-| `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `io`, `report`, `review` |
+| `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `evaluate`, `insights`, `io` (+4) |
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+15) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
@@ -72,11 +72,11 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `quotas.py` | Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. | `generator`, `test_generator` |
 | `reground.py` | Repair of reviewed questions: completeness verification and fresh grounding. | `generator` |
 | `report.py` | Evaluation metrics, run comparison, and the Hebrew HTML report. | `calibration`, `evaluate`, `insights`, `prompt_generator` (+4) |
-| `response_errors.py` | Shared helpers for answer errors: the known placeholder answer and bounded retry delays. | `adapters`, `evaluator`, `llm`, `llm_providers` (+3) |
+| `response_errors.py` | Shared helpers for answer errors: the known placeholder answer, bounded retry delays and the retry loop. | `adapters`, `evaluator`, `llm`, `llm_providers` (+3) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `evaluate`, `test_results_io` |
 | `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `common`, `evaluate`, `evaluator`, `evidence` (+4) |
 | `review.py` | Human-readable review sidecar and lossless round-trip merge. | `calibration`, `review`, `test_personal_questions`, `test_review` |
-| `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. | `calibration`, `report`, `test_stats` |
+| `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. | `calibration`, `persona_report`, `report`, `test_stats` |
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `evaluate`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |
 | `variations.py` | User-style variants of silver questions: generation, regeneration, grounding checks. | `generator` |

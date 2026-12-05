@@ -3,6 +3,10 @@ from __future__ import annotations
 
 from .models import ExpectedBehavior, Outcome, QuestionForm
 
+# The topic of a question no topic was inferred for, and what a report shows for a rate it cannot compute.
+UNCLASSIFIED_TOPIC = "לא סווג"
+UNAVAILABLE = "לא זמין"
+
 QUESTION_FORM_HEBREW = {
     QuestionForm.CANONICAL: "שאלה מנוסחת היטב",
     QuestionForm.NATURAL_USER: "ניסוח משתמש טבעי",

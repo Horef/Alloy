@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 
 from .documents import Chunk
 from .hebrew_text import (
+    NEGATIONS,
     NumberMention,
     dedup_tokens,
     digit_groups,
@@ -385,7 +386,6 @@ def _distinctive_label_words(schema: ProfileSchema, item: ProfileField | Derived
 
 
 _NEAR_TOKENS = 3  # a 0 or 1 threshold must be this close to a word of the field
-_NEGATIONS = {"אין", "אינו", "אינה", "ללא", "בלי", "לא"}
 
 
 def _exact_form(token: str, word: str) -> bool:
@@ -435,7 +435,7 @@ def _number_is_stated(
     ):
         return True
     return candidate == 0 and any(
-        prefix_forms(token) & _NEGATIONS and any(abs(index - position) <= _NEAR_TOKENS for position in label_positions)
+        prefix_forms(token) & NEGATIONS and any(abs(index - position) <= _NEAR_TOKENS for position in label_positions)
         for index, token in enumerate(tokens)
     )
 

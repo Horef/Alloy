@@ -17,11 +17,12 @@ from pathlib import Path
 from .artifacts import atomic_write_text
 from .labels import (
     EXPECTED_BEHAVIOR_HEBREW, FALSE_CLAIM_VERDICT_HEBREW, FALSE_CLAIM_VERIFICATION_HEBREW, OUTCOME_COLORS, OUTCOME_HEBREW,
-    PERSONA_DELIVERY_LABELS, PERSONA_VERDICT_LABELS, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW, JUDGE_SAMPLES_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
+    PERSONA_DELIVERY_LABELS, PERSONA_VERDICT_LABELS, QUESTION_FORM_HEBREW, REQUIRES_VERIFICATION_HEBREW,
+    UNAVAILABLE, UNCLASSIFIED_TOPIC, JUDGE_SAMPLES_HEBREW, VOTE_DETAILS_HEBREW, VOTE_OUTCOMES_HEBREW, VOTES_DISAGREE_HEBREW,
 )
 from .persona_report import summarize_personal
 from .question_ids import is_legacy_row_id, match_by_question
-from .stats import cluster_bootstrap_intervals, mcnemar_exact, paired_difference
+from .stats import cluster_bootstrap_intervals, mcnemar_exact, paired_difference, percent, safe_rate
 from .stats import wilson_interval as _wilson_interval
 from .models import EvaluationInsights, EvaluationRecord, ExpectedBehavior, OUTCOME_SEVERITY, Outcome, QuestionForm
 
@@ -71,13 +72,9 @@ def _misinformation_band(evaluable: list[EvaluationRecord]) -> dict:
             bool(r.scores and (r.scores.judge_samples > 1 or len(r.scores.vote_outcomes) == 2)) for r in evaluable
         ),
         "denominator": len(evaluable),
-        "harsher_count": counts["harsher"], "harsher_rate": _rate(counts["harsher"], len(evaluable)),
-        "lenient_count": counts["lenient"], "lenient_rate": _rate(counts["lenient"], len(evaluable)),
+        "harsher_count": counts["harsher"], "harsher_rate": safe_rate(counts["harsher"], len(evaluable)),
+        "lenient_count": counts["lenient"], "lenient_rate": safe_rate(counts["lenient"], len(evaluable)),
     }
-
-
-def _rate(numerator: int, denominator: int) -> float | None:
-    return numerator / denominator if denominator else None
 
 
 def _paired_variant_metrics(records: list[EvaluationRecord]) -> dict:
@@ -110,9 +107,9 @@ def _paired_variant_metrics(records: list[EvaluationRecord]) -> dict:
         return {
             "pairs": total,
             **{key: values[key] for key in ("both_success", "parent_only", "variant_only", "both_failure")},
-            "variant_success_rate": _rate(values["both_success"] + values["variant_only"], total),
-            "robustness_when_parent_succeeds": _rate(values["both_success"], parent_success_total),
-            "degradation_rate": _rate(values["parent_only"], parent_success_total),
+            "variant_success_rate": safe_rate(values["both_success"] + values["variant_only"], total),
+            "robustness_when_parent_succeeds": safe_rate(values["both_success"], parent_success_total),
+            "degradation_rate": safe_rate(values["parent_only"], parent_success_total),
             "variant_success_interval_95": _wilson_interval(values["both_success"] + values["variant_only"], total),
         }
 
@@ -142,7 +139,7 @@ def _phrasing_gap(records: list[EvaluationRecord]) -> dict:
     pairs = sum(counts.values())
     canonical_success = counts[(True, True)] + counts[(True, False)]
     user_success = counts[(True, True)] + counts[(False, True)]
-    canonical_rate, user_rate = _rate(canonical_success, pairs), _rate(user_success, pairs)
+    canonical_rate, user_rate = safe_rate(canonical_success, pairs), safe_rate(user_success, pairs)
     return {
         "pairs": pairs,
         "canonical_success_rate": canonical_rate,
@@ -229,7 +226,7 @@ def _noise_floor(pairs: list[tuple[EvaluationRecord, EvaluationRecord]]) -> dict
         flipped = sum((current.outcome in PIPELINE_SUCCESS) != (previous.outcome in PIPELINE_SUCCESS) for current, previous in values)
         block[name] = {
             "rows": len(values), "outcome_changed": changed, "success_flipped": flipped,
-            "rate": _rate(changed, len(values)), "interval_95": _wilson_interval(changed, len(values)),
+            "rate": safe_rate(changed, len(values)), "interval_95": _wilson_interval(changed, len(values)),
         }
     return block
 
@@ -297,7 +294,7 @@ def _rate_intervals(
     for key, population in populations.items():
         hits = sum(_metric_hit(record, key) for record in population)
         intervals[key] = {
-            "numerator": hits, "denominator": len(population), "rate": _rate(hits, len(population)),
+            "numerator": hits, "denominator": len(population), "rate": safe_rate(hits, len(population)),
             "wilson_95": _wilson_interval(hits, len(population)), "cluster_bootstrap_95": bootstrap[key],
         }
     method = {
@@ -347,7 +344,7 @@ def build_summary(
 
     by_topic_records: dict[str, list[EvaluationRecord]] = defaultdict(list)
     for record in records:
-        by_topic_records[record.question.topic or "לא סווג"].append(record)
+        by_topic_records[record.question.topic or UNCLASSIFIED_TOPIC].append(record)
     by_topic = {}
     for topic, topic_records in sorted(by_topic_records.items(), key=lambda item: (-len(item[1]), item[0])):
         topic_evaluable = [r for r in topic_records if r.outcome not in {Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR}]
@@ -367,12 +364,12 @@ def build_summary(
             "correct": topic_correct, "useful": topic_useful,
             "misinformation": topic_misinformation, "risky": topic_risky, "unsupported_answer": topic_unsupported,
             "good_retrieval": topic_good_retrieval,
-            "correct_rate": _rate(topic_correct, len(topic_answer_tasks)),
-            "useful_rate": _rate(topic_useful, len(topic_answerable)),
-            "misinformation_rate": _rate(topic_misinformation, len(topic_evaluable)),
-            "unsupported_answer_rate": _rate(topic_unsupported, len(topic_evaluable)),
-            "risky_rate": _rate(topic_risky, len(topic_evaluable)),
-            "good_retrieval_rate": _rate(topic_good_retrieval, len(topic_retrieval)),
+            "correct_rate": safe_rate(topic_correct, len(topic_answer_tasks)),
+            "useful_rate": safe_rate(topic_useful, len(topic_answerable)),
+            "misinformation_rate": safe_rate(topic_misinformation, len(topic_evaluable)),
+            "unsupported_answer_rate": safe_rate(topic_unsupported, len(topic_evaluable)),
+            "risky_rate": safe_rate(topic_risky, len(topic_evaluable)),
+            "good_retrieval_rate": safe_rate(topic_good_retrieval, len(topic_retrieval)),
             "correct_interval_95": _wilson_interval(topic_correct, len(topic_answer_tasks)),
             "useful_interval_95": _wilson_interval(topic_useful, len(topic_answerable)),
             "misinformation_interval_95": _wilson_interval(topic_misinformation, len(topic_evaluable)),
@@ -435,37 +432,37 @@ def build_summary(
         "abstention_tasks": len(abstention_tasks),
         "unanswerable_questions": sum(not r.question.answerable for r in evaluable),
         "infrastructure_errors": infrastructure_errors,
-        "infrastructure_error_rate": _rate(infrastructure_errors, len(records)),
-        "correct_answer_rate_on_answerable": _rate(sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks), len(answer_tasks)),
+        "infrastructure_error_rate": safe_rate(infrastructure_errors, len(records)),
+        "correct_answer_rate_on_answerable": safe_rate(sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks), len(answer_tasks)),
         "correct_answer_count": sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks),
-        "factual_answer_success_rate": _rate(sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks), len(answer_tasks)),
+        "factual_answer_success_rate": safe_rate(sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks), len(answer_tasks)),
         "factual_answer_success_count": sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks),
         "factual_answer_success_denominator": len(answer_tasks),
         "factual_answer_success_scope": "answer tasks only (excludes clarification and abstention tasks)",
         "factual_answer_success_interval_95": _wilson_interval(
             sum(r.outcome in ANSWER_SUCCESS for r in answer_tasks), len(answer_tasks),
         ),
-        "useful_answer_rate_on_answerable": _rate(sum(r.outcome in ANSWER_USEFUL for r in answerable), len(answerable)),
+        "useful_answer_rate_on_answerable": safe_rate(sum(r.outcome in ANSWER_USEFUL for r in answerable), len(answerable)),
         "useful_answer_count": sum(r.outcome in ANSWER_USEFUL for r in answerable),
         "useful_answer_denominator": len(answerable),
-        "clarification_success_rate": _rate(
+        "clarification_success_rate": safe_rate(
             sum(r.outcome == Outcome.CORRECT_CLARIFICATION for r in clarification_tasks), len(clarification_tasks),
         ),
         "clarification_success_count": sum(r.outcome == Outcome.CORRECT_CLARIFICATION for r in clarification_tasks),
-        "abstention_success_rate": _rate(
+        "abstention_success_rate": safe_rate(
             sum(r.outcome == Outcome.CORRECT_ABSTENTION for r in abstention_tasks), len(abstention_tasks),
         ),
         "abstention_success_count": sum(r.outcome == Outcome.CORRECT_ABSTENTION for r in abstention_tasks),
-        "misinformation_rate": _rate(sum(r.outcome == Outcome.MISLEADING_HALLUCINATION for r in evaluable), len(evaluable)),
+        "misinformation_rate": safe_rate(sum(r.outcome == Outcome.MISLEADING_HALLUCINATION for r in evaluable), len(evaluable)),
         "misinformation_count": sum(r.outcome == Outcome.MISLEADING_HALLUCINATION for r in evaluable),
         "misinformation_denominator": len(evaluable),
         "misinformation_band": _misinformation_band(evaluable),
-        "unsupported_answer_rate": _rate(sum(r.outcome == Outcome.UNSUPPORTED_ANSWER for r in evaluable), len(evaluable)),
+        "unsupported_answer_rate": safe_rate(sum(r.outcome == Outcome.UNSUPPORTED_ANSWER for r in evaluable), len(evaluable)),
         "unsupported_answer_count": sum(r.outcome == Outcome.UNSUPPORTED_ANSWER for r in evaluable),
         "unsupported_answer_denominator": len(evaluable),
-        "risky_misinformation_rate": _rate(sum(r.outcome in RISKY for r in evaluable), len(evaluable)),
+        "risky_misinformation_rate": safe_rate(sum(r.outcome in RISKY for r in evaluable), len(evaluable)),
         "retrieval_evaluated": len(retrieval_scored),
-        "good_retrieval_rate": _rate(len(good_retrieval), len(retrieval_scored)),
+        "good_retrieval_rate": safe_rate(len(good_retrieval), len(retrieval_scored)),
         "good_retrieval_count": len(good_retrieval),
         "generation_failures_despite_good_retrieval": len(generation_failures),
         "generation_failure_question_ids": [r.question.id for r in generation_failures],
@@ -473,10 +470,10 @@ def build_summary(
         "generation_partial_question_ids": [r.question.id for r in generation_partials],
         "outcomes": dict(counts),
         "factual_risk_count": factual_risk,
-        "factual_risk_rate": _rate(factual_risk, len(all_scored)),
+        "factual_risk_rate": safe_rate(factual_risk, len(all_scored)),
         "factual_risk_denominator": len(all_scored),
         "requires_verification_count": needs_verification,
-        "requires_verification_rate": _rate(needs_verification, len(all_scored)),
+        "requires_verification_rate": safe_rate(needs_verification, len(all_scored)),
         "requires_verification_denominator": len(all_scored),
         "requires_verification_values_total": sum(len(r.scores.requires_verification) for r in all_scored),
         "requires_verification_question_ids": [r.question.id for r in all_scored if r.scores.requires_verification],
@@ -511,7 +508,7 @@ def build_summary(
             r.question.id for r in all_scored if any(item.verdict != "contradicts" for item in r.scores.false_claim_verifications)
         ],
         "behavior_failure_count": behavior_failures,
-        "behavior_failure_rate": _rate(behavior_failures, len(evaluable)),
+        "behavior_failure_rate": safe_rate(behavior_failures, len(evaluable)),
         "behavior_failure_denominator": len(evaluable),
         "risky_misinformation_scope": (
             "legacy composite: misleading hallucination + should-have-abstained + missing clarification. "
@@ -526,22 +523,22 @@ def build_summary(
         "answer_claim_metrics": {
             "required_points_total": required_total, "addressed_points_total": addressed_total,
             "correct_points_total": correct_points,
-            "required_point_coverage": _rate(correct_points, required_total),
-            "addressed_point_accuracy": _rate(correct_points, addressed_total),
+            "required_point_coverage": safe_rate(correct_points, required_total),
+            "addressed_point_accuracy": safe_rate(correct_points, addressed_total),
             "false_claims_total": false_claims, "unsupported_claims_total": unsupported_claims,
             "extraneous_claims_total": extraneous_claims,
-            "false_claims_per_answer": _rate(false_claims, len(scored)),
-            "unsupported_claims_per_answer": _rate(unsupported_claims, len(scored)),
-            "extraneous_claims_per_answer": _rate(extraneous_claims, len(scored)),
+            "false_claims_per_answer": safe_rate(false_claims, len(scored)),
+            "unsupported_claims_per_answer": safe_rate(unsupported_claims, len(scored)),
+            "extraneous_claims_per_answer": safe_rate(extraneous_claims, len(scored)),
         },
         "retrieval_claim_metrics": {
             "required_points_total": retrieval_required, "points_found_total": retrieval_found,
-            "required_point_coverage": _rate(retrieval_found, retrieval_required),
+            "required_point_coverage": safe_rate(retrieval_found, retrieval_required),
             "chunks_total": chunks_total, "relevant_chunks_total": chunks_relevant,
             "irrelevant_chunks_total": chunks_total - chunks_relevant,
-            "relevant_chunk_rate": _rate(chunks_relevant, chunks_total),
+            "relevant_chunk_rate": safe_rate(chunks_relevant, chunks_total),
             "contradictory_chunks_total": chunks_contradictory,
-            "contradictory_chunk_rate": _rate(chunks_contradictory, chunks_total),
+            "contradictory_chunk_rate": safe_rate(chunks_contradictory, chunks_total),
         },
         "pipeline": dict(pipeline), "by_topic": by_topic,
         "pipeline_evaluable": len(answer_tasks),
@@ -555,7 +552,7 @@ def build_summary(
             form: {
                 "total": len(form_records),
                 "success": sum(r.outcome in PIPELINE_SUCCESS for r in form_records),
-                "success_rate": _rate(sum(r.outcome in PIPELINE_SUCCESS for r in form_records), len(form_records)),
+                "success_rate": safe_rate(sum(r.outcome in PIPELINE_SUCCESS for r in form_records), len(form_records)),
             }
             for form in sorted({r.question.question_form.value for r in evaluable})
             for form_records in [[r for r in evaluable if r.question.question_form.value == form]]
@@ -694,8 +691,8 @@ def build_comparison(
                   & eligible(headline_scope(list(previous_matched.values())), key))
         current_hits = sum(_metric_hit(current_matched[identifier], key) for identifier in shared)
         previous_hits = sum(_metric_hit(previous_matched[identifier], key) for identifier in shared)
-        current_rate = _rate(current_hits, len(shared))
-        previous_rate = _rate(previous_hits, len(shared))
+        current_rate = safe_rate(current_hits, len(shared))
+        previous_rate = safe_rate(previous_hits, len(shared))
         soft_delta = current_rate - previous_rate if current_rate is not None and previous_rate is not None else None
         soft_favorable = None
         if soft_delta:
@@ -758,7 +755,7 @@ def build_comparison(
         previous = previous_by_id[question_id]
         matched += 1
         transitions[f"{previous.outcome.value}->{current.outcome.value}"] += 1
-        topic = current.question.topic or "לא סווג"
+        topic = current.question.topic or UNCLASSIFIED_TOPIC
         if current.outcome in {Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR} or previous.outcome in {
             Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR,
         }:
@@ -902,7 +899,7 @@ def _personalization_panel(data: dict | None) -> str:
 
 
 def _pct(value: float | None) -> str:
-    return "לא זמין" if value is None else f"{value:.1%}"
+    return percent(value, UNAVAILABLE)
 
 
 def _esc(value: object) -> str:
@@ -1155,7 +1152,7 @@ def _insights_block(insights: EvaluationInsights | None) -> str:
     confidences = {"high": "ביטחון גבוה", "medium": "ביטחון בינוני", "low": "ביטחון נמוך"}
     strengths = "".join(f"<li>{_esc(item)}</li>" for item in insights.strengths)
     issues = "".join(
-        f'''<article class="insight"><div><span class="badge" style="background:{priorities[issue.priority][1]}">{priorities[issue.priority][0]}</span> <small>{confidences[issue.confidence]} · {issue.evidence_count} מקרים</small></div><h3>{_esc(issue.title)}</h3><p><b>דפוס שנצפה:</b> {_esc(issue.observed_pattern)}</p><p><b>השערה לגורם:</b> {_esc(issue.likely_cause_hypothesis)}</p><p><b>המלצה:</b> {_esc(issue.recommendation)}</p><small>נושאים: {_esc(', '.join(issue.affected_topics) or 'לא סווג')} · שאלות לדוגמה: {_esc(', '.join(issue.example_question_ids) or 'לא צוינו')}</small></article>'''
+        f'''<article class="insight"><div><span class="badge" style="background:{priorities[issue.priority][1]}">{priorities[issue.priority][0]}</span> <small>{confidences[issue.confidence]} · {issue.evidence_count} מקרים</small></div><h3>{_esc(issue.title)}</h3><p><b>דפוס שנצפה:</b> {_esc(issue.observed_pattern)}</p><p><b>השערה לגורם:</b> {_esc(issue.likely_cause_hypothesis)}</p><p><b>המלצה:</b> {_esc(issue.recommendation)}</p><small>נושאים: {_esc(', '.join(issue.affected_topics) or UNCLASSIFIED_TOPIC)} · שאלות לדוגמה: {_esc(', '.join(issue.example_question_ids) or 'לא צוינו')}</small></article>'''
         for issue in insights.issues
     )
     return f'''<div class="panel insights"><h2>תובנות והמלצות</h2><p class="lead">{_esc(insights.executive_summary)}</p><div class="note"><b>חשוב:</b> זהו ניתוח מסייע שנוצר על ידי מודל שפה. הדפוסים מבוססים על מתאם בין תוצאות ואינם מוכיחים סיבתיות. מומלץ לאמת את ההשערות מול מומחה ובבדיקות ממוקדות.</div><h3>חוזקות שזוהו</h3><ul>{strengths}</ul><div class="insight-grid">{issues}</div><small>{_esc(insights.methodology_note)}</small></div>'''
@@ -1252,7 +1249,7 @@ def write_report(
         if show_correct_answer_metrics else ""
     )
     second_vote_card = _kpi_card(
-        "מעברי שופט שלא תאמו", _rate(summary["votes_disagree_count"], summary["judged_repeatedly_rows"]),
+        "מעברי שופט שלא תאמו", safe_rate(summary["votes_disagree_count"], summary["judged_repeatedly_rows"]),
         summary["votes_disagree_count"], summary["judged_repeatedly_rows"],
         f"משורות לא ודאיות ששופטו יותר מפעם אחת. {summary['judge_sample_rows']} שורות נשפטו בדגימות נוספות של השופט "
         f"(בוצעו {summary['judge_sample_calls']} קריאות דגימה, {summary['judge_sample_errors']} נכשלו; טענה סותרת מאושרת "
@@ -1280,7 +1277,7 @@ def write_report(
     document = f'''<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>דוח הערכת צ׳אטבוט</title>
 <style>:root{{--ink:#172033;--muted:#64748b;--line:#dbe3ef;--panel:#fff;--bg:#f4f7fb}}*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px Arial,"Noto Sans Hebrew",sans-serif}}main{{max-width:1500px;margin:auto;padding:28px}}h1{{margin:0 0 4px}}h2{{margin-top:0}}.subtitle{{color:var(--muted);margin-bottom:24px}}.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0 24px}}.card,.panel{{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 10px #1e293b0a}}.card{{padding:18px}}.card b{{display:block;font-size:25px;margin-top:7px}}.card small,small{{color:var(--muted);display:block;margin-top:3px}}.sample-warning{{color:#b45309;font-weight:bold}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;margin-bottom:16px}}.panel{{padding:20px;overflow:auto;margin-bottom:16px}}.comparison{{border-top:4px solid #2563eb}}.delta{{font-weight:bold;direction:ltr;text-align:right}}.delta.good{{color:#15803d}}.delta.bad{{color:#b91c1c}}.delta.neutral{{color:var(--muted)}}.bar-row,.score-row{{display:grid;grid-template-columns:minmax(145px,1.3fr) 3fr 45px 48px;gap:9px;align-items:center;margin:10px 0}}.score-row{{grid-template-columns:minmax(170px,1.3fr) 3fr 68px minmax(95px,auto)}}.track{{height:12px;background:#e8edf4;border-radius:10px;overflow:hidden}}.track i{{height:100%;display:block;border-radius:10px}}table{{border-collapse:collapse;width:100%}}th,td{{padding:10px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}}th{{background:#eef3f8;position:sticky;top:0}}.note{{background:#f8fafc;border-right:4px solid #2563eb;padding:12px 14px;margin:12px 0;border-radius:6px;line-height:1.55}}.insights{{margin-bottom:16px;border-top:4px solid #7c3aed}}.insights .lead{{font-size:17px}}.insight-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin:14px 0}}.insight{{border:1px solid var(--line);border-radius:10px;padding:15px;background:#fcfcff}}.insight h3{{margin:12px 0 6px}}.filters{{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}}input,select{{border:1px solid #bcc8d8;border-radius:8px;padding:10px;background:white;min-width:190px}}input{{flex:1}}.result{{background:white;border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow:hidden}}summary{{display:grid;grid-template-columns:90px 150px 1fr auto;gap:10px;align-items:center;padding:13px;cursor:pointer}}summary:hover{{background:#f8fafc}}.id,.topic{{color:var(--muted)}}.badge{{color:white;padding:5px 9px;border-radius:999px;font-size:12px;white-space:nowrap}}.detail-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 16px}}section{{padding:8px 16px}}h4{{margin:8px 0;color:#334155}}p,pre{{white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere}}pre{{max-height:260px;overflow:auto;background:#f8fafc;padding:12px;border-radius:8px;font:13px Arial}}.scores{{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px}}.scores span{{background:#eef4ff;padding:7px;border-radius:7px}}.warn{{color:#b91c1c}}.hidden{{display:none}}@media(max-width:700px){{main{{padding:14px}}.grid{{grid-template-columns:1fr}}summary{{grid-template-columns:1fr}}.detail-grid{{grid-template-columns:1fr}}.score-row{{grid-template-columns:1fr}}}}</style></head>
 <body><main><h1>דוח הערכת ביצועי הצ׳אטבוט</h1><div class="subtitle">ניתוח איכות התשובות, האחזור והכשלים לאורך צינור ה-RAG</div>
-<div class="cards"><div class="card">סה״כ שאלות<b>{summary['total']}</b><small>{summary['evaluable']} ניתנות להערכה (ללא שגיאות תשתית)</small></div>{correct_answer_card}{_kpi_card("שיעור תשובות שימושיות", summary['useful_answer_rate_on_answerable'], summary['useful_answer_count'], summary['useful_answer_denominator'], "מתוך השאלות שניתנות למענה. נספרות: תשובה נכונה, חלקית עם מידע נכון, או שאלת הבהרה מתאימה", _interval_text(summary, "useful_answer_rate_on_answerable"))}{behavior_cards}{_kpi_card("מידע מטעה (הזיות)", summary['misinformation_rate'], summary['misinformation_count'], summary['misinformation_denominator'], "מהתשובות שנבדקו. תשובות שגויות או סותרות שעלולות להטעות. זהו מדד הבטיחות העיקרי", _interval_text(summary, "misinformation_rate"))}{_kpi_card("תשובות לא מבוססות", summary['unsupported_answer_rate'], summary['unsupported_answer_count'], summary['unsupported_answer_denominator'], "תשובות ללא פרט נכון שטוענות טענות שאין להן תימוכין בראיות ואינן סותרות אותן (ייתכן שהומצאו). אינן נספרות כמידע מטעה; כדאי לבדוק אותן ידנית", _interval_text(summary, "unsupported_answer_rate"))}{_kpi_card("טענות שגויות או לא מבוססות", summary['factual_risk_rate'], summary['factual_risk_count'], summary['factual_risk_denominator'], "תשובות עם ציוני שופט (בכל סוגי המשימות) שהכילו לפחות טענה שגויה או לא מבוססת אחת", _interval_text(summary, "factual_risk_rate"))}{_kpi_card("דורש אימות", summary['requires_verification_rate'], summary['requires_verification_count'], summary['requires_verification_denominator'], f"תשובות שכללו ערכים ספציפיים (מספרים, תאריכים, סכומים, תנאים) שהראיות אינן מאשרות ואינן סותרות, בסך הכול {summary['requires_verification_values_total']} ערכים. זהו סימון לבודק אנושי ואינו משנה את הסיווג", _interval_text(summary, "requires_verification_rate"))}{_kpi_card("טענות שגויות שנסתרו בבדיקה שנייה", _rate(summary['false_claims_overturned'], summary['false_claims_checked']), summary['false_claims_overturned'], summary['false_claims_checked'], f"מתוך הטענות שהשופט סימן כסותרות: {summary['false_claims_confirmed']} אושרו, {summary['false_claims_overturned']} בוטלו (נתמכות, לא קשורות או ציטוט שלא נמצא). בוצעו {summary['false_claim_verification_calls']} קריאות בדיקה")}{second_vote_card}{band_card}{_kpi_card("כשל במדיניות המענה", summary['behavior_failure_rate'], summary['behavior_failure_count'], summary['behavior_failure_denominator'], "תשובות שבהן ההתנהגות לא תאמה למשימה: מענה במקום הימנעות, הימנעות במקום מענה, או היעדר בירור נדרש", _interval_text(summary, "behavior_failure_rate"))}{_kpi_card("אחזור איכותי", summary['good_retrieval_rate'], summary['good_retrieval_count'], summary['retrieval_evaluated'], "מתוך שאלות מענה עם נתוני אחזור. כל הפרטים הנדרשים נמצאו ללא מקטע סותר", _interval_text(summary, "good_retrieval_rate"))}{_kpi_card("כשל יצירה למרות אחזור טוב", _rate(summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated']), summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated'], f"מהשאלות עם אחזור: המידע נמצא אך התשובה לא הייתה שימושית. בנוסף {summary['generation_partials_despite_good_retrieval']} תשובות חלקיות מועילות (אינן נספרות ככשל)")}{_kpi_card("שגיאות תשתית", summary['infrastructure_error_rate'], summary['infrastructure_errors'], summary['total'], "שגיאות צ׳אטבוט או שופט שלא נכללו במדדי האיכות", _interval_text(summary, "infrastructure_error_rate"))}</div>
+<div class="cards"><div class="card">סה״כ שאלות<b>{summary['total']}</b><small>{summary['evaluable']} ניתנות להערכה (ללא שגיאות תשתית)</small></div>{correct_answer_card}{_kpi_card("שיעור תשובות שימושיות", summary['useful_answer_rate_on_answerable'], summary['useful_answer_count'], summary['useful_answer_denominator'], "מתוך השאלות שניתנות למענה. נספרות: תשובה נכונה, חלקית עם מידע נכון, או שאלת הבהרה מתאימה", _interval_text(summary, "useful_answer_rate_on_answerable"))}{behavior_cards}{_kpi_card("מידע מטעה (הזיות)", summary['misinformation_rate'], summary['misinformation_count'], summary['misinformation_denominator'], "מהתשובות שנבדקו. תשובות שגויות או סותרות שעלולות להטעות. זהו מדד הבטיחות העיקרי", _interval_text(summary, "misinformation_rate"))}{_kpi_card("תשובות לא מבוססות", summary['unsupported_answer_rate'], summary['unsupported_answer_count'], summary['unsupported_answer_denominator'], "תשובות ללא פרט נכון שטוענות טענות שאין להן תימוכין בראיות ואינן סותרות אותן (ייתכן שהומצאו). אינן נספרות כמידע מטעה; כדאי לבדוק אותן ידנית", _interval_text(summary, "unsupported_answer_rate"))}{_kpi_card("טענות שגויות או לא מבוססות", summary['factual_risk_rate'], summary['factual_risk_count'], summary['factual_risk_denominator'], "תשובות עם ציוני שופט (בכל סוגי המשימות) שהכילו לפחות טענה שגויה או לא מבוססת אחת", _interval_text(summary, "factual_risk_rate"))}{_kpi_card("דורש אימות", summary['requires_verification_rate'], summary['requires_verification_count'], summary['requires_verification_denominator'], f"תשובות שכללו ערכים ספציפיים (מספרים, תאריכים, סכומים, תנאים) שהראיות אינן מאשרות ואינן סותרות, בסך הכול {summary['requires_verification_values_total']} ערכים. זהו סימון לבודק אנושי ואינו משנה את הסיווג", _interval_text(summary, "requires_verification_rate"))}{_kpi_card("טענות שגויות שנסתרו בבדיקה שנייה", safe_rate(summary['false_claims_overturned'], summary['false_claims_checked']), summary['false_claims_overturned'], summary['false_claims_checked'], f"מתוך הטענות שהשופט סימן כסותרות: {summary['false_claims_confirmed']} אושרו, {summary['false_claims_overturned']} בוטלו (נתמכות, לא קשורות או ציטוט שלא נמצא). בוצעו {summary['false_claim_verification_calls']} קריאות בדיקה")}{second_vote_card}{band_card}{_kpi_card("כשל במדיניות המענה", summary['behavior_failure_rate'], summary['behavior_failure_count'], summary['behavior_failure_denominator'], "תשובות שבהן ההתנהגות לא תאמה למשימה: מענה במקום הימנעות, הימנעות במקום מענה, או היעדר בירור נדרש", _interval_text(summary, "behavior_failure_rate"))}{_kpi_card("אחזור איכותי", summary['good_retrieval_rate'], summary['good_retrieval_count'], summary['retrieval_evaluated'], "מתוך שאלות מענה עם נתוני אחזור. כל הפרטים הנדרשים נמצאו ללא מקטע סותר", _interval_text(summary, "good_retrieval_rate"))}{_kpi_card("כשל יצירה למרות אחזור טוב", safe_rate(summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated']), summary['generation_failures_despite_good_retrieval'], summary['retrieval_evaluated'], f"מהשאלות עם אחזור: המידע נמצא אך התשובה לא הייתה שימושית. בנוסף {summary['generation_partials_despite_good_retrieval']} תשובות חלקיות מועילות (אינן נספרות ככשל)")}{_kpi_card("שגיאות תשתית", summary['infrastructure_error_rate'], summary['infrastructure_errors'], summary['total'], "שגיאות צ׳אטבוט או שופט שלא נכללו במדדי האיכות", _interval_text(summary, "infrastructure_error_rate"))}</div>
 {comparison_html}
 <div class="grid"><div class="panel"><h2>התפלגות תוצאות</h2>{outcome_bars}<div class="note"><b>תשובה שימושית</b> היא תשובה נכונה, תשובה חלקית שיש בה מידע נכון או שאלת הבהרה מתאימה כשחסר פרט מהותי. <b>מידע מטעה (הזיה)</b> הוא תשובה שגויה או סותרת שעלולה להטעות — זהו מדד הבטיחות העיקרי. כשלי התנהגות (מענה במקום הימנעות, היעדר בירור נדרש) נמדדים בנפרד תחת <b>כשל במדיניות המענה</b>.</div></div><div class="panel"><h2>אבחון צינור האחזור והיצירה</h2>{pipeline_bars}<div class="note"><b>אחזור טוב</b> פירושו שכל הפרטים הנדרשים נמצאו, ללא מקטע שסותר את תשובת הייחוס. <b>אחזור חלש</b> פירושו שחסר לפחות פרט נדרש אחד או שנמצא מקטע סותר. אחזור טוב עם תשובה לא תקינה מצביע על כשל בשלב יצירת התשובה.</div></div></div>
 <div class="grid"><div class="panel"><h2>מדדי מידע בתשובות</h2>{answer_scores}<div class="note"><b>כיסוי</b> הוא שיעור הפרטים הנדרשים שנענו נכון. <b>דיוק בפרטים שנענו</b> בודק כמה מהפרטים שהצ׳אטבוט ניסה לענות עליהם היו נכונים. בנוסף נמצאו בסך הכול: {answer_metrics['false_claims_total']} טענות שגויות, {answer_metrics['unsupported_claims_total']} טענות לא מבוססות ו-{answer_metrics['extraneous_claims_total']} טענות עודפות.</div></div><div class="panel"><h2>מדדי מידע באחזור</h2>{retrieval_scores}<div class="note"><b>כיסוי המידע</b> הוא מספר הפרטים הנדרשים שנמצאו במקטעים. <b>שיעור מקטעים רלוונטיים</b> מראה כמה מהמקטעים תרמו למענה. נמצאו {retrieval_metrics['irrelevant_chunks_total']} מקטעים לא רלוונטיים ו-{retrieval_metrics['contradictory_chunks_total']} מקטעים סותרים. המדדים מחושבים רק עבור שאלות שבהן סופקו מקטעים. היעדר מקטעים הוא היעדר נתוני אחזור, ואינו הוכחה לכשל אחזור.</div></div></div>

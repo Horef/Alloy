@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 
+from .stats import safe_rate
 from .models import EvaluationRecord, ExpectedBehavior, Outcome, PERSONA_VERDICTS, QuestionType, SilverQuestion
 
 UNKNOWN_VERDICT = "unknown"
@@ -39,10 +40,6 @@ def persona_verdict(question: SilverQuestion) -> str:
     return UNKNOWN_VERDICT
 
 
-def _rate(numerator: int, denominator: int) -> float | None:
-    return numerator / denominator if denominator else None
-
-
 def _succeeded(record: EvaluationRecord) -> bool:
     wanted = (
         Outcome.CORRECT_CLARIFICATION if record.question.expected_behavior == ExpectedBehavior.CLARIFY
@@ -54,7 +51,7 @@ def _succeeded(record: EvaluationRecord) -> bool:
 def _group(records: list[EvaluationRecord]) -> dict:
     evaluable = [record for record in records if record.outcome not in _ERRORS]
     success = sum(_succeeded(record) for record in evaluable)
-    return {"total": len(records), "evaluable": len(evaluable), "success": success, "success_rate": _rate(success, len(evaluable))}
+    return {"total": len(records), "evaluable": len(evaluable), "success": success, "success_rate": safe_rate(success, len(evaluable))}
 
 
 def _paired(current: list[EvaluationRecord], previous: list[EvaluationRecord]) -> dict | None:
@@ -88,8 +85,8 @@ def _paired(current: list[EvaluationRecord], previous: list[EvaluationRecord]) -
         "current_deliveries": sorted({record.result.persona_delivery for record, _ in pairs}),
         "previous_deliveries": sorted({other.result.persona_delivery for _, other in pairs}),
         "current_success": now_success, "previous_success": then_success,
-        "current_success_rate": _rate(now_success, len(pairs)), "previous_success_rate": _rate(then_success, len(pairs)),
-        "delta": _rate(now_success, len(pairs)) - _rate(then_success, len(pairs)) if pairs else None,
+        "current_success_rate": safe_rate(now_success, len(pairs)), "previous_success_rate": safe_rate(then_success, len(pairs)),
+        "delta": safe_rate(now_success, len(pairs)) - safe_rate(then_success, len(pairs)) if pairs else None,
         "gained": gained, "lost": lost,
         "by_verdict": {
             verdict: {key: counts[key] for key in ("pairs", "gained", "lost")} for verdict, counts in sorted(by_verdict.items())
@@ -121,9 +118,9 @@ def summarize_personal(
         "personalization_accuracy": overall["success_rate"], "personalization_success": overall["success"],
         "by_verdict": {verdict: _group(by_verdict[verdict]) for verdict in order if verdict in by_verdict},
         "clarify_handling_rate": clarify["success_rate"],
-        "unneeded_clarification_count": len(unneeded), "unneeded_clarification_rate": _rate(len(unneeded), len(decided)),
+        "unneeded_clarification_count": len(unneeded), "unneeded_clarification_rate": safe_rate(len(unneeded), len(decided)),
         "unneeded_clarification_denominator": len(decided),
-        "wrong_persona_count": wrong, "wrong_persona_rate": _rate(wrong, len(evaluable)),
+        "wrong_persona_count": wrong, "wrong_persona_rate": safe_rate(wrong, len(evaluable)),
         "by_delivery": {delivery: _group(items) for delivery, items in sorted(by_delivery.items())},
         "paired": _paired(personal, [r for r in previous_records if r.question.persona_id]) if previous_records else None,
     }

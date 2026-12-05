@@ -9,14 +9,13 @@ did not look up. The cache holds extracted document text, so protect it like the
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-from .artifacts import atomic_write_text, file_sha256
+from .artifacts import atomic_write_text, file_sha256, json_hash
 from .contracts import closure_fingerprint
 from .documents import Chunk, corpus_files, load_chunks
 from .graph import GraphBundle, IncompleteExtraction, IncompleteGraph
@@ -35,11 +34,6 @@ logger = logging.getLogger(__name__)
 
 # v2: added per-document node-signal and knowledge-graph cache kinds for KG-based generation.
 CACHE_SCHEMA_VERSION = 2
-
-
-def _json_hash(value: Any) -> str:
-    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _document_inventory(root: Path) -> list[dict[str, str]]:
@@ -138,7 +132,7 @@ class CorpusAnalysisCache:
         progress_enabled: bool = False,
     ) -> tuple[list[Chunk], str]:
         inventory = _document_inventory(root)
-        key = _json_hash({
+        key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
             "chunker_implementation_sha256": closure_fingerprint("documents.py", "pdf_markdown.py"),
             "documents": inventory,
@@ -199,7 +193,7 @@ class CorpusAnalysisCache:
         Keyed by the full ordered chunk set, model/transport, ceiling, and implementation, so it is
         reused whenever the corpus and settings are unchanged and rebuilt when they change.
         """
-        key = _json_hash({
+        key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
             "theme_vocabulary_implementation_sha256": implementation_sha256,
             "chunks": [{"id": c.id, "text": c.text} for c in chunks],
@@ -265,7 +259,7 @@ class CorpusAnalysisCache:
         hits = 0
         cached_signals: dict[str, list[NodeSignals]] = {}
         for document, chunks in sorted(chunks_by_document.items()):
-            key = _json_hash({
+            key = json_hash({
                 "schema_version": CACHE_SCHEMA_VERSION,
                 "signals_implementation_sha256": implementation_sha256,
                 "document": document,
@@ -352,7 +346,7 @@ class CorpusAnalysisCache:
         """
         from .graph import GraphEdge, GraphNode, GraphTopic, KnowledgeGraph
 
-        key = _json_hash({
+        key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
             "graph_implementation_sha256": implementation_sha256,
             "chunks": [{"id": c.id, "file": c.file, "location": c.location, "text": c.text} for c in chunks],
@@ -451,7 +445,7 @@ class CorpusAnalysisCache:
         implementation_sha256: str,
         discover: Callable[[], dict[str, str]],
     ) -> dict[str, str]:
-        key = _json_hash({
+        key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
             "implementation_sha256": implementation_sha256,
             "questions": [{"id": q.id, "question": q.question} for q in questions],
@@ -496,7 +490,7 @@ class CorpusAnalysisCache:
         {"hit": n, "miss": n, "refresh": n})`` where miss/refresh count model calls.
         """
         keys = {
-            chunk.id: _json_hash({
+            chunk.id: json_hash({
                 "schema_version": CACHE_SCHEMA_VERSION, "chunk": {"id": chunk.id, "text": chunk.text},
                 "profile_schema": schema_fingerprint, "prompt_sha256": prompt_sha256,
                 "model": model, "model_identity": self.model_identity, "transport": transport,
@@ -545,8 +539,8 @@ class CorpusAnalysisCache:
         implementation_sha256: str,
         discover: Callable[[], EvaluationInsights],
     ) -> EvaluationInsights:
-        records_hash = _json_hash([record.model_dump(mode="json") for record in records])
-        key = _json_hash({
+        records_hash = json_hash([record.model_dump(mode="json") for record in records])
+        key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION, "records_sha256": records_hash,
             "implementation_sha256": implementation_sha256, "model": model, "model_identity": self.model_identity,
             "transport": transport, "max_prompt_chars": max_prompt_chars,
@@ -592,18 +586,18 @@ class CorpusAnalysisCache:
         generate: Callable[[], PromptPackage],
         instruction_profile: str = "guided", answer_policy: str = "balanced",
     ) -> PromptPackage:
-        key = _json_hash({
+        key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
             "implementation_sha256": implementation_sha256,
             "chunk_key": chunk_key,
             "topics": [topic.model_dump(mode="json") for topic in topics],
             "assistant_name": assistant_name,
             "audience": audience,
-            "previous_records_sha256": _json_hash([
+            "previous_records_sha256": json_hash([
                 record.model_dump(mode="json") for record in previous_records
             ]),
             "previous_insights": previous_insights.model_dump(mode="json") if previous_insights else None,
-            "current_prompt_sha256": _json_hash(current_prompt),
+            "current_prompt_sha256": json_hash(current_prompt),
             "instruction_profile": instruction_profile, "answer_policy": answer_policy,
             "model": model, "model_identity": self.model_identity,
             "transport": transport,

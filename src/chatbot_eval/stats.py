@@ -17,6 +17,16 @@ from typing import Hashable, Sequence
 Z_95 = 1.96
 
 
+def safe_rate(numerator: float, denominator: float) -> float | None:
+    """``numerator / denominator``, or None when the denominator is zero (a rate with nothing to count)."""
+    return numerator / denominator if denominator else None
+
+
+def percent(value: float | None, unavailable: str = "n/a") -> str:
+    """A rate as ``12.3%``, or ``unavailable`` for None (the caller names the missing value in its own language)."""
+    return unavailable if value is None else f"{value:.1%}"
+
+
 def wilson_interval(successes: float, total: float, z: float = Z_95) -> list[float] | None:
     """The Wilson score interval [R29] for a proportion, or None when there is nothing to estimate."""
     if total <= 0:

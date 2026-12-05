@@ -9,6 +9,7 @@ import logging
 
 from .contracts import closure_fingerprint
 from .llm import StructuredLLM
+from .labels import UNCLASSIFIED_TOPIC
 from .models import ChatbotResult, SilverQuestion, TopicAssignments
 from .progress import track
 
@@ -48,7 +49,7 @@ def infer_topics(
     max_batch_chars: int = 60_000,
 ) -> dict[str, str]:
     """Assign Hebrew topic labels in place; intended for premade files lacking topic metadata."""
-    candidates = [(question, result) for question, result in pairs if question.topic in {"", "premade", "לא סווג"}]
+    candidates = [(question, result) for question, result in pairs if question.topic in {"", "premade", UNCLASSIFIED_TOPIC}]
     batches: list[list[tuple[SilverQuestion, ChatbotResult]]] = []
     current: list[tuple[SilverQuestion, ChatbotResult]] = []
     used = 0
@@ -67,8 +68,8 @@ def infer_topics(
         response = llm.generate(TOPIC_INFERENCE_PROMPT.format(questions=rendered), TopicAssignments, model)
         by_id = {item.question_id: item.topic.strip() for item in response.assignments if item.topic.strip()}
         for question, _ in batch:
-            question.topic = by_id.get(question.id, "לא סווג")
-    distinct_labels = sorted({question.topic for question, _ in candidates if question.topic != "לא סווג"})
+            question.topic = by_id.get(question.id, UNCLASSIFIED_TOPIC)
+    distinct_labels = sorted({question.topic for question, _ in candidates if question.topic != UNCLASSIFIED_TOPIC})
     if len(batches) > 1 and len(distinct_labels) > 1:
         label_ids = {f"L{index:03d}": label for index, label in enumerate(distinct_labels, 1)}
         rendered = "\n".join(f"[{identifier}] {label}" for identifier, label in label_ids.items())
@@ -86,5 +87,5 @@ def infer_topics(
             "topic_harmonization_completed original_labels=%d final_labels=%d",
             len(distinct_labels), len({question.topic for question, _ in candidates}),
         )
-    logger.info("topic_inference_completed assigned_count=%d", sum(q.topic != "לא סווג" for q, _ in candidates))
+    logger.info("topic_inference_completed assigned_count=%d", sum(q.topic != UNCLASSIFIED_TOPIC for q, _ in candidates))
     return {question.id: question.topic for question, _ in candidates}

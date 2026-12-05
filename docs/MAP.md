@@ -33,7 +33,7 @@ symbols of the repo).
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 13
-    - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 4
+    - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 8
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
@@ -52,11 +52,11 @@ symbols of the repo).
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
     - `reground.py` — Repair of reviewed questions: completeness verification and fresh grounding. · imported by 1
     - `report.py` — Evaluation metrics, run comparison, and the Hebrew HTML report. · imported by 8
-    - `response_errors.py` — Shared helpers for answer errors: the known placeholder answer and bounded retry delays. · imported by 7
+    - `response_errors.py` — Shared helpers for answer errors: the known placeholder answer, bounded retry delays and the retry loop. · imported by 7
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 2
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
-    - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 3
+    - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 4
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
     - `variations.py` — User-style variants of silver questions: generation, regeneration, grounding checks. · imported by 1

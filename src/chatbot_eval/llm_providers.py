@@ -18,7 +18,6 @@ import logging
 import math
 import re
 import socket
-import time
 import urllib.error
 import urllib.request
 from typing import Any, TypeVar
@@ -27,7 +26,7 @@ from pydantic import BaseModel, ValidationError
 
 from .llm import GeminiStructuredLLM, EmbeddingCountMismatch, Media, augment_required
 from .models import split_thinking
-from .response_errors import bounded_retry_delay
+from .response_errors import bounded_retry_delay, call_with_retries
 
 T = TypeVar("T", bound=BaseModel)
 logger = logging.getLogger(__name__)
@@ -77,33 +76,13 @@ class _RetryingLLM:
         return None
 
     def _with_retries(self, call, model: str):
-        started = time.perf_counter()
-        last_error: Exception | None = None
-        for attempt in range(self._max_retries + 1):
-            try:
-                return call()
-            except Exception as exc:
-                last_error = exc
-                retryable = self._is_retryable(exc)
-                delay = bounded_retry_delay(self._retry_after(exc), attempt, 1.0, self._max_retry_delay_seconds)
-                deadline = self._retry_deadline_seconds
-                within_deadline = not deadline or time.perf_counter() - started + delay <= deadline
-                if attempt < self._max_retries and retryable and within_deadline:
-                    logger.warning(
-                        "llm_call_retry model=%s attempt=%d max_attempts=%d error_type=%s",
-                        model, attempt + 1, self._max_retries + 1, type(exc).__name__,
-                    )
-                    time.sleep(delay)
-                else:
-                    logger.error(
-                        "llm_call_failed model=%s attempts=%d retryable=%s deadline_reached=%s "
-                        "elapsed_seconds=%.3f error_type=%s",
-                        model, attempt + 1, retryable, not within_deadline, time.perf_counter() - started,
-                        type(exc).__name__,
-                    )
-                    break
-        assert last_error is not None
-        raise last_error
+        return call_with_retries(
+            call, model=model, max_retries=self._max_retries, is_retryable=self._is_retryable,
+            delay_for=lambda exc, attempt: bounded_retry_delay(
+                self._retry_after(exc), attempt, 1.0, self._max_retry_delay_seconds,
+            ),
+            deadline_seconds=self._retry_deadline_seconds, log=logger, event="llm",
+        )
 
 
 class OpenAICompatibleLLM(_RetryingLLM):

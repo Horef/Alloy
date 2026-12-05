@@ -105,7 +105,7 @@ def test_openai_without_key_sends_no_credentials(server):
 
 def test_openai_retries_transient_errors_and_honors_retry_after(server, monkeypatch):
     sleeps = []
-    monkeypatch.setattr("chatbot_eval.llm_providers.time.sleep", sleeps.append)
+    monkeypatch.setattr("chatbot_eval.response_errors.time.sleep", sleeps.append)
     srv = server([(429, {"error": "slow down"}, {"Retry-After": "3"}), (200, _chat('{"text": "ok"}'), {})])
 
     assert OpenAICompatibleLLM(srv.url, "k").generate("q", Answer, "m").text == "ok"
@@ -201,7 +201,7 @@ def test_bedrock_reports_truncated_output():
 
 def test_bedrock_retries_throttling_but_not_access_errors(monkeypatch):
     sleeps = []
-    monkeypatch.setattr("chatbot_eval.llm_providers.time.sleep", sleeps.append)
+    monkeypatch.setattr("chatbot_eval.response_errors.time.sleep", sleeps.append)
     client = _Bedrock(_ClientError("ThrottlingException", 429, {"retry-after": "2"}), _tool({"text": "ok"}))
     assert BedrockStructuredLLM(client=client).generate("q", Answer, "m").text == "ok"
     assert sleeps == [2.0]

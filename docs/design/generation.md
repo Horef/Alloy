@@ -155,7 +155,7 @@ compulsory-service set). Prompt text is part of the call-cache key, so cached ge
 not reused after this change.
 
 The first of those rules is also enforced in code: `refers_to_document` matches the attribution
-phrases in `DOCUMENT_REFERENCE_PHRASES` ("לפי המסמך", "במסמך מצוין", "לפי המקורות", ...) in an
+phrases in `hebrew_text.DOCUMENT_REFERENCE_PHRASES` ("לפי המסמך", "במסמך מצוין", "לפי המקורות", ...) in an
 answerable canonical answer, including one the completeness pass corrected, and rejects the candidate as
 `answer_refers_to_document`, which is counted in the diagnostics and fed back into the retry prompt. The
 list holds only phrases that cite the source, so an answer that asks the user to submit a document is

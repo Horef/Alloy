@@ -35,7 +35,7 @@ standard credential chain, so no secret passes through `Settings`. `boto3` is an
 
 Providers share one contract: `generate(prompt, schema, model, *, required_fields=None, media=None)`
 returning a validated Pydantic object and `embed(texts, model, dimensions=None)`. The two added
-providers reuse the retry loop below through `_RetryingLLM` (statuses 408/409/429/500/502/503/504 or
+providers reuse the retry loop below (`response_errors.call_with_retries`, one loop for every provider, called by `GeminiStructuredLLM` and `_RetryingLLM`; the log events keep their prefix: `gemini_call_*` for Gemini, `llm_call_*` for the others) (statuses 408/409/429/500/502/503/504 or
 the Bedrock throttling and timeout codes, `Retry-After`, capped waits, optional deadline) and never
 retry validation errors. Their caches and corpus-cache keys include the endpoint (URL, or region and
 profile) through `contracts.model_endpoint`, so switching provider or gateway never serves another

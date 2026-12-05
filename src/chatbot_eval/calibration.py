@@ -28,7 +28,7 @@ from .labels import EXPECTED_BEHAVIOR_HEBREW, OUTCOME_HEBREW
 from .models import EvaluationRecord, Outcome
 from .report import PIPELINE_SUCCESS
 from .review import flatten_quotes, flatten_sources
-from .stats import cohen_kappa, effective_sample_size, weighted_rate, wilson_interval
+from .stats import percent, cohen_kappa, effective_sample_size, weighted_rate, wilson_interval
 
 SAMPLE_CSV = "calibration_sample.csv"
 SAMPLING_FILE = "calibration_sampling.json"
@@ -446,10 +446,6 @@ def build_calibration_report(
 
 # --- rendering ------------------------------------------------------------------------------------
 
-def _pct(value: float | None) -> str:
-    return "n/a" if value is None else f"{value:.1%}"
-
-
 def _interval(interval: list[float] | None) -> str:
     return "" if interval is None else f" [{interval[0]:.1%}, {interval[1]:.1%}]"
 
@@ -466,7 +462,7 @@ def _kappa_table(block: dict) -> list[str]:
     for name in ("full_taxonomy", *TARGETS):
         pair = block[name]
         lines.append(
-            f"| {name} | {_kappa_cell(pair['sample'])} | {_kappa_cell(pair['weighted'])} | {_pct(pair['sample']['observed_agreement'])} |"
+            f"| {name} | {_kappa_cell(pair['sample'])} | {_kappa_cell(pair['weighted'])} | {percent(pair['sample']['observed_agreement'])} |"
         )
     return lines
 
@@ -503,14 +499,14 @@ def render_calibration_markdown(report: dict) -> str:
             for measure in ("precision", "recall"):
                 raw, weighted = stats[measure]["sample"], stats[measure]["weighted"]
                 lines.append(
-                    f"| {measure} | {_pct(raw['rate'])}{_interval(raw['interval_95'])} ({raw['numerator']}/{raw['denominator']}) "
-                    f"| {_pct(weighted['rate'])}{_interval(weighted['interval_95'])} |"
+                    f"| {measure} | {percent(raw['rate'])}{_interval(raw['interval_95'])} ({raw['numerator']}/{raw['denominator']}) "
+                    f"| {percent(weighted['rate'])}{_interval(weighted['interval_95'])} |"
                 )
             estimate = report["estimates"][name]
             human = estimate["human_weighted"]
             lines += [
-                "", f"Judge rate over the run: {_pct(estimate['judge_population_rate'])}; "
-                f"human-label estimate: {_pct(human['rate'])}{_interval(human['interval_95'])}.", "",
+                "", f"Judge rate over the run: {percent(estimate['judge_population_rate'])}; "
+                f"human-label estimate: {percent(human['rate'])}{_interval(human['interval_95'])}.", "",
             ]
         matrix = block["confusion_matrix"]
         lines += [
