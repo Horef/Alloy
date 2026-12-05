@@ -28,7 +28,7 @@ symbols of the repo).
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 15
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 4
     - `grounding.py` — Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. · imported by 3
-    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 17
+    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 18
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 4
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
@@ -130,8 +130,8 @@ symbols of the repo).
 - `chatbot_eval.models` — imported by 58
 - `chatbot_eval.documents` — imported by 27
 - `chatbot_eval.llm` — imported by 19
+- `chatbot_eval.hebrew_text` — imported by 18
 - `chatbot_eval.artifacts` — imported by 18
-- `chatbot_eval.hebrew_text` — imported by 17
 - `chatbot_eval.graph` — imported by 15
 - `chatbot_eval.contracts` — imported by 15
 - `chatbot_eval.io` — imported by 13

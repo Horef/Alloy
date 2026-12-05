@@ -17,7 +17,7 @@ from ..conditions import extract_rules, write_rules
 from ..io import write_questions
 from ..personal_questions import build_personal_questions
 from ..personas import pair_coverage, synthesize_personas, write_personas
-from ..profiles import derive, load_profile_schema, missing_keys, profile_errors, schema_fingerprint, unknown_keys, unlisted_value_keys
+from ..profiles import derive, label_warnings, load_profile_schema, missing_keys, profile_errors, schema_fingerprint, unknown_keys, unlisted_value_keys
 
 from .common import (
     Command, make_analysis_cache, open_llm, progress_on,
@@ -138,6 +138,8 @@ def _profile_check(args, settings) -> int:
         print("  aliases (words the documents use): " + ", ".join(aliased))
     if schema.constraints:
         print("  persona constraints: " + ", ".join(constraint.kind for constraint in schema.constraints))
+    for warning in label_warnings(schema):  # advice about names in question text (D85); never changes the exit status
+        print(f"  warning: {warning}")
     if not args.profile:
         return 0
     profile = json.loads(args.profile.read_text(encoding="utf-8"))

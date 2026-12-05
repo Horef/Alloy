@@ -10,7 +10,8 @@ Usage: `load_profile_schema(path)` reads TOML or JSON and raises `ValueError` li
 `missing_keys`, `unknown_keys` and `unlisted_value_keys` for the rest of a field-by-field check);
 `derive(schema, profile, as_of)` computes the derived fields against a pinned date;
 `render_user_info(schema, profile)` writes the "label: value, ..." line the chatbot platform puts in
-its system prompt; `schema_fingerprint(schema)` is the cache identity of the schema.
+its system prompt; `schema_fingerprint(schema)` is the cache identity of the schema; `label_warnings(schema)` advises on
+names that will read badly in a question (D85).
 
 Contracts: no LLM and no I/O beyond reading the schema file. Keys are the chatbot platform's own keys;
 a dotted key (`service.type`) addresses a nested object. Identifier fields (names, ID numbers) can
@@ -24,11 +25,14 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
+
+from .hebrew_text import rough_stem
 
 FieldType = Literal["enum", "date", "bool", "number", "text", "id"]
 FieldUse = Literal["condition", "identifier_only", "excluded"]
@@ -285,6 +289,72 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
     if not schema.fields:
         errors.append("the schema has no fields")
     return errors
+
+
+_PARENTHESIS = re.compile(r"[(\[]([^)\]]*)[)\]]")
+_LIST_SEPARATOR = re.compile(r"[,\u060c/|;]|\.\.\.|\u2026")
+_MIN_STEM = 4  # a shorter stem is a preposition, not a word that names a kind of field
+
+
+def _value_words(item: ProfileField) -> set[str]:
+    """Every word that names one of the enum field's values: the values, their Hebrew labels and their aliases."""
+    words = {*item.values, *item.value_labels.values(), *(word for words in item.aliases.values() for word in words)}
+    return {word.strip() for word in words if word.strip()}
+
+
+def _lists_values(item: ProfileField | DerivedField, name: str) -> bool:
+    """Whether a parenthesis in `name` lists values: two or more items, or one of the field's own value words."""
+    words = _value_words(item) if isinstance(item, ProfileField) else set()
+    for inner in _PARENTHESIS.findall(name):
+        if len([part for part in _LIST_SEPARATOR.split(inner) if part.strip()]) >= 2 or any(word in inner for word in words):
+            return True
+    return False
+
+
+def _value_domain(item: ProfileField) -> tuple[str, ...] | None:
+    """The values a field holds when they are the field's kind, not its content: a flag, or an enum with a fixed list."""
+    if item.type == "bool":
+        return ("bool",)
+    return tuple(sorted(item.values)) if item.type == "enum" else None
+
+
+def label_warnings(schema: ProfileSchema) -> list[str]:
+    """Names that will read badly in a Hebrew question or clarification (D85); advice, never an error.
+
+    The name a question uses is `user_label(item)`: the field's `user_label`, else its `label`. Two things are
+    flagged, both read from the schema itself:
+    - a name with a parenthesis that lists values ("מצב הילד (בחזקתי, לא בחזקתי...)": two or more items, or a word
+      of the field's own `values`, `value_labels` or `aliases`): it reads as a list of answers, not a name;
+    - a field with no `user_label` whose database `label` starts with the same word as the label of another field
+      with the same value domain (every bool, or enums with the same list of values): "אינדיקציה לצליאק",
+      "אינדיקציה לשכול". That word names the kind of database field, which a person does not say; a `user_label`
+      naming the thing itself clears it, and what the owner wrote there is not second-guessed.
+    """
+    warnings: list[str] = []
+    for item in [*schema.fields, *schema.derived]:
+        name = user_label(item)
+        if _lists_values(item, name):
+            warnings.append(f"{item.key}: the name {name!r} has a parenthesis that lists values; "
+                            "give the field a user_label that names it without them")
+    groups: dict[tuple[str, ...], list[ProfileField]] = {}
+    for item in schema.fields:
+        if item.use == "condition" and (domain := _value_domain(item)) is not None:
+            groups.setdefault(domain, []).append(item)
+    for members in groups.values():
+        by_stem: dict[str, list[ProfileField]] = {}
+        for item in members:
+            word = item.label.split()[0] if item.label.split() else ""
+            if len(stem := rough_stem(word)) >= _MIN_STEM:
+                by_stem.setdefault(stem, []).append(item)
+        for sharing in by_stem.values():
+            for item in sharing:
+                others = [other.key for other in sharing if other is not item]
+                if others and not item.user_label.strip():
+                    warnings.append(
+                        f"{item.key}: the label {item.label!r} starts with {item.label.split()[0]!r}, as does that of "
+                        f"{', '.join(others)} (fields with the same kind of value): a database word; give it a "
+                        "user_label that names the thing itself")
+    return warnings
 
 
 def _alias_errors(item: ProfileField) -> list[str]:

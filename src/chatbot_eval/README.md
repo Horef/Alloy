@@ -48,7 +48,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `common`, `generate` (+11) |
 | `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `common`, `test_contracts`, `test_generator`, `test_graph_build` |
 | `grounding.py` | Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. | `generator`, `reground`, `test_generator` |
-| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+13) |
+| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+14) |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `calibration`, `evaluate`, `generate`, `test_history` |
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |

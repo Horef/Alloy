@@ -125,3 +125,8 @@ mitigate them.
 18. **Display words come from the schema author (D78).** `value_labels` is hand-written (the platform's code table has
    English descriptions only) and only reaches text built in code and the drafting prompt's condition line; a draft
    that quotes an English value from the evidence, or a value outside the listed ones, can still reach an answer.
+19. **Label warnings are advice read from the schema (D85).** `profile-check` flags a name that lists values in
+   parentheses and a field without a `user_label` whose database label starts with the word that other fields of
+   the same kind of value start with ("אינדיקציה ל..."). It cannot judge Hebrew: a database word that only one field of
+   its kind uses, or a name that is stilted for another reason ("table - column" labels such as "ילדים - סטטוס ילד"
+   when the field has no `user_label`), passes, and a `user_label` is never second-guessed.

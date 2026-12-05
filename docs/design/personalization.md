@@ -58,6 +58,14 @@ the basic question and its claim. The profile line `user_info` keeps `label`, be
 platform renders for the chatbot; the rule-extraction prompt keeps `label` and `also_called` too, since the
 documents are matched to the database's words. `user_label` is in the schema fingerprint, so adding one
 re-keys the rule cache and persona ids (D64).
+`profiles.label_warnings(schema)` (printed by `profile-check` as `warning:` lines, D85) says which names will read
+badly, from the schema alone: a name (`user_label`, else `label`) with a parenthesis that lists values (two or more
+items, or a word of the field's own `values`, `value_labels` or `aliases`: "מצב הילד (בחזקתי, לא בחזקתי...)" reads as a
+list of answers), and a field with no `user_label` whose label starts with the same stemmed word as another field's with
+the same value domain (every bool, or enums with the same value list): "אינדיקציה לצליאק" and "אינדיקציה לשכול" begin
+with the database's word for the kind of field. The fix is a `user_label` that names the thing ("מעמד צליאק", "מצב
+הילד"); a `user_label` is never flagged for its first word. Round 8 gave corpus A seven such labels and corpus B
+four (their schemas had 8 and 6 warnings before, none after).
 
 **Display values (D78).** The platform's religion field holds the code table's English descriptions (`Jewish`,
 `Islamic`), and the profile line the chatbot sees keeps them. The text built in code for a Hebrew question or

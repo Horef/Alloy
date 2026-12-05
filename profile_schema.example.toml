@@ -16,6 +16,8 @@
 #   a persona holding the covered value is never a counterexample to, nor the "applies" persona of, a rule on the covering value.
 # user_label: how a person names the field in a question when `label` is the database's description of
 #   it; used in question, clarify and answer text, never in the profile line the platform renders.
+#   `profile-check` warns about a name that lists values in parentheses or that starts with the word other
+#   fields of the same kind of value start with ("אינדיקציה ל...": a database word): name the thing itself.
 # absent_means = "none": the platform leaves the field empty exactly when there is no such record (no valid
 #   certificate, no date of death); a condition on it is then false when absent, not undecided, and personas
 #   may lack the field as a counterexample. Default "unknown": an absent field is missing and the chatbot asks.

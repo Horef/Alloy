@@ -7,7 +7,7 @@ import pytest
 
 from chatbot_eval import cli
 from chatbot_eval.profiles import (
-    ProfileSchema, apply_constraints, derive, display_value, load_profile_schema, missing_keys, profile_errors, profile_value,
+    ProfileSchema, apply_constraints, derive, display_value, label_warnings, load_profile_schema, missing_keys, profile_errors, profile_value,
     render_user_info, schema_errors, schema_fingerprint, unknown_keys, unlisted_value_keys, user_label,
 )
 
@@ -545,3 +545,68 @@ def test_value_labels_name_enum_values_in_hebrew_and_do_not_change_the_cache_ide
         assert any(message in error for error in schema_errors(broken)), schema_errors(broken)
     on_a_date = ProfileSchema.model_validate({"fields": [{"key": "d", "label": "תאריך", "type": "date", "value_labels": {"a": "b"}}]})
     assert any("only enum fields take value_labels" in error for error in schema_errors(on_a_date))
+
+
+def _label_schema(**override) -> ProfileSchema:
+    fields = [
+        {"key": "child", "label": "ילדים - סטטוס ילד", "user_label": "מצב הילד (בחזקתי, לא בחזקתי, חזקה משותפת...)", "type": "enum",
+         "values": ["הילד בחזקתי", "הילד לא בחזקתי", "חזקה משותפת"]},
+        {"key": "celiac", "label": "אינדיקציה לצליאק", "type": "enum", "values": ["מאושר", "בתהליך לאישור"]},
+        {"key": "shakul", "label": "אינדיקציה לשכול", "type": "enum", "values": ["מאושר", "בתהליך לאישור"]},
+        {"key": "prisoner", "label": "אינדיקציית אסיר", "type": "bool"},
+        {"key": "atuda", "label": "אינדיקצית עתודאי", "type": "bool"},
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+        {"key": "branch", "label": "סוג יחידה", "type": "enum", "values": ["חי\"ר", "שריון"]},
+        {"key": "units", "label": 'מספר שעות (גמו"ש)', "type": "number"},
+    ]
+    return ProfileSchema.model_validate({"fields": fields, **override})
+
+
+def test_label_warnings_flag_a_value_list_in_parentheses_and_a_shared_database_word():
+    """D85. Round 7: "מצב הילד (בחזקתי, ...)" read like a list of answers; "אינדיקציה ל..." is a database word."""
+    warnings = label_warnings(_label_schema())
+    flagged = {warning.split(":", 1)[0] for warning in warnings}
+    assert flagged == {"child", "celiac", "shakul", "prisoner", "atuda"}
+    assert any(w.startswith("child:") and "lists values" in w for w in warnings)
+    assert any(w.startswith("celiac:") and "shakul" in w and "database word" in w for w in warnings)
+    assert any(w.startswith("prisoner:") and "atuda" in w for w in warnings)  # one stem for אינדיקציית and אינדיקצית
+    assert not [w for w in warnings if w.startswith(("kind:", "branch:", "units:"))]  # "סוג" opens two enums with different values
+    pair = label_warnings(_label_schema(fields=[  # one of two sharing fields has a user_label: only the other still warns
+        {"key": "a", "label": "אינדיקציה לצליאק", "type": "enum", "values": ["מאושר", "בתהליך לאישור"]},
+        {"key": "b", "label": "אינדיקציה לשכול", "user_label": "מעמד שכול", "type": "enum", "values": ["מאושר", "בתהליך לאישור"]},
+    ]))
+    assert [w.split(":", 1)[0] for w in pair] == ["a"] and "b" in pair[0]
+
+
+def test_label_warnings_read_the_name_a_question_uses_and_a_user_label_clears_them():
+    schema = _label_schema()
+    for item in schema.fields:
+        if item.key == "child":
+            item.user_label = "מצב הילד"
+        elif item.key in {"celiac", "shakul"}:
+            item.user_label = {"celiac": "מעמד צליאק", "shakul": "מעמד שכול"}[item.key]
+    # the owner's own words are not second-guessed: "מעמד" now starts two names, and only the unlabelled fields warn
+    assert {w.split(":", 1)[0] for w in label_warnings(schema)} == {"prisoner", "atuda"}
+    for item in schema.fields:
+        if item.key in {"prisoner", "atuda"}:
+            item.user_label = {"prisoner": "אסיר", "atuda": "עתודאי"}[item.key]
+    assert label_warnings(schema) == []
+
+
+def test_a_parenthesis_naming_one_of_the_fields_own_values_is_flagged_but_a_unit_or_an_abbreviation_is_not():
+    schema = _label_schema()
+    schema.fields[0].user_label = ""
+    schema.fields[0].label = "סטטוס (חזקה משותפת)"  # one item, but it is one of the field's own values
+    assert any(w.startswith("child:") for w in label_warnings(schema))
+    schema.fields[0].label = "סטטוס (חודשים)"
+    assert not any(w.startswith("child:") for w in label_warnings(schema))
+
+
+def test_profile_check_prints_label_warnings_without_failing(tmp_path, capsys):
+    path = tmp_path / "schema.json"
+    path.write_text(_label_schema().model_dump_json(), encoding="utf-8")
+    assert cli.main(["profile-check", "--schema", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "warning: celiac:" in out and "warning: child:" in out
+    assert cli.main(["profile-check", "--schema", str(EXAMPLE)]) == 0
+    assert "warning:" not in capsys.readouterr().out
