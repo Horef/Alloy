@@ -71,8 +71,8 @@ extract_themes = false              # tag chunks with a theme without switching 
 max_theme_vocabulary = 20           # ceiling on the controlled theme vocabulary size
 # Re-check each generated reference answer against evidence re-selected for that specific question
 # (not just its topic), to catch answers left incomplete or wrong by narrow topic-driven chunk
-# selection. Costs one extra model call per answerable canonical candidate. Off by default.
-verify_answer_completeness = false
+# selection. Costs one extra model call per answerable canonical candidate. On by default (D87).
+verify_answer_completeness = true
 completeness_evidence_limit = 16
 # Optional embedding model (empty = off). When set, retrieval fuses BM25 with dense ranking and
 # near-duplicate questions are also caught semantically. Vectors are cached under the cache dir.
@@ -80,13 +80,13 @@ embedding_model = ""                # e.g. "gemini-embedding-2" via the Apigee g
 embedding_dimensions = 768
 semantic_duplicate_threshold = 0.92
 # Re-check each boundary question against evidence retrieved from the whole corpus (one call each).
-verify_unanswerable = false
+verify_unanswerable = true
 unanswerable_evidence_limit = 16
 # Closed-book check (two small calls per canonical candidate): "off", "tag" marks questions a model
 # answers fully without the documents (closed_book_answerable=true) and keeps them, "reject" drops them.
-closed_book_check = "off"
+closed_book_check = "tag"
 # Record failed model calls as shortfalls and finish the run instead of aborting (then --resume later).
-continue_on_call_failure = false
+continue_on_call_failure = true
 # With continue_on_call_failure: abort after this many identical model-call errors in a row (quota,
 # credentials), instead of burning every remaining round (0 disables the breaker).
 max_consecutive_call_failures = 5
@@ -96,10 +96,10 @@ min_quote_words = 4
 variation_batch_size = 30
 # "standard": canonical questions plus user variants for some of them. "user_facing": every canonical
 # and boundary question also gets one natural user phrasing; the canonical form becomes its anchor.
-mode = "standard"
+mode = "user_facing"
 # Broad overview questions ("מה הזכויות שלי?"): corpus-level, per population the documents address, and
 # one per topic. Each key point is checked against the cited documents' text.
-broad_questions = false
+broad_questions = true
 broad_corpus_questions = 2
 broad_population_limit = 8
 broad_min_key_points = 3

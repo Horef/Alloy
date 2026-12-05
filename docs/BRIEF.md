@@ -30,7 +30,7 @@ bootstrap a chatbot's Hebrew system prompt from the same documents.
 
 ## Constraints
 - Corpora are internal documents: never committed, never quoted in commits, docs or tests.
-- Gemini quota and cost: optional cost-adding checks are off by default.
+- Gemini quota and cost: cost-adding checks are on by default (D87) and each can be switched off; embeddings stay opt-in.
 
 ## Open questions (for the owner)
 - [ ] `docs/archive/theme-layer-ab-results.md` quotes Hebrew topic titles derived from the corpus A/B corpora. Acceptable in the GitHub repo, or redact?

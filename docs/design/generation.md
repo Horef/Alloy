@@ -253,7 +253,7 @@ Real users often open with a vague question: "מה הזכויות שלי?" or "�
 right answer is an overview of the relevant areas (or a clarifying question), not a single fact.
 Canonical questions cannot test this: each one targets specific claims in a few chunks. Broad
 questions test whether the chatbot can map the knowledge base for the user, instead of answering one
-detail, refusing, or inventing benefits. They are off by default (`generation.broad_questions`). They
+detail, refusing, or inventing benefits. They are on by default (`generation.broad_questions`, D87). They
 are produced by `generate` (skipped with `--topic`) or added to an existing set with `add-broad`. That
 command replaces the set's existing broad questions and keeps all others. Pass `--plan` so the topics
 match the ones the set was generated with.

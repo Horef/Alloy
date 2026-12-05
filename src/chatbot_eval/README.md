@@ -13,7 +13,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 - Cache keys must change whenever outputs would change. Fingerprint prompts and schemas, and
   fingerprint deterministic code with `contracts.closure_fingerprint(<entry modules>)` (the import
   closure, ignoring comments and docstrings), never a hand-written file list or raw file bytes, so unrelated edits do not force expensive re-extraction.
-- Keep optional, cost-adding checks off by default and report their outcomes in
+- Cost-adding checks are on by default (D87) and each can be turned off; report their outcomes in
   `generation_diagnostics.json` or the run manifest.
 - Heavy or optional dependencies are extras in `pyproject.toml`, imported inside the function that
   needs them, with an error that names the extra to install.

@@ -43,8 +43,8 @@ Enforced by tests:
   corpus (`tests/test_cli.py`).
 - **Reproducible output.** Seeded calls, content-hash IDs and a fixed merge order; concurrency does
   not change the result (`tests/test_generator.py`).
-- **Optional checks that cost calls are off by default** and report their outcome in the diagnostics
-  or manifest (`tests/test_config.py`, `test_generator.py`).
+- **Checks that cost calls are on by default (D87) and each can be turned off**; every one reports its outcome in the
+  diagnostics or manifest (`tests/test_config.py`, `test_generator.py`).
 - **Secrets never reach artifacts.** API keys come only from the environment and are removed from
   run manifests (`tests/test_artifacts.py`); logs carry counts and IDs, not content
   (`tests/test_llm.py` for quota logging).

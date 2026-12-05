@@ -53,6 +53,8 @@ lifecycle_exempt = ["docs/plans/*"]   # plans keep their own `Status: proposed |
 "chunk size (chars)" = { file = "config.example.toml", key = "generation.chunk_chars" }
 "topic mode" = { file = "config.example.toml", key = "generation.topic_mode" }
 "unanswerable ratio" = { file = "config.example.toml", key = "generation.unanswerable_ratio" }
+"generation mode" = { file = "config.example.toml", key = "generation.mode" }
+"closed-book check" = { file = "config.example.toml", key = "generation.closed_book_check" }
 
 [[tool.docmap.forbid]]
 source = "chatbot_eval"

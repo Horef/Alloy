@@ -113,9 +113,10 @@ prompt, a threshold) and attribute the difference.
 levels (per-document signals, graph, every seeded call, embeddings), and run journals let an
 interrupted run resume without re-paying. See [section 9](caching.md#9-caching-identity-and-invalidation-cachepy-contractspy).
 
-**3.6 Optional checks cost money, so they are off by default and always reported.** Completeness
-verification, corpus-wide boundary verification, closed-book checks, embeddings, and broad questions
-all add calls; each is opt-in and records its outcome in the diagnostics.
+**3.6 Checks that cost money are always reported, and each can be turned off.** Completeness
+verification, corpus-wide boundary verification, the closed-book check and broad questions add calls and
+are on by default since D87 (every corpus config of the owner turned them on); embeddings stay opt-in. Each
+records its outcome in the diagnostics.
 
 **3.7 Errors are not quality.** Chatbot transport failures and judge failures become
 `chatbot_error` / `judge_error` records and are excluded from every quality denominator. A gateway

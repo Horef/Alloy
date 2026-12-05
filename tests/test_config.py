@@ -163,20 +163,20 @@ max_concurrency = 0
         load_settings(path, require_api_key=False)
 
 
-def test_answer_completeness_verification_defaults_off_and_is_configurable(tmp_path):
+def test_answer_completeness_verification_defaults_on_and_is_configurable(tmp_path):
     default_path = tmp_path / "default.toml"
     default_path.write_text("", encoding="utf-8")
     default_settings = load_settings(default_path, require_api_key=False)
-    assert default_settings.verify_answer_completeness is False
+    assert default_settings.verify_answer_completeness is True
     assert default_settings.completeness_evidence_limit == 16
 
     enabled_path = tmp_path / "enabled.toml"
     enabled_path.write_text(
-        "[generation]\nverify_answer_completeness = true\ncompleteness_evidence_limit = 24\n",
+        "[generation]\nverify_answer_completeness = false\ncompleteness_evidence_limit = 24\n",
         encoding="utf-8",
     )
     enabled_settings = load_settings(enabled_path, require_api_key=False)
-    assert enabled_settings.verify_answer_completeness is True
+    assert enabled_settings.verify_answer_completeness is False
     assert enabled_settings.completeness_evidence_limit == 24
 
 
@@ -230,13 +230,23 @@ def test_configuration_rejects_nonpositive_theme_vocabulary(tmp_path):
         load_settings(path, require_api_key=False)
 
 
-def test_optional_generation_checks_default_off_and_are_validated(tmp_path):
+def test_generation_checks_default_on_and_are_validated(tmp_path):
     default_path = tmp_path / "default.toml"
     default_path.write_text("", encoding="utf-8")
     settings = load_settings(default_path, require_api_key=False)
     assert settings.embedding_model == ""
-    assert not settings.verify_unanswerable and settings.closed_book_check == "off"
-    assert not settings.continue_on_call_failure
+    # D87: the settings every corpus config of the owner turned on are the defaults.
+    assert settings.verify_unanswerable and settings.closed_book_check == "tag"
+    assert settings.continue_on_call_failure and settings.broad_questions and settings.generation_mode == "user_facing"
+    off = tmp_path / "off.toml"
+    off.write_text(
+        '[generation]\nverify_unanswerable = false\nclosed_book_check = "off"\ncontinue_on_call_failure = false\n'
+        'broad_questions = false\nmode = "standard"\nverify_answer_completeness = false\n', encoding="utf-8",
+    )
+    turned_off = load_settings(off, require_api_key=False)
+    assert not (turned_off.verify_unanswerable or turned_off.continue_on_call_failure or turned_off.broad_questions
+                or turned_off.verify_answer_completeness)
+    assert turned_off.closed_book_check == "off" and turned_off.generation_mode == "standard"
     assert settings.variation_batch_size == 30 and settings.semantic_duplicate_threshold == 0.92
     assert settings.questions_per_call == 8 and settings.seed == 7
 

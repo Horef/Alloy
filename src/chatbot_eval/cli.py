@@ -59,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generate.add_argument(
         "--no-verify-answer-completeness", dest="verify_answer_completeness", action="store_false",
-        help="Disable answer-completeness verification even if enabled in config",
+        help="Disable answer-completeness verification for this run (it is on by default)",
     )
     generate.add_argument(
         "--exclude-questions", type=Path,

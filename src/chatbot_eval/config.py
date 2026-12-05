@@ -84,10 +84,10 @@ class Settings:
     embedding_model: str = ""
     embedding_dimensions: int = 768
     semantic_duplicate_threshold: float = 0.92
-    verify_unanswerable: bool = False
+    verify_unanswerable: bool = True
     unanswerable_evidence_limit: int = 16
-    closed_book_check: str = "off"
-    continue_on_call_failure: bool = False
+    closed_book_check: str = "tag"
+    continue_on_call_failure: bool = True
     variation_batch_size: int = 30
     questions_per_call: int = 8
     seed: int | None = 7
@@ -99,11 +99,11 @@ class Settings:
     planning_variation_share: float = 0.5
     planning_min_boundary_per_topic: int = 2
     planning_user_facing_target: int = 0
-    generation_mode: str = "standard"
+    generation_mode: str = "user_facing"
     canonical_scoring: str = "gap"
     bootstrap_iterations: int = 1000
     bootstrap_seed: int = 0
-    broad_questions: bool = False
+    broad_questions: bool = True
     broad_corpus_questions: int = 2
     broad_population_limit: int = 8
     broad_min_key_points: int = 3
@@ -523,7 +523,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         min_topic_questions=int(_get(data, "generation", "min_topic_questions", 1)),
         max_topic_share=float(_get(data, "generation", "max_topic_share", 0.35)),
         verify_answer_completeness=_as_bool(
-            _get(data, "generation", "verify_answer_completeness", False),
+            _get(data, "generation", "verify_answer_completeness", True),
             "generation.verify_answer_completeness",
         ),
         completeness_evidence_limit=int(_get(data, "generation", "completeness_evidence_limit", 16)),
@@ -569,12 +569,12 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         embedding_dimensions=int(_get(data, "generation", "embedding_dimensions", 768)),
         semantic_duplicate_threshold=float(_get(data, "generation", "semantic_duplicate_threshold", 0.92)),
         verify_unanswerable=_as_bool(
-            _get(data, "generation", "verify_unanswerable", False), "generation.verify_unanswerable",
+            _get(data, "generation", "verify_unanswerable", True), "generation.verify_unanswerable",
         ),
         unanswerable_evidence_limit=int(_get(data, "generation", "unanswerable_evidence_limit", 16)),
-        closed_book_check=str(_get(data, "generation", "closed_book_check", "off")).strip().lower(),
+        closed_book_check=str(_get(data, "generation", "closed_book_check", "tag")).strip().lower(),
         continue_on_call_failure=_as_bool(
-            _get(data, "generation", "continue_on_call_failure", False), "generation.continue_on_call_failure",
+            _get(data, "generation", "continue_on_call_failure", True), "generation.continue_on_call_failure",
         ),
         variation_batch_size=int(_get(data, "generation", "variation_batch_size", 30)),
         questions_per_call=int(_get(data, "generation", "questions_per_call", 8)),
@@ -587,11 +587,11 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         planning_variation_share=float(_get(data, "planning", "variation_share", 0.5)),
         planning_min_boundary_per_topic=int(_get(data, "planning", "min_boundary_per_topic", 2)),
         planning_user_facing_target=int(_get(data, "planning", "user_facing_target", 0)),
-        generation_mode=str(_get(data, "generation", "mode", "standard")).strip().lower(),
+        generation_mode=str(_get(data, "generation", "mode", "user_facing")).strip().lower(),
         canonical_scoring=str(_get(data, "evaluation", "canonical_scoring", "gap")).strip().lower(),
         bootstrap_iterations=int(_get(data, "evaluation", "bootstrap_iterations", 1000)),
         bootstrap_seed=int(_get(data, "evaluation", "bootstrap_seed", 0)),
-        broad_questions=_as_bool(_get(data, "generation", "broad_questions", False), "generation.broad_questions"),
+        broad_questions=_as_bool(_get(data, "generation", "broad_questions", True), "generation.broad_questions"),
         broad_corpus_questions=int(_get(data, "generation", "broad_corpus_questions", 2)),
         broad_population_limit=int(_get(data, "generation", "broad_population_limit", 8)),
         broad_min_key_points=int(_get(data, "generation", "broad_min_key_points", 3)),
