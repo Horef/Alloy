@@ -1,4 +1,4 @@
-"""Shared helpers for answer errors: the known placeholder answer, bounded retry delays and the retry loop."""
+"""Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop."""
 from __future__ import annotations
 
 import logging
@@ -8,13 +8,10 @@ from typing import Callable, TypeVar
 T = TypeVar("T")
 
 
-SUMMARY_GENERATION_FAILURE = "לא הצלחנו ליצור סיכום לשאילתת החיפוש שלך, אבל כן מצאנו כמה תוצאות."
-
-
-def placeholder_error(answer: str) -> str:
-    """Return a categorized error for known non-answer placeholder responses."""
+def placeholder_error(answer: str, placeholder_answers: tuple[str, ...]) -> str:
+    """Return a categorized error when ``answer`` is one of the chatbot's known non-answer placeholders (`wording.placeholder_answers`)."""
     normalized = " ".join(answer.split())
-    if normalized == SUMMARY_GENERATION_FAILURE:
+    if any(normalized == " ".join(placeholder.split()) for placeholder in placeholder_answers):
         return "answer_generation_failed: RAG retrieval succeeded but answer generation returned a placeholder"
     return ""
 

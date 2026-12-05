@@ -278,11 +278,11 @@ def test_unsupported_elaboration_does_not_become_hallucination():
 
 def test_judge_results_boundary_validation_and_no_adapter_mutation():
     import pytest
-    from chatbot_eval.response_errors import SUMMARY_GENERATION_FAILURE
+    from chatbot_eval.wording import DEFAULT_WORDING
     adapter = object()
     evaluator = Evaluator(adapter, object(), "judge")
     item = question()
-    for answer in ("   ", SUMMARY_GENERATION_FAILURE):
+    for answer in ("   ", DEFAULT_WORDING.placeholder_answers[0]):
         result = ChatbotResult(question_id=item.id, answer=answer)
         assert evaluator.judge_results([(item, result)])[0].outcome == Outcome.CHATBOT_ERROR
         assert result.error == ""

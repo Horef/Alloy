@@ -27,8 +27,8 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_contracts.py` | Tests for contracts.code_fingerprint (comments, docstrings and layout do not change it) and the import closure. |  |
 | `test_docs_consistency.py` | Guards that keep the documentation in step with the code. |  |
 | `test_documents.py` | Tests for documents.load_chunks: section locations and heading/paragraph-aware chunk boundaries. |  |
-| `test_evaluator.py` | Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. | `test_report` |
-| `test_generator.py` | Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants. |  |
+| `test_evaluator.py` | Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. | `test_report`, `test_wording` |
+| `test_generator.py` | Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants. | `test_wording` |
 | `test_graph.py` | Tests for graph: Hebrew entity normalization, edges, entity and theme clustering, evidence walks. |  |
 | `test_graph_build.py` | Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels. |  |
 | `test_hebrew_text.py` | Tests of hebrew_text: normalization, prefix stems, similarity, stems and number words. |  |
@@ -46,7 +46,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_personas.py` | Tests of synthetic personas: pairwise coverage, determinism, derived targets, fake identifiers. |  |
 | `test_planning.py` | Tests for planning: information units, plan quotas and their binding to the graph, `plan` command. |  |
 | `test_profiles.py` | Tests of the profile schema: loading and validation, profile checks without values, derived fields. |  |
-| `test_prompt_generator.py` | Tests for prompt_generator: package validation and repair, bounded evidence, revision traceability. |  |
+| `test_prompt_generator.py` | Tests for prompt_generator: package validation and repair, bounded evidence, revision traceability. | `test_wording` |
 | `test_report.py` | Tests for report: metric populations, variant robustness, anchors, and strict/soft run comparison. |  |
 | `test_results_io.py` | Tests for results_io: column aliases and overrides, error rows, metadata, per-row fingerprints. |  |
 | `test_retrieval.py` | Tests for retrieval: Hebrew prefix matching, BM25 weighting, dense fusion and embedding fallbacks. |  |
@@ -54,4 +54,5 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_stats.py` | Tests for stats: Wilson intervals, Cohen's kappa and weighted rates against hand-computed values. |  |
 | `test_topics.py` | Tests for topics.infer_topics: Hebrew labels per batch and harmonization across batches. |  |
 | `test_validation.py` | Tests for validation: derived reference claims and question-set invariants. |  |
+| `test_wording.py` | Tests for wording: the domain words of prompts and checks come from config, and the defaults change nothing. |  |
 <!-- docmap:end -->

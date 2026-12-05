@@ -30,23 +30,23 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 |---|---|---|
 | `commands/` | The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf). |  |
 | `__init__.py` | Standalone tools for chatbot question generation and evaluation. | `artifacts` |
-| `adapters.py` | Chatbot adapters: the only way evaluation reaches a live chatbot. | `evaluate`, `evaluator`, `test_adapters` |
+| `adapters.py` | Chatbot adapters: the only way evaluation reaches a live chatbot. | `evaluate`, `evaluator`, `test_adapters`, `test_wording` |
 | `apportion.py` | Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. | `calibration`, `evidence`, `planning`, `quotas` (+1) |
 | `artifacts.py` | Run artifacts: atomic writes, resumable JSONL journals, and run manifests. | `cache`, `calibration`, `calibration`, `convert` (+14) |
 | `broad.py` | Broad overview questions (corpus level and topic level) with a key-point support check. | `generator` |
 | `cache.py` | Content-addressed local cache for corpus analysis and other expensive stage outputs. | `common`, `test_cache`, `test_cli`, `test_conditions` (+2) |
 | `calibration.py` | Judge calibration against human review: a stratified sample to review twice, then agreement and weighted estimates. | `calibration`, `test_calibration` |
-| `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_calibration`, `test_cli`, `test_docs_consistency`, `test_pdf_markdown` (+5) |
+| `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_calibration`, `test_cli`, `test_docs_consistency`, `test_pdf_markdown` (+6) |
 | `conditions.py` | Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. | `personal`, `personal_questions`, `personas`, `test_conditions` (+2) |
-| `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+6) |
+| `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+7) |
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `common`, `evaluate`, `generate` (+11) |
-| `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+22) |
-| `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `test_contracts`, `test_evaluator`, `test_persona_judging` |
+| `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+23) |
+| `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `test_contracts`, `test_evaluator`, `test_persona_judging` (+1) |
 | `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generator`, `reground`, `test_generator` |
 | `generation_prompts.py` | Prompt text for question generation, variants, broad questions and grounding checks. | `broad`, `generator`, `reground`, `variations` (+1) |
-| `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. | `generate`, `test_contracts`, `test_generator`, `test_incremental` (+1) |
-| `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `common`, `generate` (+11) |
-| `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `common`, `test_contracts`, `test_generator`, `test_graph_build` |
+| `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. | `generate`, `test_contracts`, `test_generator`, `test_incremental` (+2) |
+| `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `common`, `generate` (+12) |
+| `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `common`, `test_contracts`, `test_generator`, `test_graph_build` (+1) |
 | `grounding.py` | Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. | `generator`, `reground`, `test_generator` |
 | `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+14) |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `calibration`, `evaluate`, `generate`, `test_history` |
@@ -57,7 +57,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `common`, `conditions`, `contracts`, `evaluator` (+15) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
-| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+54) |
+| `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+55) |
 | `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `convert`, `documents`, `test_llm`, `test_pdf_markdown` |
 | `persona_report.py` | Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. | `evaluator`, `io`, `report`, `test_persona_report` |
 | `personal_questions.py` | Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. | `personal`, `test_personal_questions` |
@@ -72,7 +72,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `quotas.py` | Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. | `generator`, `test_generator` |
 | `reground.py` | Repair of reviewed questions: completeness verification and fresh grounding. | `generator` |
 | `report.py` | Evaluation metrics, run comparison, and the Hebrew HTML report. | `calibration`, `evaluate`, `insights`, `prompt_generator` (+4) |
-| `response_errors.py` | Shared helpers for answer errors: the known placeholder answer, bounded retry delays and the retry loop. | `adapters`, `evaluator`, `llm`, `llm_providers` (+3) |
+| `response_errors.py` | Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. | `adapters`, `evaluator`, `llm`, `llm_providers` (+2) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `evaluate`, `test_results_io` |
 | `retrieval.py` | Corpus retrieval for question-targeted evidence and duplicate detection. | `common`, `evaluate`, `evaluator`, `evidence` (+4) |
 | `review.py` | Human-readable review sidecar and lossless round-trip merge. | `calibration`, `review`, `test_personal_questions`, `test_review` |
@@ -80,4 +80,5 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `evaluate`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |
 | `variations.py` | User-style variants of silver questions: generation, regeneration, grounding checks. | `generator` |
+| `wording.py` | The domain wording of the prompts and checks, as data: who asks, which examples to show, what the chatbot says when it fails. | `adapters`, `broad`, `evaluate`, `config` (+9) |
 <!-- docmap:end -->

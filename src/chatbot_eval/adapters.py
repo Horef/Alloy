@@ -24,9 +24,7 @@ from typing import Protocol
 
 from .models import ChatbotResult, PERSONA_DELIVERIES, SilverQuestion
 from .response_errors import placeholder_error, bounded_retry_delay
-
-# The Hebrew preamble of the `prompt_prefix` delivery (D44); the evaluation contract records its hash.
-PERSONA_PREFIX = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {question}"
+from .wording import DEFAULT_WORDING
 
 
 class ChatbotAdapter(Protocol):
@@ -62,6 +60,8 @@ class HttpChatbotAdapter:
         retry_deadline_seconds: float = 0.0,
         persona_delivery: str | None = None,
         user_line_field: str | None = None,
+        persona_prefix: str = DEFAULT_WORDING.persona_prefix,
+        placeholder_answers: tuple[str, ...] = DEFAULT_WORDING.placeholder_answers,
     ):
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
@@ -81,6 +81,9 @@ class HttpChatbotAdapter:
         if user_line_field is not None and user_line_field == question_field:
             raise ValueError("user_line_field must differ from question_field")
         self.persona_delivery, self.user_line_field = persona_delivery, user_line_field
+        # The preamble of the `prompt_prefix` delivery (D44, `wording.persona_prefix`) and the chatbot's
+        # placeholder answers that count as a failure (`wording.placeholder_answers`).
+        self.persona_prefix, self.placeholder_answers = persona_prefix, placeholder_answers
         self.max_retry_delay_seconds = max_retry_delay_seconds
         self.retry_deadline_seconds = retry_deadline_seconds
         self.url, self.question_field, self.answer_field = url, question_field, answer_field
@@ -166,7 +169,7 @@ class HttpChatbotAdapter:
         if self.persona_delivery == "user_line":
             body[self.user_line_field] = question.user_info
         elif self.persona_delivery == "prompt_prefix":
-            body[self.question_field] = PERSONA_PREFIX.format(user_info=question.user_info, question=question.question)
+            body[self.question_field] = self.persona_prefix.format(user_info=question.user_info, question=question.question)
         return body
 
     def ask(self, question: SilverQuestion) -> ChatbotResult:
@@ -222,7 +225,7 @@ class HttpChatbotAdapter:
                     else:
                         context_status = "empty" if context == "" or context == [] or context == {} else "populated"
                         retrieved_context = context if isinstance(context, str) else json.dumps(context, ensure_ascii=False)
-                    if error := placeholder_error(answer):
+                    if error := placeholder_error(answer, self.placeholder_answers):
                         return ChatbotResult(
                             question_id=question.id,
                             answer=answer,

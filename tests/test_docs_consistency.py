@@ -5,9 +5,11 @@ options were repeatedly added without updating the README, the example config, o
 """
 import re
 import tomllib
+from dataclasses import fields
 from pathlib import Path
 
 from chatbot_eval.cli import build_parser
+from chatbot_eval.wording import Wording
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -17,7 +19,9 @@ ARCHITECTURE = "\n".join((ROOT / name).read_text(encoding="utf-8") for name in D
 
 def _toml_settings() -> set[str]:
     source = (ROOT / "src" / "chatbot_eval" / "config.py").read_text(encoding="utf-8")
-    return {f"{section}.{key}" for section, key in re.findall(r'_get\(\s*data,\s*"(\w+)",\s*"(\w+)"', source)}
+    keys = {f"{section}.{key}" for section, key in re.findall(r'_get\(\s*data,\s*"(\w+)",\s*"(\w+)"', source)}
+    # `[wording]` has one key per `Wording` field, read in a loop (`_load_wording`), not named in config.py.
+    return keys | {f"wording.{item.name}" for item in fields(Wording)}
 
 
 def test_every_setting_is_in_the_readme_table_and_the_example_config():

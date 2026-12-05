@@ -208,6 +208,21 @@ personal_basic_questions = 0        # >0: also write N personal_basic questions 
 seed = 0                            # orders personas and personal_basic picks; the same seed reproduces a run
 rule_prefilter = true               # skip chunks naming no profile field or value before any model call
 
+# The domain words of the prompts and checks (D81). The values below are the defaults, so removing this table
+# changes nothing; set them for another corpus, platform or language of examples. Line breaks are kept as written.
+[wording]
+user_noun = "soldier"                # who types the questions: "what a REAL soldier would type into a chat box"
+broad_example_questions = ["מה הזכויות שלי?", "אני חייל בודד, מה מגיע לי?"]   # examples in the broad-question prompt
+population_examples = "lone soldiers, married soldiers, parents, combat soldiers, new immigrants,\nvolunteers, soldiers with dietary needs"
+entity_hint = "organizations, military units, roles,\n  ranks, forms, benefits, programs, allowances, places, systems, or named procedures"
+# Answers of the chatbot that mean "no answer" (judged as a chatbot error, never as a wrong answer).
+placeholder_answers = ["לא הצלחנו ליצור סיכום לשאילתת החיפוש שלך, אבל כן מצאנו כמה תוצאות."]
+# The preamble of --persona-delivery prompt_prefix; needs {user_info} and {question}.
+persona_prefix = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {question}"
+# Defaults of generate-prompt's --assistant-name and --audience.
+assistant_name = "העוזר הדיגיטלי"
+audience = "משתמשי הארגון"
+
 [runtime]
 # Set to false in production/non-interactive jobs.
 progress_enabled = true

@@ -267,6 +267,14 @@ log_level = "INFO"
 | `evaluation.gemini_request_timeout_seconds` | `120` | Per-call timeout for model requests on every transport (the name is historical). |
 | `evaluation.retry_deadline_seconds` | `0` | Optional limit on retrying one Gemini or chatbot call: no retry starts later than this many seconds after the first attempt, so a call takes at most this plus one request timeout. `0` disables the limit. Part of the live evaluation contract. |
 | `evaluation.max_concurrency` | `1` | Chatbot/judge workers. Keep `1` for session-sensitive endpoints; values above `1` are opt-in. For `generate`, the same value (or `--max-concurrency`) sets graph-extraction workers, concurrent topic workers for question and boundary generation, and embedding requests; `1` keeps generation fully sequential and reproducible. |
+| `wording.user_noun` | `soldier` | Who types the questions, in the variation prompt ("what a REAL soldier would type into a chat box") and the broad-question prompt. English: the prompts are written in English around Hebrew examples. The `wording.*` defaults are the first corpus's text, so a config without `[wording]` renders every prompt as before (D81). |
+| `wording.broad_example_questions` | two Hebrew examples | List of example very general questions shown in the broad-question prompt (at least one). |
+| `wording.population_examples` | six example populations | Comma-separated examples of populations the documents may address, for the population-level broad questions. Line breaks are kept as written. |
+| `wording.entity_hint` | organizations, units, roles, ranks, forms, ... | The kinds of named things the graph extraction is asked to list as entities. A change re-keys the node-signal cache (the fingerprint hashes the rendered prompt). |
+| `wording.placeholder_answers` | the platform's "no summary" message | Answers of the chatbot that mean "no answer": judged as a chatbot error, excluded from prompt-improvement evidence. A non-default list is part of the evaluation contract. |
+| `wording.persona_prefix` | Hebrew preamble | Template of `--persona-delivery prompt_prefix`; it must contain `{user_info}` and `{question}`. Its hash is in the evaluation contract of sets with personal questions. |
+| `wording.assistant_name` | `העוזר הדיגיטלי` | Default of `generate-prompt --assistant-name`. |
+| `wording.audience` | `משתמשי הארגון` | Default of `generate-prompt --audience` (not the same as `generation.audience`, which narrows question generation). |
 | `runtime.progress_enabled` | `true` | Enables English terminal progress bars. |
 | `conversion.backend` | `local` | `convert-pdf` backend: `local` (free, offline) or `gemini` (model-assisted, verified against the local text layer). |
 | `conversion.model` | `gemini-3.1-flash-lite` | Model for the `gemini` backend. A Flash-Lite tier is enough for transcription; check that your gateway serves it. |
@@ -1257,8 +1265,8 @@ facts that the corpus does not support.
 |---|---|---|
 | `--documents DIR` | required | Document base used for topic discovery and scope evidence. |
 | `--output DIR` | `outputs/prompt` | Destination directory. |
-| `--assistant-name TEXT` | `העוזר הדיגיטלי` | Manager-provided chatbot name. |
-| `--audience TEXT` | `משתמשי הארגון` | Intended users; this is explicit configuration rather than an inferred fact. |
+| `--assistant-name TEXT` | config `wording.assistant_name` (`העוזר הדיגיטלי`) | Manager-provided chatbot name. |
+| `--audience TEXT` | config `wording.audience` (`משתמשי הארגון`) | Intended users; this is explicit configuration rather than an inferred fact. |
 | `--previous-run PATH` | unset | Previous Alloy output directory or evaluation JSONL. Standard results and insights are auto-discovered in a directory. |
 | `--insights PATH` | unset | Explicit `evaluation_insights.json`; overrides insights discovered through `--previous-run`. |
 | `--current-prompt PATH` | unset | Current Markdown/text prompt, `prompt_package.json`, or prompt output directory to revise conservatively. |
@@ -1799,7 +1807,8 @@ only a hash of the live chatbot URL.
 | `report.py` | Aggregation, comparison, and Hebrew HTML reporting. |
 | `artifacts.py` | Atomic writes, checkpoints, run manifests. |
 | `contracts.py` | Model-route and record identities used in cache keys and contracts. |
-| `labels.py`, `response_errors.py` | Hebrew labels; placeholder detection and retry delays. |
+| `labels.py`, `response_errors.py` | Hebrew labels; placeholder detection, retry delays and the retry loop. |
+| `wording.py` | The domain wording (`[wording]`): user noun, example populations, entity kinds, placeholder answers, persona preamble. |
 | `progress.py` | Disableable progress wrapper. |
 | `logging_utils.py` | Console and optional file logging. |
 

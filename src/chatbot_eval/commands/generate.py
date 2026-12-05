@@ -11,7 +11,7 @@ import hashlib
 import json
 import logging
 from collections import Counter
-from dataclasses import replace
+from dataclasses import asdict, is_dataclass, replace
 from pathlib import Path
 
 from ..artifacts import (
@@ -127,6 +127,11 @@ def _finish_without_generation(args, manifest, existing, chunks, incremental_dia
     )
     logger.info("command_completed command=generate question_count=%d output=%s", len(existing), args.output)
     return 0
+
+
+def _json_value(value):
+    """`json.dumps` fallback for the option values: a tuple is a list, a dataclass (the wording) a dict."""
+    return asdict(value) if is_dataclass(value) else list(value)
 
 
 def _generate(args, settings) -> int:
@@ -258,7 +263,7 @@ def _generate(args, settings) -> int:
             "min_quote_words": settings.min_quote_words,
             "transport": settings.gemini_transport, "model_identity": model_identity(settings),
             "implementation": generation_fingerprint(),
-        }, ensure_ascii=False, sort_keys=True, default=list).encode("utf-8")).hexdigest()
+        }, ensure_ascii=False, sort_keys=True, default=_json_value).encode("utf-8")).hexdigest()
         generation_checkpoint = args.checkpoint or args.output / "generation_checkpoint.jsonl"
         generation_llm = StructuredCallCheckpoint(
             generation_checkpoint, llm, signature=generation_signature, resume=args.resume,
@@ -365,6 +370,8 @@ def _generate_prompt(args, settings) -> int:
     progress_enabled = progress_on(args, settings)
     profile = args.instruction_profile or settings.prompt_instruction_profile
     answer_policy = args.answer_policy or settings.prompt_answer_policy
+    assistant_name = args.assistant_name or settings.wording.assistant_name
+    audience = args.audience or settings.wording.audience
     previous_records = None
     previous_insights = None
     if args.previous_run:
@@ -378,7 +385,7 @@ def _generate_prompt(args, settings) -> int:
     with RunManifest(
         args.output, command=args.command, settings=settings, inputs=prompt_inputs,
         parameters={
-            "assistant_name": args.assistant_name, "audience": args.audience,
+            "assistant_name": assistant_name, "audience": audience,
             "uses_previous_results": bool(previous_records),
             "uses_previous_insights": bool(previous_insights),
             "uses_current_prompt": bool(current_prompt), "instruction_profile": profile, "answer_policy": answer_policy,
@@ -397,10 +404,11 @@ def _generate_prompt(args, settings) -> int:
             evaluation_context_chars=settings.prompt_max_evaluation_chars,
             auxiliary_context_chars=settings.prompt_max_auxiliary_chars,
             instruction_profile=profile, answer_policy=answer_policy,
+            placeholder_answers=settings.wording.placeholder_answers,
         )
         package = cache.load_prompt_package(
             chunk_key=chunk_key, topics=topics,
-            assistant_name=args.assistant_name, audience=args.audience,
+            assistant_name=assistant_name, audience=audience,
             previous_records=previous_records or [], previous_insights=previous_insights,
             current_prompt=current_prompt, model=settings.generation_target,
             transport=settings.gemini_transport,
@@ -410,7 +418,7 @@ def _generate_prompt(args, settings) -> int:
             instruction_profile=profile, answer_policy=answer_policy,
             implementation_sha256=prompt_generation_fingerprint(),
             generate=lambda: prompt_generator.generate(
-                chunks, topics, assistant_name=args.assistant_name, audience=args.audience,
+                chunks, topics, assistant_name=assistant_name, audience=audience,
                 previous_records=previous_records, previous_insights=previous_insights,
                 current_prompt=current_prompt,
             ),
@@ -482,6 +490,7 @@ def _revary(args, settings) -> int:
             semantic_duplicate_threshold=settings.semantic_duplicate_threshold,
             continue_on_call_failure=settings.continue_on_call_failure,
             mode=mode, keep_existing=args.keep_existing, boundary_check=boundary_check,
+            wording=settings.wording,
         )
         if boundary_check is not None:
             revary_diagnostics["boundary_check_rejected"] = dict(revary_rejected)
@@ -617,7 +626,7 @@ def _add_broad(args, settings) -> int:
             chunks, bundle, corpus_questions=settings.broad_corpus_questions,
             population_limit=settings.broad_population_limit, min_points=settings.broad_min_key_points,
             existing=tuple(q.question for q in kept), concurrency=concurrency,
-            tolerate=settings.continue_on_call_failure, rejected=rejected,
+            tolerate=settings.continue_on_call_failure, rejected=rejected, wording=settings.wording,
         )
         assign_stable_ids(broad, reserved={q.id for q in kept})
         csv_path, jsonl_path = write_questions(kept + broad, args.output)

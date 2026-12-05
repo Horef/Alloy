@@ -12,7 +12,7 @@ import json
 import logging
 import os
 
-from ..adapters import HttpChatbotAdapter, PERSONA_PREFIX
+from ..adapters import HttpChatbotAdapter
 from ..artifacts import (
     EvaluationCheckpoint, RunManifest, evaluation_fingerprint, atomic_write_text, file_sha256, input_inventory,
 )
@@ -24,6 +24,7 @@ from ..history import (
 from ..insights import generate_insights, insights_fingerprint, write_insights
 from ..io import read_questions, write_evaluations
 from ..labels import UNCLASSIFIED_TOPIC
+from ..wording import DEFAULT_WORDING
 from ..models import ChatbotResult, Outcome, PERSONA_DELIVERIES, SilverQuestion
 from ..report import write_report
 from ..retrieval import PassageLookup
@@ -183,14 +184,25 @@ def check_persona_delivery(questions: list[SilverQuestion], delivery: str | None
         raise ValueError("--user-line-field applies only with --persona-delivery user_line")
 
 
-def _persona_contract(questions: list[SilverQuestion], delivery: str | None, user_line_field: str | None) -> dict:
+def _wording_contract(settings) -> dict:
+    """The chatbot's placeholder answers decide which rows are chatbot errors, so a changed list is part of the
+    contract; the default list adds nothing, so runs of earlier configs stay comparable."""
+    if settings.wording.placeholder_answers == DEFAULT_WORDING.placeholder_answers:
+        return {}
+    digest = hashlib.sha256(json.dumps(settings.wording.placeholder_answers, ensure_ascii=False).encode()).hexdigest()
+    return {"placeholder_answers_sha256": digest}
+
+
+def _persona_contract(
+    questions: list[SilverQuestion], delivery: str | None, user_line_field: str | None, persona_prefix: str,
+) -> dict:
     """How the profile reaches the chatbot, part of the contract only when the set has personal questions, so
     runs of plain sets stay comparable with earlier ones."""
     if not any(question.persona_id for question in questions):
         return {}
     return {
         "persona_delivery": delivery, "user_line_field": user_line_field,
-        "persona_prefix_sha256": hashlib.sha256(PERSONA_PREFIX.encode()).hexdigest(),
+        "persona_prefix_sha256": hashlib.sha256(persona_prefix.encode()).hexdigest(),
     }
 
 
@@ -228,6 +240,7 @@ def _evaluate(args, settings) -> int:
         require_json_content_type=settings.chatbot_require_json_content_type,
         retry_deadline_seconds=settings.retry_deadline_seconds,
         persona_delivery=args.persona_delivery, user_line_field=args.user_line_field,
+        persona_prefix=settings.wording.persona_prefix, placeholder_answers=settings.wording.placeholder_answers,
     )
     with RunManifest(
         args.output, command=args.command, settings=settings,
@@ -255,6 +268,7 @@ def _evaluate(args, settings) -> int:
             "context_field": args.context_field,
             "header_names": sorted(request_headers), "deployment_id": args.deployment_id,
             "request_timeout_seconds": settings.request_timeout_seconds,
+            **_wording_contract(settings),
             "chatbot_max_retries": settings.chatbot_max_retries,
             "chatbot_pacing_seconds": settings.chatbot_pacing_seconds,
             "chatbot_retry_base_seconds": settings.chatbot_retry_base_seconds,
@@ -262,7 +276,8 @@ def _evaluate(args, settings) -> int:
             "chatbot_require_json_content_type": settings.chatbot_require_json_content_type,
             "retry_deadline_seconds": settings.retry_deadline_seconds,
             "max_concurrency": concurrency,
-            **_persona_contract(questions, args.persona_delivery, args.user_line_field),
+            **_persona_contract(questions, args.persona_delivery, args.user_line_field, settings.wording.persona_prefix),
+            **_wording_contract(settings),
         }
         manifest.data["evaluation_contract"] = contract
         records, resumed_count, checkpoint_path = _checkpointed_evaluation(
@@ -279,6 +294,7 @@ def _evaluate(args, settings) -> int:
                 judge_samples=settings.judge_samples, verify_model=settings.verify_target,
                 sample_on_unsupported_numbers=settings.judge_samples_numbers,
                 too_much_extraneous_claims=settings.too_much_extraneous_claims,
+                placeholder_answers=settings.wording.placeholder_answers,
             ), premade=False, contract=contract,
         )
         insights, insights_path = _optional_insights(
@@ -325,7 +341,7 @@ def _evaluate_file(args, settings) -> int:
     import_diagnostics = ImportDiagnostics()
     pairs = read_premade_results(
         args.results, sheet_name=args.sheet, columns=columns, progress_enabled=progress_enabled,
-        strict=args.strict, diagnostics=import_diagnostics,
+        strict=args.strict, diagnostics=import_diagnostics, placeholder_answers=settings.wording.placeholder_answers,
     )
     if settings.canonical_scoring == "exclude":
         pairs = [(question, result) for question, result in pairs if not question.anchor]
@@ -374,6 +390,7 @@ def _evaluate_file(args, settings) -> int:
             "max_answer_chars": settings.judge_max_answer_chars,
             "max_context_chars": settings.judge_max_context_chars,
             **_judge_evidence_contract(settings, judge_kb),
+            **_wording_contract(settings),
         }
         records, resumed_count, checkpoint_path = _checkpointed_evaluation(
             args, pairs, Evaluator(
@@ -388,7 +405,8 @@ def _evaluate_file(args, settings) -> int:
                 verify_evidence_chars=settings.judge_verify_evidence_chars,
                 judge_samples=settings.judge_samples, verify_model=settings.verify_target,
                 sample_on_unsupported_numbers=settings.judge_samples_numbers,
-            too_much_extraneous_claims=settings.too_much_extraneous_claims,
+                too_much_extraneous_claims=settings.too_much_extraneous_claims,
+                placeholder_answers=settings.wording.placeholder_answers,
             ), premade=True, contract=contract,
         )
         insights, insights_path = _optional_insights(

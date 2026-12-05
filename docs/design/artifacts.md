@@ -23,6 +23,7 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
   `progress.py` wraps progress bars so production runs can disable them.
 - **Supporting modules.** `history.py` loads earlier runs (evaluation records, insights only when
   their status file matches the records, and current prompts) for comparison and prompt revision.
-  `response_errors.py` recognizes the known "no summary" placeholder answer and computes bounded
-  retry delays shared by the Gemini client and the chatbot adapter. `labels.py` holds the Hebrew
+  `response_errors.py` recognizes the chatbot's placeholder answers (`wording.placeholder_answers`) and holds
+  the bounded retry delays and the retry loop shared by the model clients and the chatbot adapter. `wording.py`
+  is the leaf that holds the domain wording of the prompts and checks with its defaults (D81). `labels.py` holds the Hebrew
   labels and colors used in CSV and HTML outputs.

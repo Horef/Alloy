@@ -26,6 +26,7 @@ from .models import ChatbotResult, ExpectedBehavior, SilverQuestion, SourceRef
 from .progress import track
 from .question_ids import question_hash_id
 from .response_errors import placeholder_error
+from .wording import DEFAULT_WORDING
 from .validation import normalize_question_payload, parse_bool, validate_question_set
 from .io import csv_question_row, question_sources
 
@@ -185,12 +186,12 @@ def _safe_error(value: str, category: str = "stored_error") -> str:
     return f"{category}: {compact[:240]}" + ("…" if len(compact) > 240 else "")
 
 
-def _looks_like_error(answer: str, explicit_error: str) -> str:
+def _looks_like_error(answer: str, explicit_error: str, placeholder_answers: tuple[str, ...]) -> str:
     if explicit_error.strip():
         return _safe_error(explicit_error)
     if not answer.strip():
         return "Premade result contains an empty chatbot answer"
-    if error := placeholder_error(answer):
+    if error := placeholder_error(answer, placeholder_answers):
         return error
     normalized = answer.casefold()
     if "spike arrest violation" in normalized:
@@ -225,6 +226,7 @@ def read_premade_results(
     progress_enabled: bool = False,
     strict: bool = False,
     diagnostics: ImportDiagnostics | None = None,
+    placeholder_answers: tuple[str, ...] = DEFAULT_WORDING.placeholder_answers,
 ) -> list[tuple[SilverQuestion, ChatbotResult]]:
     suffix = path.suffix.lower()
     if suffix == ".xlsx":
@@ -301,7 +303,7 @@ def read_premade_results(
             metadata={"source_file": str(path), "source_sheet": source_name, "source_row": index, "original_id": external_id,
                       "id_source": "input_id" if usable_id else "question_text",
                       "reference_evidence_origin": "explicit_reference" if question.sources else "none"},
-            error=_looks_like_error(answer, explicit_error),
+            error=_looks_like_error(answer, explicit_error, placeholder_answers),
             persona_delivery=str(row.get("persona_delivery") or "").strip() if question.persona_id else "",
         )
         results.append((question, result))

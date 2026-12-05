@@ -132,7 +132,7 @@ def build_graph_bundle(
     cache extracts cache-missed documents in a thread pool. A supplied ``theme_vocabulary`` (pinned
     by a plan) is used instead of deriving one from the current corpus.
     """
-    builder = GraphBuilder(llm, settings.generation_target, progress_enabled)
+    builder = GraphBuilder(llm, settings.generation_target, progress_enabled, wording=settings.wording)
     chunks_by_document = group_chunks_by_document(chunks)
 
     # Theme layer: theme mode implies theme extraction. Build the controlled theme vocabulary once
@@ -143,7 +143,7 @@ def build_graph_bundle(
         chunks_by_document,
         model=settings.generation_target, transport=settings.gemini_transport,
         batch_chunks=settings.graph_extraction_batch_chunks,
-        implementation_sha256=signals_fingerprint(),
+        implementation_sha256=signals_fingerprint(settings.wording.entity_hint),
         extract=lambda document, doc_chunks: builder.extract_document_signals(
             document, doc_chunks, settings.graph_extraction_batch_chunks,
         ),

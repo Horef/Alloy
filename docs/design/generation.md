@@ -14,7 +14,7 @@ that extend or repair a reviewed set sit in mixins that the class inherits: `var
 (`generate_variations`, `regenerate_variations`), `broad.py` (`generate_broad`) and `reground.py`
 (`reground_one`, `verify_candidate_completeness`). A mixin uses `self._call`, `self._retriever` and
 the duplicate helpers of the base class and never imports `generator.py`, so the options type can
-stay there. The pure parts are plain modules: prompt text in `generation_prompts.py`, evidence
+stay there. The pure parts are plain modules: prompt text in `generation_prompts.py` (the domain words in it come from `wording.py`, D81), evidence
 selection and windows in `evidence.py`, `validate_candidate` in `grounding.py`, the duplicate index,
 anchors, ids and `merge_question_sets` in `question_sets.py`, and the quota allocation functions
 (`allocate_quotas`, `allocate_graph_quotas`, `allocate_type_targets`) in `quotas.py`. Window goals,

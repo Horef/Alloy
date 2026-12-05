@@ -30,6 +30,7 @@ from .models import (
     SourceRef,
 )
 from .question_sets import DuplicateIndex
+from .wording import DEFAULT_WORDING, Wording
 
 
 class BroadMixin:
@@ -47,6 +48,7 @@ class BroadMixin:
         concurrency: int = 1,
         tolerate: bool = False,
         rejected: Counter | None = None,
+        wording: Wording = DEFAULT_WORDING,
     ) -> list[SilverQuestion]:
         """Broad overview questions: corpus- and population-level ones from a map of all documents,
         plus one per topic from that topic's documents and chunk summaries.
@@ -61,6 +63,7 @@ class BroadMixin:
         requests: list[tuple] = [(
             "corpus", BROAD_CORPUS_RULES.format(
                 corpus_count=corpus_questions, population_limit=population_limit, min_points=min_points,
+                population_examples=wording.population_examples,
             ), corpus_map, corpus_ids, "",
         )] if corpus_questions or population_limit else []
         for topic in bundle.topics:
@@ -77,7 +80,10 @@ class BroadMixin:
         def run(request: tuple) -> list[SilverQuestion]:
             kind, rules, rendered_map, ids, topic_name = request
             batch = self._call(
-                BROAD_PROMPT.format(level_rules=rules, min_points=min_points, map=rendered_map),
+                BROAD_PROMPT.format(
+                    level_rules=rules, min_points=min_points, map=rendered_map,
+                    user_noun=wording.user_noun, broad_examples=wording.broad_examples(),
+                ),
                 BroadQuestionBatch, rejected=rejected, tolerate=tolerate,
             )
             produced: list[SilverQuestion] = []

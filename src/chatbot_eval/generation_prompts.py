@@ -114,7 +114,7 @@ Each source has kind "answerable" (with numbered reference_claims) or "boundary"
 base cannot answer it; boundary_kind says why).
 {mode_rules}
 == natural_user ==
-Write what a REAL soldier would type into a chat box: short, casual, a bit vague, about their own
+Write what a REAL {user_noun} would type into a chat box: short, casual, a bit vague, about their own
 situation -- not how a document, an officer, or an expert phrases it. Rules:
 - SHORT: usually 4-10 words, roughly a third of the source question's length. One sentence.
 - First person or a short situational opener: "אני...", "יש לי...", "עליתי דרגה, ...", "ילדתי ו...".
@@ -250,10 +250,10 @@ if the evidence supports no answer to this question, leave the corrected_* field
 """
 
 BROAD_PROMPT = """Real users of a knowledge-base chatbot often ask very general questions, e.g.
-"מה הזכויות שלי?" or "אני חייל בודד, מה מגיע לי?". Write such BROAD questions for the knowledge base
+{broad_examples}. Write such BROAD questions for the knowledge base
 summarized in the MAP below.
 {level_rules}
-Style: what a real soldier types into a chat box -- short (3-10 words), casual Hebrew, usually first
+Style: what a real {user_noun} types into a chat box -- short (3-10 words), casual Hebrew, usually first
 person; not an official or expert phrasing.
 For each question:
 - key_points: {min_points}-8 main areas a good overview answer names (a right, benefit, procedure, or
@@ -272,8 +272,7 @@ MAP:
 BROAD_CORPUS_RULES = """Write {corpus_count} question(s) with level=corpus: the broadest questions a user of
 this whole knowledge base asks (scope empty).
 Then write one question with level=population for EACH distinct population the documents explicitly
-address (for example lone soldiers, married soldiers, parents, combat soldiers, new immigrants,
-volunteers, soldiers with dietary needs), up to {population_limit}, asked by a member of that population;
+address (for example {population_examples}), up to {population_limit}, asked by a member of that population;
 set scope to the population name. A population qualifies when the documents describe at least
 {min_points} distinct things for it (they may come from one document); skip populations you are unsure about."""
 

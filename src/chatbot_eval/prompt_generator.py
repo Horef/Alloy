@@ -21,6 +21,7 @@ from .llm import StructuredLLM
 from .models import EvaluationInsights, EvaluationRecord, Outcome, PromptPackage, TopicCandidate
 from .report import build_summary
 from .response_errors import placeholder_error
+from .wording import DEFAULT_WORDING
 from .prompt_policy import POLICY_VERSION, assemble_prompt, response_policy, strip_policy
 
 logger = logging.getLogger(__name__)
@@ -188,7 +189,10 @@ def _prompt_context(chunks: list[Chunk], topics: list[TopicCandidate], max_chars
     return "".join(rendered)
 
 
-def _evaluation_history_context(records: list[EvaluationRecord], max_chars: int = 60_000) -> str:
+def _evaluation_history_context(
+    records: list[EvaluationRecord], max_chars: int = 60_000,
+    placeholder_answers: tuple[str, ...] = DEFAULT_WORDING.placeholder_answers,
+) -> str:
     if not records:
         return "Not supplied."
     summary = build_summary(records)
@@ -223,7 +227,7 @@ def _evaluation_history_context(records: list[EvaluationRecord], max_chars: int 
     buckets = defaultdict(lambda: defaultdict(deque))
     excluded_errors = 0
     for record in sorted(records, key=lambda r: (r.question.topic, r.question.id)):
-        if record.outcome in {Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR} or placeholder_error(record.result.answer):
+        if record.outcome in {Outcome.CHATBOT_ERROR, Outcome.JUDGE_ERROR} or placeholder_error(record.result.answer, placeholder_answers):
             excluded_errors += 1
             continue
         buckets[record.outcome][record.question.topic].append(record)
@@ -316,8 +320,10 @@ class SystemPromptGenerator:
         self, llm: StructuredLLM, model: str, *, document_context_chars: int = 100_000,
         evaluation_context_chars: int = 60_000, auxiliary_context_chars: int = 30_000,
         instruction_profile: str = "guided", answer_policy: str = "balanced",
+        placeholder_answers: tuple[str, ...] = DEFAULT_WORDING.placeholder_answers,
     ):
         self.llm, self.model = llm, model
+        self.placeholder_answers = placeholder_answers
         self.document_context_chars = document_context_chars
         self.evaluation_context_chars = evaluation_context_chars
         self.auxiliary_context_chars = auxiliary_context_chars
@@ -343,7 +349,7 @@ class SystemPromptGenerator:
         topic_data = json.dumps([topic.model_dump() for topic in topics], ensure_ascii=False)
         previous_records = previous_records or []
         improvement_mode = bool(previous_records or previous_insights or current_prompt.strip())
-        history_context = _evaluation_history_context(previous_records, self.evaluation_context_chars)
+        history_context = _evaluation_history_context(previous_records, self.evaluation_context_chars, self.placeholder_answers)
         insights_context, insight_ids = _insights_context(previous_insights, self.auxiliary_context_chars)
         current_prompt_context = _bounded_context(
             strip_policy(current_prompt) or "Not supplied.", self.auxiliary_context_chars,

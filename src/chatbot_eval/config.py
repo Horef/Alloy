@@ -11,13 +11,14 @@ import os
 import math
 import datetime as dt
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 
 from .models import CANONICAL_SCORING, GENERATION_MODES, THINKING_LEVELS, with_thinking
+from .wording import DEFAULT_WORDING, Wording
 
 
 # `direct`: Google Gemini API; `apigee`: Gemini through an API gateway; `openai`: any OpenAI-compatible
@@ -142,6 +143,7 @@ class Settings:
     judge_thinking_level: str = "low"
     verify_model: str = "gemini-4-neon"
     verify_thinking_level: str = ""
+    wording: Wording = DEFAULT_WORDING
 
     @property
     def conversion_target(self) -> str:
@@ -363,6 +365,7 @@ class Settings:
             errors.append("evaluation.max_concurrency must be positive")
         if self.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
             errors.append("runtime.log_level must be DEBUG, INFO, WARNING, or ERROR")
+        errors.extend(_wording_errors(self.wording))
         if errors:
             raise ValueError("Invalid configuration: " + "; ".join(errors))
         return self
@@ -409,6 +412,44 @@ REMOVED_KEYS = {
     "generation.filter_closed_book_answerable": "replaced by generation.closed_book_check (reject = true)",
     "generation.stable_question_ids": "removed (D80): question ids are always content-derived",
 }
+
+
+def _wording_errors(wording: Wording) -> list[str]:
+    errors = []
+    for item in fields(Wording):
+        value = getattr(wording, item.name)
+        if isinstance(value, tuple):
+            if any(not text.strip() for text in value):
+                errors.append(f"wording.{item.name} must not contain an empty text")
+        elif not value.strip():
+            errors.append(f"wording.{item.name} must not be empty")
+    if not wording.broad_example_questions:
+        errors.append("wording.broad_example_questions needs at least one question")
+    try:
+        wording.persona_prefix.format(user_info="", question="")
+    except (KeyError, IndexError, ValueError):
+        errors.append("wording.persona_prefix may use only {user_info} and {question}")
+    else:
+        if "{user_info}" not in wording.persona_prefix or "{question}" not in wording.persona_prefix:
+            errors.append("wording.persona_prefix must contain {user_info} and {question}")
+    return errors
+
+
+def _load_wording(data: dict[str, Any]) -> Wording:
+    """One `[wording]` key per `Wording` field, typed like its default; nothing is listed here (D81)."""
+    values = {}
+    for item in fields(Wording):
+        default = getattr(DEFAULT_WORDING, item.name)
+        value = _get(data, "wording", item.name, default)
+        if isinstance(default, tuple):
+            if not isinstance(value, (list, tuple)) or any(not isinstance(text, str) for text in value):
+                raise ValueError(f"wording.{item.name} must be a list of texts")
+            values[item.name] = tuple(value)
+        else:
+            if not isinstance(value, str):
+                raise ValueError(f"wording.{item.name} must be a text")
+            values[item.name] = value
+    return Wording(**values)
 
 
 def _get(data: dict[str, Any], section: str, key: str, default: Any) -> Any:
@@ -592,6 +633,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
             _get(data, "evaluation", "judge_samples_numbers", True), "evaluation.judge_samples_numbers",
         ),
         too_much_extraneous_claims=int(_get(data, "evaluation", "too_much_extraneous_claims", 3)),
+        wording=_load_wording(data),
     )
     unknown = data.unknown_keys()
     if unknown:

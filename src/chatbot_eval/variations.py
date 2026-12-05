@@ -22,6 +22,7 @@ from .models import (
     SilverQuestion,
     VariationBatch,
 )
+from .wording import DEFAULT_WORDING, Wording
 from .question_sets import (
     DuplicateIndex,
     assign_stable_ids,
@@ -80,6 +81,7 @@ class VariationsMixin:
         mode: str = "standard",
         existing_variants: tuple[SilverQuestion, ...] | list[SilverQuestion] = (),
         boundary_check: Callable[[str], bool] | None = None,
+        wording: Wording = DEFAULT_WORDING,
     ) -> list[SilverQuestion]:
         """Derive natural-user and ambiguous variants from canonical questions.
 
@@ -141,7 +143,7 @@ class VariationsMixin:
                 )
                 variation_batch = self._call(
                     VARIATION_PROMPT.format(
-                        count=missing_natural + missing_ambiguous, mode_rules=mode_rules,
+                        count=missing_natural + missing_ambiguous, mode_rules=mode_rules, user_noun=wording.user_noun,
                         natural_count=missing_natural, ambiguous_count=missing_ambiguous,
                         questions=rendered,
                         retry_feedback=render_retry_feedback(
@@ -225,6 +227,7 @@ class VariationsMixin:
         mode: str = "standard",
         keep_existing: bool = False,
         boundary_check: Callable[[str], bool] | None = None,
+        wording: Wording = DEFAULT_WORDING,
     ) -> tuple[list[SilverQuestion], dict]:
         """Regenerate only the derived variations on an existing silver set.
 
@@ -261,6 +264,7 @@ class VariationsMixin:
             mode=mode,
             existing_variants=retained,
             boundary_check=boundary_check,
+            wording=wording,
         )
         # Kept questions retain their IDs (a reviewed or regrounded question's content no longer
         # hashes to its ID); only the new variants get IDs, which must not collide with kept ones.

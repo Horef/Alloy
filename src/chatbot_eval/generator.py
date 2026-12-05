@@ -64,6 +64,7 @@ from .quotas import allocate_graph_quotas, allocate_type_targets, unsupported_ty
 from .reground import RegroundMixin
 from .retrieval import ChunkRetriever, Embedder, dot, embed_with_retry, unit_vector
 from .variations import VariationsMixin
+from .wording import DEFAULT_WORDING, Wording
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +131,8 @@ class GenerationOptions:
     broad_min_key_points: int = 3
     # Who the chatbot serves (free text); empty means no audience restriction in the prompts.
     audience: str = ""
+    # The domain words of the variation and broad prompts (config [wording]).
+    wording: Wording = DEFAULT_WORDING
     # Incremental regeneration: when set, only topics and evidence windows made of these chunks
     # (the new ones) generate questions; their neighbors are shown as context. See incremental.py.
     focus_chunk_ids: tuple[str, ...] = ()
@@ -534,6 +537,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                     text, chunks, evidence_limit=options.unanswerable_evidence_limit,
                     tolerate=options.continue_on_call_failure, rejected=rejected,
                 )) if options.verify_unanswerable else None,
+                wording=options.wording,
             )
             accepted.extend(variations)
         broad_questions: list[SilverQuestion] = []
@@ -543,6 +547,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                 population_limit=options.broad_population_limit, min_points=options.broad_min_key_points,
                 existing=tuple(q.question for q in accepted) + tuple(options.excluded_questions),
                 concurrency=options.concurrency, tolerate=options.continue_on_call_failure, rejected=rejected,
+                wording=options.wording,
             )
             accepted.extend(broad_questions)
             effective_max += len(broad_questions)

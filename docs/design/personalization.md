@@ -434,7 +434,7 @@ is part of the questions' content.
 
 **Delivery.** `HttpChatbotAdapter` gets `persona_delivery` and, for `user_line`, `user_line_field`. For a
 question with a `persona_id`: `user_line` posts `user_info` in the flat request property
-`user_line_field` next to the question; `prompt_prefix` prepends `adapters.PERSONA_PREFIX` ("details of the
+`user_line_field` next to the question; `prompt_prefix` prepends `wording.persona_prefix` ("details of the
 asking user ... the question ...") to the question text; `none` posts the bare question and is the
 control. A personal question with no strategy raises instead of being asked bare, and the strategy is
 stored on the result (`ChatbotResult.persona_delivery`). The evaluation contract carries the strategy,

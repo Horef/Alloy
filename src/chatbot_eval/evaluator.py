@@ -36,6 +36,7 @@ from .models import (
 from .persona_report import persona_verdict
 from .progress import track
 from .response_errors import placeholder_error
+from .wording import DEFAULT_WORDING
 from .retrieval import PassageLookup
 from .validation import validate_question_set
 
@@ -573,7 +574,9 @@ class Evaluator:
         claim_passages: int = 4, verify_false_claims: bool = True, verify_evidence_chars: int = 4000,
         judge_samples: int = 1, verify_model: str = "", sample_on_unsupported_numbers: bool = False,
         too_much_extraneous_claims: int = 0,
+        placeholder_answers: tuple[str, ...] = DEFAULT_WORDING.placeholder_answers,
     ):
+        self.placeholder_answers = placeholder_answers
         if (
             min(max_answer_chars, max_context_chars, max_concurrency, max_evidence_chars, verify_evidence_chars) < 1
             or kb_passages < 0 or claim_passages < 0
@@ -818,7 +821,7 @@ class Evaluator:
             raise ValueError(f"Result question_id {result.question_id!r} does not match {question.id!r}")
         result = result.model_copy(deep=True)
         if not result.error:
-            result.error = placeholder_error(result.answer) or (
+            result.error = placeholder_error(result.answer, self.placeholder_answers) or (
                 "empty_answer: chatbot returned no answer" if not result.answer.strip() else ""
             )
         if result.error:
