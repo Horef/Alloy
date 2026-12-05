@@ -1,6 +1,7 @@
 """Human-review commands: `review-export` writes the file a reviewer edits, `review-merge` rebuilds the set.
 
-Both are offline: they read and write question files and a run manifest and never call a model.
+Both are offline: they read and write question files and a run manifest and never call a model. `review-export` is the
+`stages.review` stage; `review-merge` is still a command function.
 """
 from __future__ import annotations
 
@@ -11,37 +12,22 @@ from ..artifacts import (
     RunManifest, input_inventory,
 )
 from ..io import read_questions, write_questions
-from ..review import MergeDiagnostics, merge_review_file, write_review_file
+from ..review import MergeDiagnostics, merge_review_file
+from ..stages.review import ReviewExportRequest, run_review_export
 
-from .common import (
-    Command, never,
-)
+from .common import Command, cli_progress, never, request_from_args
 
 logger = logging.getLogger(__name__)
 
 
 def _review_export(args, settings) -> int:
-    questions = read_questions(args.questions)
-    with RunManifest(
-        args.output, command=args.command, settings=settings, inputs=[args.questions],
-        parameters={"question_count": len(questions), "hebrew_columns": args.hebrew_columns, "name": args.name},
-    ) as manifest:
-        review_csv, review_md = write_review_file(
-            questions, args.output, hebrew_columns=args.hebrew_columns, basename=args.name,
-            include_anchors=args.include_anchors,
-        )
-        manifest.complete(
-            question_count=len(questions),
-            outputs=input_inventory([review_csv, review_md]),
-        )
-    exported = len(questions) if args.include_anchors else sum(not q.anchor for q in questions)
+    result = run_review_export(request_from_args(ReviewExportRequest, args), settings, cli_progress(args, settings))
     print(
-        f"Exported {exported} questions for human review"
-        + (f" ({len(questions) - exported} anchors shown as parent_question)" if exported < len(questions) else "")
-        + f".\nEdit this file: {review_csv}\nRead-only view: {review_md}\n"
+        f"Exported {result.exported_count} questions for human review"
+        + (f" ({result.anchors_hidden} anchors shown as parent_question)" if result.anchors_hidden else "")
+        + f".\nEdit this file: {result.review_csv}\nRead-only view: {result.review_md}\n"
         "After review, run 'review-merge' with the original silver file to rebuild the full technical set."
     )
-    logger.info("command_completed command=review-export question_count=%d output=%s", len(questions), args.output)
     return 0
 
 

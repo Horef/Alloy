@@ -48,6 +48,9 @@ Enforced by tests:
 - **Secrets never reach artifacts.** API keys come only from the environment and are removed from
   run manifests (`tests/test_artifacts.py`); logs carry counts and IDs, not content
   (`tests/test_llm.py` for quota logging).
+- **Every stage is a function of a typed request** (D91): `stages.run_<stage>(request, settings, progress)` returns a
+  JSON-serialisable result and writes the same outputs and manifest whoever calls it; the CLI only parses and prints
+  (`tests/test_stages.py`). Stages import no argparse (`pyproject.toml` forbid rule).
 - **Docs follow the code.** Every setting, CLI option and module is documented
   (`tests/test_docs_consistency.py`).
 
@@ -81,8 +84,9 @@ By convention (reviewed, not tested):
 19. [Known limitations](design/limitations.md)
 22. [Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `persona_report.py`)](design/personalization.md)
 23. [Judge calibration (`calibration.py`, `stats.py`)](design/calibration.md)
+24. [The service layer (`stages/`, `progress.py`)](design/service.md)
 
-Sections 22 and 23 were added after the split. Section 21, [References](design/references.md), lists the works cited as [R1], [R2], and so on.
+Sections 22 to 24 were added after the split. Section 21, [References](design/references.md), lists the works cited as [R1], [R2], and so on.
 Sections keep their original numbers, so "section 9" still means caching. The original section 20,
 the fixes made while this reference was written, is a dated record in
 [archive/architecture-review-fixes.md](archive/architecture-review-fixes.md).

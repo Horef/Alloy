@@ -1,11 +1,12 @@
 # src/chatbot_eval/commands/
 
-The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf). Look here when a command's behaviour, outputs or manifest change; `cli.py` only defines the parser, loads settings and dispatches through `COMMANDS` in `__init__.py`, and `common.py` holds the setup the commands share.
+The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf). The commands profile-check, personas, generate-personal, plan, generate, evaluate-file, review-export and convert-pdf only parse arguments into a request of `stages/`, call the stage and print its result; the rest still hold their logic here. Look here when a command's printed output or parser changes (a stage's behaviour, outputs or manifest are in `stages/`); `cli.py` only defines the parser, loads settings and dispatches through `COMMANDS` in `__init__.py`, and `common.py` holds the setup the commands share.
 
 ## Rules here
 
 - A command is a function `run(args, settings) -> int` registered in its module's `COMMANDS` as a `common.Command`; the table must name exactly the subcommands `cli.build_parser` defines (`tests/test_cli.py` checks).
-- Shared setup (model stack, call cache, corpus cache, embedder, graph bundle) lives in `common.py`; a command calls `open_llm` first, so a command that needs no model (`requires_api_key=never`) never builds a client.
+- A command that is a stage builds its request with `common.request_from_args` (each field takes the argument of the same name; rename in the call when they differ), runs the stage with `common.cli_progress` (the terminal bars) and prints from the result; it holds no logic of its own.
+- Shared setup (model stack, call cache, corpus cache, embedder, graph bundle) lives in `stages/common.py` and is re-exported by `common.py`; a command calls `open_llm` first, so a command that needs no model (`requires_api_key=never`) never builds a client.
 - Only `cli.py` imports this package (`tools/docmap.py check` enforces it), and commands never import `cli`.
 - Parser options, help text, outputs and manifest fields are part of the CLI contract: change them in the README table and `cli.py` together.
 
@@ -14,10 +15,10 @@ The command modules of the `chatbot-eval` CLI, one per command group: `generate.
 |---|---|---|
 | `__init__.py` | Command modules of the `chatbot-eval` CLI, one per command group, and the dispatch table. | `cli`, `test_cli` |
 | `calibration.py` | Judge-calibration commands: `calibration-export` draws the sample reviewers fill, `calibration-merge` scores the judge. | `commands` |
-| `common.py` | Setup shared by every command module: the command record, model stack, caches and the graph bundle. | `cli`, `commands`, `calibration`, `convert` (+8) |
-| `convert.py` | The `convert-pdf` command: PDFs to Markdown, locally and offline or Gemini-assisted. | `commands` |
-| `evaluate.py` | Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. | `commands`, `test_cli`, `test_wording` |
-| `generate.py` | Commands that build or extend a silver question set from the documents. | `commands`, `test_cli`, `test_planning`, `test_wording` |
+| `common.py` | Setup shared by the command modules: the command record and the progress consumer. | `cli`, `commands`, `calibration`, `convert` (+5) |
+| `convert.py` | The `convert-pdf` command: parses arguments into the `stages.convert` request, runs it and prints the result. | `commands` |
+| `evaluate.py` | Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. | `commands`, `test_cli` |
+| `generate.py` | Commands that build or extend a silver question set from the documents. | `commands`, `test_cli`, `test_wording` |
 | `personal.py` | Personalization commands: `profile-check`, `personas` and `generate-personal`. | `commands` |
 | `review.py` | Human-review commands: `review-export` writes the file a reviewer edits, `review-merge` rebuilds the set. | `commands` |
 <!-- docmap:end -->

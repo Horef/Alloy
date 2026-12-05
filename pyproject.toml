@@ -74,6 +74,11 @@ imports = ["chatbot_eval.cli"]
 reason = "cli.py is the only module that wires components together"
 
 [[tool.docmap.forbid]]
+source = "chatbot_eval.stages"
+imports = ["argparse"]
+reason = "a stage is a function of a typed request, so a website can call it; only the commands know argparse (D91)"
+
+[[tool.docmap.forbid]]
 source = "chatbot_eval"
 except = ["chatbot_eval.cli", "chatbot_eval.commands"]
 imports = ["chatbot_eval.commands"]

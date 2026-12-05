@@ -22,12 +22,12 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_cache.py` | Tests for cache.CorpusAnalysisCache: reuse, invalidation by content and fingerprints, and pruning. |  |
 | `test_calibration.py` | Tests for calibration: strata and allocation, the reviewer files, kappa, confusion matrix and weighted estimates. |  |
 | `test_cli.py` | End-to-end tests of cli commands with fake models: options, manifests, resume, merge and plans. |  |
-| `test_conditions.py` | Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas. |  |
+| `test_conditions.py` | Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas. | `test_stages` |
 | `test_config.py` | Tests for config.load_settings: defaults, transport keys, and rejection of invalid values. |  |
 | `test_contracts.py` | Tests for contracts.code_fingerprint (comments, docstrings and layout do not change it) and the import closure. |  |
 | `test_docs_consistency.py` | Guards that keep the documentation in step with the code. |  |
 | `test_documents.py` | Tests for documents.load_chunks: section locations and heading/paragraph-aware chunk boundaries. |  |
-| `test_evaluator.py` | Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. | `test_report`, `test_wording` |
+| `test_evaluator.py` | Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. | `test_report`, `test_stages`, `test_wording` |
 | `test_generator.py` | Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants. | `test_wording` |
 | `test_graph.py` | Tests for graph: Hebrew entity normalization, edges, entity and theme clustering, evidence walks. |  |
 | `test_graph_build.py` | Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels. |  |
@@ -39,10 +39,10 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_live_transports.py` | Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`). |  |
 | `test_llm.py` | Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media. |  |
 | `test_llm_providers.py` | Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory. |  |
-| `test_pdf_markdown.py` | Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification. |  |
+| `test_pdf_markdown.py` | Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification. | `test_stages` |
 | `test_persona_judging.py` | Tests for judging personal questions: the persona facts in the judge prompt and the wrong-persona outcome. |  |
 | `test_persona_report.py` | Tests for persona_report: personalization metrics by verdict class, delivery counts and the paired comparison. |  |
-| `test_personal_questions.py` | Tests of personal question building: verdict sides decided in code, clarify, rejections, round trips. |  |
+| `test_personal_questions.py` | Tests of personal question building: verdict sides decided in code, clarify, rejections, round trips. | `test_stages` |
 | `test_personas.py` | Tests of synthetic personas: pairwise coverage, determinism, derived targets, fake identifiers. |  |
 | `test_planning.py` | Tests for planning: information units, plan quotas and their binding to the graph, `plan` command. |  |
 | `test_profiles.py` | Tests of the profile schema: loading and validation, profile checks without values, derived fields. |  |
@@ -51,6 +51,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_results_io.py` | Tests for results_io: column aliases and overrides, error rows, metadata, per-row fingerprints. |  |
 | `test_retrieval.py` | Tests for retrieval: Hebrew prefix matching, BM25 weighting, dense fusion and embedding fallbacks. |  |
 | `test_review.py` | Tests for review: export columns, Hebrew headers, and the merge rules for edits and deletions. |  |
+| `test_stages.py` | Tests of the service layer: every stage run as a function (no argparse), its result, progress events and the registry. |  |
 | `test_stats.py` | Tests for stats: Wilson intervals, Cohen's kappa and weighted rates against hand-computed values. |  |
 | `test_topics.py` | Tests for topics.infer_topics: Hebrew labels per batch and harmonization across batches. |  |
 | `test_validation.py` | Tests for validation: derived reference claims and question-set invariants. |  |

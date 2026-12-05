@@ -10,59 +10,59 @@ symbols of the repo).
 - **`src/`** — Source root of the installable distribution (`chatbot-eval-poc` in `pyproject.toml`); it contains only the `chatbot_eval/` package.
   - **`src/chatbot_eval/`** — The `chatbot_eval` package: all of Alloy's code, one module per component, assembled into workflows only by the command modules in `commands/`, which `cli.py` dispatches to.
     - `__init__.py` — Standalone tools for chatbot question generation and evaluation. · imported by 1
-    - `adapters.py` — Chatbot adapters: the only way evaluation reaches a live chatbot. · imported by 4
+    - `adapters.py` — Chatbot adapters: the only way evaluation reaches a live chatbot. · imported by 5
     - `apportion.py` — Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. · imported by 5
-    - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 18
+    - `artifacts.py` — Run artifacts: atomic writes, resumable JSONL journals, and run manifests. · imported by 21
     - `broad.py` — Broad overview questions (corpus level and topic level) with a key-point support check. · imported by 1
     - `cache.py` — Content-addressed local cache for corpus analysis and other expensive stage outputs. · imported by 6
     - `calibration.py` — Judge calibration against human review: a stratified sample to review twice, then agreement and weighted estimates. · imported by 2
-    - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 10
+    - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 11
     - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 2
-    - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 11
-    - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 15
-    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 28
-    - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 5
+    - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 19
+    - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 16
+    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 29
+    - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 6
     - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
-    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 6
+    - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 7
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 16
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 5
     - `grounding.py` — Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. · imported by 3
     - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 21
-    - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 4
+    - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 5
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 3
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
-    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 13
+    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 17
     - `judge_prompts.py` — The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. · imported by 1
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 9
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
     - `metrics.py` — Evaluation metrics and run comparison: what a set of judged records says, and what changed since another run. · imported by 7
-    - `models.py` — Pydantic data contracts shared by every component. · imported by 60
+    - `models.py` — Pydantic data contracts shared by every component. · imported by 63
     - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
     - `persona_report.py` — Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
-    - `planning.py` — Heuristic sizing of a question set from what a knowledge base actually contains. · imported by 5
+    - `planning.py` — Heuristic sizing of a question set from what a knowledge base actually contains. · imported by 6
     - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 12
-    - `progress.py` — Progress bars (`track`) that show elapsed time and can be switched off with `--no-progress`. · imported by 7
+    - `progress.py` — Progress events (`ProgressEvent`) and the consumers of them: the terminal bar (`TqdmProgress`) is one, a website's callback another. · imported by 15
     - `prompt_generator.py` — Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. · imported by 3
     - `prompt_policy.py` — Versioned, model-independent behavioral guidance assembled outside the LLM. · imported by 5
     - `question_ids.py` — Stable question identity for saved-answer imports and for matching runs across id schemes. · imported by 3
-    - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 6
+    - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 7
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
     - `reground.py` — Repair of reviewed questions: completeness verification and fresh grounding. · imported by 1
-    - `report.py` — The Hebrew HTML report and the summary file written from judged records. · imported by 4
+    - `report.py` — The Hebrew HTML report and the summary file written from judged records. · imported by 5
     - `response_errors.py` — Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. · imported by 6
-    - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 4
+    - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 5
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
-    - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 4
+    - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 5
     - `rule_bars.py` — The similarity bars that decide when two extracted rules are one rule, as data with the values they were tuned to (D90). · imported by 6
     - `rule_conflicts.py` — Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). · imported by 4
     - `rule_dedup.py` — The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). · imported by 2
     - `rule_quotes.py` — Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). · imported by 2
-    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 9
+    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 10
     - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 5
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
@@ -71,12 +71,21 @@ symbols of the repo).
     - **`src/chatbot_eval/commands/`** — The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf).
       - `__init__.py` — Command modules of the `chatbot-eval` CLI, one per command group, and the dispatch table. · imported by 2
       - `calibration.py` — Judge-calibration commands: `calibration-export` draws the sample reviewers fill, `calibration-merge` scores the judge. · imported by 1
-      - `common.py` — Setup shared by every command module: the command record, model stack, caches and the graph bundle. · imported by 12
-      - `convert.py` — The `convert-pdf` command: PDFs to Markdown, locally and offline or Gemini-assisted. · imported by 1
-      - `evaluate.py` — Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. · imported by 3
-      - `generate.py` — Commands that build or extend a silver question set from the documents. · imported by 4
+      - `common.py` — Setup shared by the command modules: the command record and the progress consumer. · imported by 9
+      - `convert.py` — The `convert-pdf` command: parses arguments into the `stages.convert` request, runs it and prints the result. · imported by 1
+      - `evaluate.py` — Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. · imported by 2
+      - `generate.py` — Commands that build or extend a silver question set from the documents. · imported by 3
       - `personal.py` — Personalization commands: `profile-check`, `personas` and `generate-personal`. · imported by 1
       - `review.py` — Human-review commands: `review-export` writes the file a reviewer edits, `review-merge` rebuilds the set. · imported by 1
+    - **`src/chatbot_eval/stages/`** — The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend.
+      - `__init__.py` — The stages of Alloy as a service layer: typed requests, JSON-serialisable results, progress events, and a registry (D91). · imported by 1
+      - `base.py` — What every stage is made of: a typed request, a JSON-serialisable result, and the `Stage` record the registry lists. · imported by 6
+      - `common.py` — Setup shared by every stage: the model stack, the caches and the graph bundle. · imported by 10
+      - `convert.py` — The `convert-pdf` stage: PDFs to Markdown, locally and offline or Gemini-assisted (D91). · imported by 3
+      - `evaluate.py` — The `evaluate-file` stage and the evaluation helpers `evaluate` shares with it. · imported by 5
+      - `generate.py` — The `plan` and `generate` stages, and the helpers the other generation commands share. · imported by 5
+      - `personal.py` — The personalization stages: `profile-check`, `personas` and `generate-personal`. · imported by 3
+      - `review.py` — The `review-export` stage: the file a human reviewer edits, written from a silver question set. · imported by 3
 - **`tests/`** — The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval/`, plus `test_docs_consistency.py`, which keeps the README, `config.example.toml` and the design docs in step with the code.
   - `conftest.py` — Pytest hooks shared by every test: `live` tests run only when `-m live` selects them.
   - `test_adapters.py` — Tests for adapters.HttpChatbotAdapter: retries, deadlines, error categories and response checks.
@@ -84,12 +93,12 @@ symbols of the repo).
   - `test_cache.py` — Tests for cache.CorpusAnalysisCache: reuse, invalidation by content and fingerprints, and pruning.
   - `test_calibration.py` — Tests for calibration: strata and allocation, the reviewer files, kappa, confusion matrix and weighted estimates.
   - `test_cli.py` — End-to-end tests of cli commands with fake models: options, manifests, resume, merge and plans.
-  - `test_conditions.py` — Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas.
+  - `test_conditions.py` — Tests of profile rules: candidate validation, code-side evaluation, cached extraction, rule personas. · imported by 1
   - `test_config.py` — Tests for config.load_settings: defaults, transport keys, and rejection of invalid values.
   - `test_contracts.py` — Tests for contracts.code_fingerprint (comments, docstrings and layout do not change it) and the import closure.
   - `test_docs_consistency.py` — Guards that keep the documentation in step with the code.
   - `test_documents.py` — Tests for documents.load_chunks: section locations and heading/paragraph-aware chunk boundaries.
-  - `test_evaluator.py` — Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. · imported by 2
+  - `test_evaluator.py` — Tests for evaluator: the classify outcome matrix, fixed-claim recounting, and Evaluator runs. · imported by 3
   - `test_generator.py` — Tests for generator: quotas, evidence windows, candidate validation, optional checks and variants. · imported by 1
   - `test_graph.py` — Tests for graph: Hebrew entity normalization, edges, entity and theme clustering, evidence walks.
   - `test_graph_build.py` — Tests for graph_build: per-document signal extraction, theme vocabulary and tagging, topic labels.
@@ -101,10 +110,10 @@ symbols of the repo).
   - `test_live_transports.py` — Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`).
   - `test_llm.py` — Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media.
   - `test_llm_providers.py` — Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory.
-  - `test_pdf_markdown.py` — Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification.
+  - `test_pdf_markdown.py` — Tests for pdf_markdown: bidi line order, columns, structure, OCR reporting, Gemini verification. · imported by 1
   - `test_persona_judging.py` — Tests for judging personal questions: the persona facts in the judge prompt and the wrong-persona outcome.
   - `test_persona_report.py` — Tests for persona_report: personalization metrics by verdict class, delivery counts and the paired comparison.
-  - `test_personal_questions.py` — Tests of personal question building: verdict sides decided in code, clarify, rejections, round trips.
+  - `test_personal_questions.py` — Tests of personal question building: verdict sides decided in code, clarify, rejections, round trips. · imported by 1
   - `test_personas.py` — Tests of synthetic personas: pairwise coverage, determinism, derived targets, fake identifiers.
   - `test_planning.py` — Tests for planning: information units, plan quotas and their binding to the graph, `plan` command.
   - `test_profiles.py` — Tests of the profile schema: loading and validation, profile checks without values, derived fields.
@@ -113,6 +122,7 @@ symbols of the repo).
   - `test_results_io.py` — Tests for results_io: column aliases and overrides, error rows, metadata, per-row fingerprints.
   - `test_retrieval.py` — Tests for retrieval: Hebrew prefix matching, BM25 weighting, dense fusion and embedding fallbacks.
   - `test_review.py` — Tests for review: export columns, Hebrew headers, and the merge rules for edits and deletions.
+  - `test_stages.py` — Tests of the service layer: every stage run as a function (no argparse), its result, progress events and the registry.
   - `test_stats.py` — Tests for stats: Wilson intervals, Cohen's kappa and weighted rates against hand-computed values.
   - `test_topics.py` — Tests for topics.infer_topics: Hebrew labels per batch and harmonization across batches.
   - `test_validation.py` — Tests for validation: derived reference claims and question-set invariants.
@@ -136,20 +146,21 @@ symbols of the repo).
 
 ## Most imported modules (change with care)
 
-- `chatbot_eval.models` — imported by 60
-- `chatbot_eval.documents` — imported by 28
+- `chatbot_eval.models` — imported by 63
+- `chatbot_eval.documents` — imported by 29
 - `chatbot_eval.hebrew_text` — imported by 21
+- `chatbot_eval.artifacts` — imported by 21
 - `chatbot_eval.llm` — imported by 19
-- `chatbot_eval.artifacts` — imported by 18
+- `chatbot_eval.config` — imported by 19
+- `chatbot_eval.io` — imported by 17
 - `chatbot_eval.graph` — imported by 16
-- `chatbot_eval.contracts` — imported by 15
-- `chatbot_eval.wording` — imported by 13
-- `chatbot_eval.io` — imported by 13
-- `docmap.ctx` — imported by 12
+- `chatbot_eval.contracts` — imported by 16
+- `chatbot_eval.progress` — imported by 15
 
 ## Enforced import boundaries
 
 - `chatbot_eval` must not import `google` at module level (except in `chatbot_eval.llm`): only llm.py talks to the Gemini SDK; other modules depend on the StructuredLLM protocol, so they run with fakes
 - `chatbot_eval` must not import `boto3`, `botocore` at module level (except in `chatbot_eval.llm_providers`): boto3 is an optional extra; only llm_providers.py imports it, lazily, when transport = bedrock
 - `chatbot_eval` must not import `chatbot_eval.cli` at module level: cli.py is the only module that wires components together
+- `chatbot_eval.stages` must not import `argparse` at module level: a stage is a function of a typed request, so a website can call it; only the commands know argparse (D91)
 - `chatbot_eval` must not import `chatbot_eval.commands` at module level (except in `chatbot_eval.cli`, `chatbot_eval.commands`): only cli.py imports the command modules, through the commands.COMMANDS dispatch table

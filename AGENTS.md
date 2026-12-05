@@ -86,7 +86,7 @@ against this table before committing, and update docs in the same commit as the 
 | Change | Also update |
 |---|---|
 | Add or rename a setting | `Settings` and `validate`, `config.example.toml`, README parameter table (*guarded*) |
-| Add a CLI command or option | README table for that command (*guarded*) |
+| Add a CLI command or option | README table for that command; a stage command also its request field (*guarded*) |
 | Add a module | Its docstring, README code map and a `docs/design/` file (*guarded*) |
 | Add a folder with code | Its `README.md` purpose paragraph, first sentence standalone (*guarded*) |
 | Add, move, rename or delete files | `python tools/docmap.py update` (*guarded*) |

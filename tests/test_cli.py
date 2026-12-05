@@ -7,6 +7,7 @@ import pytest
 
 from chatbot_eval import cli
 from chatbot_eval.commands import common, evaluate as evaluate_cmd, generate as generate_cmd
+from chatbot_eval.stages import common as stages_common, evaluate as evaluate_stage, generate as generate_stage
 from chatbot_eval.artifacts import RunManifest
 from chatbot_eval.config import load_settings
 from chatbot_eval.documents import Chunk
@@ -44,12 +45,12 @@ def test_theme_graph_build_tags_themes_without_reextracting_and_reuses_cache(tmp
     settings = load_settings(config, require_api_key=False)
     chunks = [Chunk("a#1", "a.md", "d", "alpha"), Chunk("b#1", "b.md", "d", "beta")]
 
-    bundle = common.build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
+    bundle = stages_common.build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
     assert {node.theme for node in bundle.graph.nodes} == {"שכר"}
     assert calls.count("NodeSignalsBatch") == 2 and calls.count("ThemeAssignmentBatch") == 2
 
     calls.clear()
-    common.build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
+    stages_common.build_graph_bundle(chunks, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False)
     assert calls == []
     assert bundle.theme_vocabulary == [{"name": "שכר", "description": "d"}]
 
@@ -58,7 +59,7 @@ def test_theme_graph_build_tags_themes_without_reextracting_and_reuses_cache(tmp
     calls.clear()
     edited = [chunks[0], Chunk("b#1", "b.md", "d", "beta, edited")]
     pinned = ThemeVocabulary.model_validate({"themes": bundle.theme_vocabulary})
-    rebuilt = common.build_graph_bundle(
+    rebuilt = stages_common.build_graph_bundle(
         edited, CorpusAnalysisCache(tmp_path / "cache"), settings, FakeLLM(), False, theme_vocabulary=pinned,
     )
     assert "ThemeVocabulary" not in calls
@@ -70,17 +71,17 @@ def test_optional_insights_returns_written_artifact(tmp_path, monkeypatch):
     expected = EvaluationInsights(
         executive_summary="סיכום", strengths=[], issues=[], methodology_note="שיטה",
     )
-    monkeypatch.setattr(evaluate_cmd, "generate_insights", lambda records, llm, model, **kwargs: expected)
-    args = Namespace(generate_insights=True, output=tmp_path)
+    monkeypatch.setattr(evaluate_stage, "generate_insights", lambda records, llm, model, **kwargs: expected)
 
     class Cache:
         def load_insights(self, records, **kwargs):
             return kwargs["discover"]()
 
     settings = SimpleNamespace(gemini_transport="direct", insights_max_prompt_chars=80_000)
-    insights, path = evaluate_cmd._optional_insights(
-        args, [], object(), "model", cache=Cache(), settings=settings,
+    insights, path, status = evaluate_stage.optional_insights(
+        tmp_path, True, [], object(), "model", cache=Cache(), settings=settings,
     )
+    assert status["status"] == "generated"
 
     assert insights == expected
     assert path == tmp_path / "evaluation_insights.json"
@@ -102,7 +103,7 @@ def test_graph_topics_are_projected_to_topic_candidates_for_prompt_generation():
     from chatbot_eval.graph import GraphBundle, GraphTopic, KnowledgeGraph
 
     bundle = GraphBundle(KnowledgeGraph([], []), [GraphTopic("שכר", "d", 3, ["a#1", "a#2"])])
-    [candidate] = generate_cmd._graph_topics_as_candidates(bundle)
+    [candidate] = generate_stage.graph_topics_as_candidates(bundle)
     assert (candidate.name, candidate.importance, candidate.source_ids) == ("שכר", 3, ["a#1", "a#2"])
 
 
@@ -233,15 +234,15 @@ def test_persona_delivery_options_have_no_default_and_a_personal_set_needs_one()
 
     plain = SilverQuestion(id="Q1", topic="t", question="ש", expected_answer="א")
     personal = plain.model_copy(update={"id": "Q2", "persona_id": "P1"})
-    evaluate_cmd.check_persona_delivery([plain], None, None)
-    evaluate_cmd.check_persona_delivery([plain, personal], "none", None)
-    evaluate_cmd.check_persona_delivery([plain, personal], "user_line", "userInfo")
+    evaluate_stage.check_persona_delivery([plain], None, None)
+    evaluate_stage.check_persona_delivery([plain, personal], "none", None)
+    evaluate_stage.check_persona_delivery([plain, personal], "user_line", "userInfo")
     with pytest.raises(ValueError, match="--persona-delivery"):
-        evaluate_cmd.check_persona_delivery([plain, personal], None, None)
+        evaluate_stage.check_persona_delivery([plain, personal], None, None)
     with pytest.raises(ValueError, match="--user-line-field"):
-        evaluate_cmd.check_persona_delivery([plain, personal], "user_line", None)
+        evaluate_stage.check_persona_delivery([plain, personal], "user_line", None)
     with pytest.raises(ValueError, match="--user-line-field"):
-        evaluate_cmd.check_persona_delivery([plain], "prompt_prefix", "userInfo")
+        evaluate_stage.check_persona_delivery([plain], "prompt_prefix", "userInfo")
 
 
 def test_report_passes_evaluation_contracts_to_comparison(tmp_path, monkeypatch):
@@ -289,7 +290,7 @@ def test_cache_directory_cannot_be_inside_documents(tmp_path):
     settings = SimpleNamespace(cache_directory="unused", cache_enabled=True)
 
     with pytest.raises(ValueError, match="outside --documents"):
-        common.make_analysis_cache(args, settings)
+        stages_common.make_analysis_cache(args, settings)
 
 
 def test_resume_can_retry_only_checkpointed_errors(tmp_path):
@@ -325,14 +326,14 @@ def test_resume_can_retry_only_checkpointed_errors(tmp_path):
     args = Namespace(
         checkpoint=None, output=tmp_path, resume=False, retry_errors=False,
     )
-    evaluate_cmd._checkpointed_evaluation(
+    evaluate_stage.checkpointed_evaluation(
         args, items, Evaluator(Outcome.JUDGE_ERROR, "captured chatbot answer"),
         premade=False, contract={"judge": "v1"},
     )
     args.resume = True
     args.retry_errors = True
     retry = Evaluator(Outcome.CORRECT_ANSWER)
-    records, resumed, _ = evaluate_cmd._checkpointed_evaluation(
+    records, resumed, _ = evaluate_stage.checkpointed_evaluation(
         args, items, retry, premade=False, contract={"judge": "v1"},
     )
 
@@ -391,10 +392,10 @@ def test_generate_persists_diagnostics_and_inventories_them_in_manifest(tmp_path
             return [], bundle.topics
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *args, **kwargs: Cache())
-    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *args, **kwargs: GraphBundle(KnowledgeGraph([], []), []))
-    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_stage, "make_analysis_cache", lambda *args, **kwargs: Cache())
+    monkeypatch.setattr(generate_stage, "build_graph_bundle", lambda *args, **kwargs: GraphBundle(KnowledgeGraph([], []), []))
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
 
     assert cli.main([
         "--config", str(config), "generate", "--documents", str(documents),
@@ -434,7 +435,7 @@ def test_revary_regenerates_only_variations(tmp_path, monkeypatch):
             ])
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: VarLLM())
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: VarLLM())
 
     assert cli.main([
         "--config", str(config), "revary", "--questions", str(jsonl_path),
@@ -492,10 +493,10 @@ def test_generate_merge_into_appends_to_existing_set(tmp_path, monkeypatch):
             return list(generated), bundle.topics
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *a, **k: object())
-    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *a, **k: Cache())
-    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
-    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(stages_common, "build_llm", lambda *a, **k: object())
+    monkeypatch.setattr(generate_stage, "make_analysis_cache", lambda *a, **k: Cache())
+    monkeypatch.setattr(generate_stage, "build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
 
     assert cli.main([
         "--config", str(config), "generate", "--documents", str(documents),
@@ -556,10 +557,10 @@ def _incremental_setup(tmp_path, monkeypatch, old_chunks, new_chunks):
         raise AssertionError("no new chunks, so no graph and no generation")
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *a, **k: object())
-    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *a, **k: Cache())
-    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
-    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(stages_common, "build_llm", lambda *a, **k: object())
+    monkeypatch.setattr(generate_stage, "make_analysis_cache", lambda *a, **k: Cache())
+    monkeypatch.setattr(generate_stage, "build_graph_bundle", lambda *a, **k: GraphBundle(KnowledgeGraph([], []), []))
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
     argv = [
         "--config", str(config), "generate", "--documents", str(documents), "--output", str(tmp_path / "out"),
         "--max-questions", "2", "--merge-into", str(merge_target), "--incremental",
@@ -592,7 +593,7 @@ def test_generate_incremental_without_new_chunks_only_marks_and_skips_generation
     # The only change is that the first paragraph disappeared: nothing is new, one question is stale.
     new = [Chunk("a#chunk-1", "a.md", "d", "המדיניות חלה מחר על כולם")]
     argv, seen, must_not_build = _incremental_setup(tmp_path, monkeypatch, old, new)
-    monkeypatch.setattr(generate_cmd, "build_graph_bundle", must_not_build)
+    monkeypatch.setattr(generate_stage, "build_graph_bundle", must_not_build)
 
     assert cli.main(argv) == 0
 
@@ -624,8 +625,8 @@ def test_generate_rejects_plan_with_topic_before_building_the_graph(tmp_path, mo
         raise AssertionError("the graph must not be built for an invalid argument combination")
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(generate_cmd, "build_graph_bundle", must_not_build)
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_stage, "build_graph_bundle", must_not_build)
     with pytest.raises(ValueError, match="do not combine them with --topic"):
         cli.main([
             "--config", str(config), "generate", "--documents", str(documents),
@@ -672,10 +673,10 @@ def test_generate_with_plan_reuses_the_plans_theme_vocabulary(tmp_path, monkeypa
         return GraphBundle(KnowledgeGraph([], []), [])
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
-    monkeypatch.setattr(generate_cmd, "make_analysis_cache", lambda *args, **kwargs: Cache())
-    monkeypatch.setattr(generate_cmd, "build_graph_bundle", build)
-    monkeypatch.setattr(generate_cmd, "SilverSetGenerator", Generator)
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_stage, "make_analysis_cache", lambda *args, **kwargs: Cache())
+    monkeypatch.setattr(generate_stage, "build_graph_bundle", build)
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
     assert cli.main([
         "--config", str(config), "generate", "--documents", str(documents),
         "--output", str(tmp_path / "out"), "--plan", str(plan_path),
@@ -689,14 +690,14 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
     config = tmp_path / "config.toml"
     config.write_text('[gemini]\nverify_model = "m-strong"\nverify_thinking_level = "high"\n', encoding="utf-8")
     settings = load_settings(config, require_api_key=False)
-    assert evaluate_cmd._judge_evidence_contract(settings, None)["verify_model"] == "m-strong#thinking=high"
+    assert evaluate_stage.judge_evidence_contract(settings, None)["verify_model"] == "m-strong#thinking=high"
     # The levels of the other roles are part of what the Evaluator and generators are called with.
     assert settings.judge_target == "gemini-4-hydrogen#thinking=low"
 
     from dataclasses import replace
 
     unused = replace(settings, judge_verify_false_claims=False, judge_samples=1)
-    assert evaluate_cmd._judge_evidence_contract(unused, None)["verify_model"] == ""
+    assert evaluate_stage.judge_evidence_contract(unused, None)["verify_model"] == ""
 
     base = dict(
         claim_assessments=[], required_points_total=0, answer_points_addressed=0, answer_points_correct=0,
@@ -713,7 +714,7 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
         )
         for i, (v, samples, errors) in enumerate([("m-strong#thinking=high", 2, []), ("", 1, []), ("m-strong#thinking=high", 3, ["504"])])
     ]
-    totals = evaluate_cmd._judge_sample_totals(records)
+    totals = evaluate_stage.judge_sample_totals(records)
     assert totals["verification_models"] == ["m-strong#thinking=high"]
     assert totals["judge_mode"] == ["claim_union"]
     assert (totals["judge_sample_rows"], totals["judge_sample_calls"], totals["judge_sample_errors"]) == (2, 3, 1)
@@ -722,8 +723,8 @@ def test_evaluation_contract_and_manifest_carry_the_verify_model(tmp_path):
         question=SilverQuestion(id="Q9", topic="t", question="q", expected_answer="a"),
         result=ChatbotResult(question_id="Q9", answer="x"), outcome=Outcome.CORRECT_ANSWER, scores=JudgeScores(**base),
     )
-    assert evaluate_cmd._judge_sample_totals([old])["judge_mode"] == ["second_vote"]
-    assert evaluate_cmd._judge_sample_totals(records + [old])["judge_mode"] == ["claim_union", "second_vote"]
-    contract = evaluate_cmd._judge_evidence_contract(settings, None)
+    assert evaluate_stage.judge_sample_totals([old])["judge_mode"] == ["second_vote"]
+    assert evaluate_stage.judge_sample_totals(records + [old])["judge_mode"] == ["claim_union", "second_vote"]
+    contract = evaluate_stage.judge_evidence_contract(settings, None)
     assert contract["judge_samples"] == 2 and contract["judge_samples_numbers"] is True and "second_vote" not in contract
-    assert evaluate_cmd._judge_evidence_contract(replace(settings, judge_samples=1), None)["judge_samples_numbers"] is False
+    assert evaluate_stage.judge_evidence_contract(replace(settings, judge_samples=1), None)["judge_samples_numbers"] is False

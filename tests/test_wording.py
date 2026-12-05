@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from chatbot_eval import cli
-from chatbot_eval.commands import common, generate as generate_cmd
+from chatbot_eval.commands import generate as generate_cmd
+from chatbot_eval.stages import common as stages_common
 from chatbot_eval.config import load_settings
 from chatbot_eval.documents import Chunk
 from chatbot_eval.generator import SilverSetGenerator
@@ -146,7 +147,7 @@ def test_generate_prompt_takes_name_and_audience_from_config_unless_given(tmp_pa
 
     bundle = GraphBundle(KnowledgeGraph([], []), [GraphTopic("תנאי שירות", "d", 3, ["a.md#chunk-1"])])
     monkeypatch.setenv("GEMINI_API_KEY", "key")
-    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: object())
     monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *args, **kwargs: bundle)
     monkeypatch.setattr(generate_cmd, "SystemPromptGenerator", FakeGenerator)
     config = tmp_path / "config.toml"
@@ -161,7 +162,7 @@ def test_generate_prompt_takes_name_and_audience_from_config_unless_given(tmp_pa
 
 
 def test_only_a_non_default_placeholder_list_enters_the_evaluation_contract(tmp_path):
-    from chatbot_eval.commands.evaluate import _persona_contract, _wording_contract
+    from chatbot_eval.stages.evaluate import persona_contract as _persona_contract, wording_contract as _wording_contract
 
     assert _wording_contract(_settings(tmp_path)) == {}
     changed = _settings(tmp_path, '[wording]\nplaceholder_answers = ["אין תשובה"]\n')

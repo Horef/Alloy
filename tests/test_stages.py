@@ -1,0 +1,309 @@
+"""Tests of the service layer: every stage run as a function (no argparse), its result, progress events and the registry."""
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+from chatbot_eval import cli
+from chatbot_eval.config import load_settings
+from chatbot_eval.io import read_questions, write_questions
+from chatbot_eval.models import (
+    ClaimAssessment, ClusterLabel, GraphTopicLabel, GraphTopicLabelBatch, JudgeResponse, NodeSignals, NodeSignalsBatch,
+    QuestionForm, SilverQuestion, ThemeAssignment, ThemeAssignmentBatch, ThemeVocabulary,
+)
+from chatbot_eval.progress import ProgressEvent, TqdmProgress, note, reporting, track
+from chatbot_eval.rules import RuleBatch
+from chatbot_eval.stages import STAGES, common as stages_common, describe_stages, generate as generate_stage
+from chatbot_eval.stages.convert import ConvertPdfRequest, run_convert_pdf
+from chatbot_eval.stages.evaluate import EvaluateFileRequest, run_evaluate_file
+from chatbot_eval.stages.generate import GenerateRequest, PlanRequest, run_generate, run_plan
+from chatbot_eval.stages.personal import (
+    GeneratePersonalRequest, PersonasRequest, ProfileCheckRequest, run_generate_personal, run_personas, run_profile_check,
+)
+from chatbot_eval.stages.review import ReviewExportRequest, run_review_export
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_conditions import TEXT, _candidate, _schema  # noqa: E402
+from test_evaluator import scores  # noqa: E402
+from test_personal_questions import DRAFT  # noqa: E402
+
+
+class Router:
+    """A fake model that answers every call the stages make, by the schema asked for."""
+
+    def __init__(self):
+        self.schemas: list[str] = []
+
+    def generate(self, prompt, schema, model, **kwargs):
+        self.schemas.append(schema.__name__)
+        ids = re.findall(r"\[chunk_id: (.*?)\]", prompt)
+        if schema is NodeSignalsBatch:
+            return NodeSignalsBatch(signals=[NodeSignals(chunk_id=i, entities=["e"], keyphrases=["k"], summary=f"s {i}") for i in ids])
+        if schema is ThemeVocabulary:
+            return ThemeVocabulary(themes=[GraphTopicLabel(name="שכר", description="d")])
+        if schema is ThemeAssignmentBatch:
+            return ThemeAssignmentBatch(assignments=[ThemeAssignment(chunk_id=i, theme="שכר") for i in ids])
+        if schema is GraphTopicLabelBatch:
+            numbers = [int(n) for n in re.findall(r"CLUSTER (\d+)", prompt)]
+            return GraphTopicLabelBatch(labels=[ClusterLabel(cluster=n, name=f"נושא {n}", description="d") for n in numbers])
+        if schema is RuleBatch:
+            return RuleBatch(rules=[_candidate()])
+        if schema is JudgeResponse:
+            return JudgeResponse.model_validate(scores(required=1, addressed=1, correct=1).model_copy(update={
+                "claim_assessments": [ClaimAssessment(claim_id="C001", addressed=True, correct=True)],
+            }).model_dump())
+        return DRAFT  # the personal-question draft
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """Documents, a config and a profile schema in a folder, and the model faked everywhere."""
+    router = Router()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: router)
+    documents = tmp_path / "docs"
+    documents.mkdir()
+    (documents / "a.md").write_text(TEXT + "\n\nמידע על תנאי שירות והטבות.", encoding="utf-8")
+    (documents / "b.md").write_text("חייל בקבע זכאי לדיור. מידע על שכר וחופשות.", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text('[runtime]\nprogress_enabled = false\n[personalization]\nas_of = "2026-10-27"\n', encoding="utf-8")
+    schema = tmp_path / "schema.json"
+    schema.write_text(_schema().model_dump_json(), encoding="utf-8")
+    events: list[ProgressEvent] = []
+    return type("World", (), {
+        "tmp": tmp_path, "docs": documents, "config": config, "schema": schema, "router": router, "events": events,
+        "settings": load_settings(config, require_api_key=False),
+    })
+
+
+def _json_ready(result) -> dict:
+    """A result survives a JSON round trip: that is what a website stores and returns."""
+    return json.loads(result.model_dump_json())
+
+
+def _stage_events(events: list[ProgressEvent], stage: str) -> list[ProgressEvent]:
+    return [event for event in events if event.stage == stage and event.step == "stage"]
+
+
+def test_profile_check_summarises_the_schema_and_flags_a_bad_profile(world):
+    clean = run_profile_check(ProfileCheckRequest(schema_path=world.schema), None, world.events.append)
+    assert clean.ok and clean.field_count == len(_schema().fields) and clean.profile_path is None
+    assert "-" in clean.groups or clean.groups  # fields are listed by group
+    assert [event.message for event in _stage_events(world.events, "profile-check")] == ["started", "finished"]
+    profile = world.tmp / "profile.json"
+    profile.write_text(json.dumps({"kind": "לא ברשימה", "bogus": 1}), encoding="utf-8")
+    checked = run_profile_check(ProfileCheckRequest(schema_path=world.schema, profile=profile, as_of="2026-10-27"))
+    assert not checked.ok and checked.errors and "bogus" in checked.unknown_fields and checked.as_of == "2026-10-27"
+    assert _json_ready(checked)["ok"] is False
+    with pytest.raises(ValueError, match="must be a JSON object"):
+        profile.write_text("[1]", encoding="utf-8")
+        run_profile_check(ProfileCheckRequest(schema_path=world.schema, profile=profile))
+
+
+def test_personas_writes_the_files_and_reports_coverage(world):
+    result = run_personas(PersonasRequest(schema_path=world.schema, output=world.tmp / "p", as_of="2026-10-27"))
+    assert result.persona_count > 0 and result.pairs_covered <= result.pairs_total
+    assert result.personas_path.exists() and result.summary_path.exists()
+    assert json.loads(result.summary_path.read_text(encoding="utf-8"))["value_pairs_covered"]["total"] == result.pairs_total
+    assert _json_ready(result)["persona_count"] == result.persona_count
+    with pytest.raises(ValueError, match="--max-personas must be positive"):
+        run_personas(PersonasRequest(schema_path=world.schema, output=world.tmp / "p", max_personas=0))
+
+
+def test_generate_personal_returns_counts_paths_and_diagnostics(world):
+    request = GeneratePersonalRequest(
+        documents=world.docs, output=world.tmp / "gp", profile_schema=world.schema, config_dir=world.config.parent,
+    )
+    result = run_generate_personal(request, world.settings, world.events.append)
+    assert result.rule_count == 1 and result.question_count > 0 and result.model_calls == result.diagnostics["rules"]["llm_calls"] == 2
+    assert result.questions_jsonl.exists() and result.rules_path.exists()
+    assert result.diagnostics["questions"]["rejected"] == {}  # every skip and rejection is in the diagnostics
+    assert len(read_questions(result.questions_jsonl)) == result.question_count
+    assert json.loads((world.tmp / "gp" / "run_manifest.json").read_text(encoding="utf-8"))["command"] == "generate-personal"
+    notes = [event.step for event in world.events if event.message not in ("", "started", "finished") and event.step != "stage"]
+    assert "Extracting rules" in notes
+    assert _json_ready(result)["rule_count"] == 1
+    with pytest.raises(ValueError, match="needs --profile-schema"):
+        run_generate_personal(GeneratePersonalRequest(documents=world.docs, output=world.tmp / "x"), world.settings)
+
+
+def test_plan_returns_the_plan_and_writes_it(world):
+    result = run_plan(PlanRequest(documents=world.docs, output=world.tmp / "plan", config_dir=world.tmp), world.settings, world.events.append)
+    assert result.plan_path.exists() and result.plan.totals["total"] > 0 and result.plan.topics
+    assert json.loads(result.plan_path.read_text(encoding="utf-8"))["totals"] == result.plan.totals
+    # The graph-building loops reported progress through the callback: the bars of the CLI are one consumer of these.
+    steps = {event.step for event in world.events if event.stage == "plan"}
+    assert "Reading documents" in steps and "stage" in steps
+    assert any(event.done and event.total for event in world.events if event.step == "Reading documents")
+    assert _json_ready(result)["plan"]["totals"] == result.plan.totals
+
+
+def _stub_generator(monkeypatch):
+    class Generator:
+        def __init__(self, *args, **kwargs):
+            self.last_generation_diagnostics = {}
+
+        def generate(self, chunks, options, *, bundle):
+            self.last_generation_diagnostics = {"planned_total": options.max_questions, "accepted_total": 1, "rejected": {}}
+            return [SilverQuestion(id="Q1", topic="t", question="שאלה?", expected_answer="ת", reference_claims=["ת"])], bundle.topics
+
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
+
+
+def test_generate_returns_the_set_the_plan_and_the_merge_report(world, monkeypatch):
+    _stub_generator(monkeypatch)
+    plain = run_generate(GenerateRequest(documents=world.docs, output=world.tmp / "g", max_questions=3, config_dir=world.tmp), world.settings)
+    assert plain.generated and plain.question_count == 1 and plain.generated_count == 1 and plain.requested_total == 3
+    assert plain.merge is None and plain.plan is None and plain.questions_jsonl.exists()
+    planned = run_generate(
+        GenerateRequest(documents=world.docs, output=world.tmp / "g2", auto_plan=True, config_dir=world.tmp), world.settings,
+    )
+    assert planned.plan is not None and planned.plan_path.exists()
+    merged = run_generate(GenerateRequest(
+        documents=world.docs, output=world.tmp / "g3", max_questions=3, merge_into=plain.questions_jsonl, config_dir=world.tmp,
+    ), world.settings)
+    assert merged.merge["existing_kept"] == 1 and merged.question_count == merged.merge["merged_total"]
+    assert _json_ready(merged)["merge"]["existing_kept"] == 1
+    # `incremental` with nothing new: the stage stops early and says so in the result, not by printing.
+    again = run_generate(GenerateRequest(
+        documents=world.docs, output=world.tmp / "g4", merge_into=plain.questions_jsonl, incremental=True, config_dir=world.tmp,
+    ), world.settings)
+    assert not again.generated and again.incremental_report["new_chunks"] == 0 and again.question_count == 1
+
+
+def test_generate_rejects_bad_requests_with_the_cli_messages(world):
+    cases = [
+        (dict(max_questions=0), "--max-questions must be positive"),
+        (dict(topic="t", auto_plan=True), "do not combine them with --topic"),
+        (dict(unanswerable_ratio=0.6, user_variation_ratio=0.6), "must be below 1"),
+        (dict(incremental=True), "needs --merge-into"),
+    ]
+    for fields, message in cases:
+        with pytest.raises(ValueError, match=message):
+            run_generate(GenerateRequest(documents=world.docs, output=world.tmp / "bad", config_dir=world.tmp, **fields), world.settings)
+    with pytest.raises(Exception):  # a misspelt field is an error, never silently ignored
+        GenerateRequest(documents=world.docs, max_questionz=3)
+
+
+def test_evaluate_file_judges_the_rows_and_reports_what_the_import_skipped(world):
+    results = world.tmp / "results.csv"
+    results.write_text("question,expected_answer,answer,topic\nמה המענק?,מענק חודשי,המענק חודשי,כספים\n,missing,row,x\n", encoding="utf-8")
+    request = EvaluateFileRequest(
+        results=results, output=world.tmp / "ef", columns={"question": "question"}, config_dir=world.tmp,
+    )
+    result = run_evaluate_file(request, world.settings, world.events.append)
+    assert result.record_count == 1 and result.skipped_rows == 1 and result.imported["accepted"] == 1
+    assert result.imported["errors"]  # the skipped row says why
+    assert result.report_html.exists() and result.summary_json.exists() and result.insights_status["status"] == "disabled"
+    assert json.loads(result.summary_json.read_text(encoding="utf-8"))["total"] == 1
+    assert "Reading premade results" in {event.step for event in world.events}
+    assert _json_ready(result)["record_count"] == 1
+    with pytest.raises(ValueError, match="--column: unknown field"):
+        run_evaluate_file(EvaluateFileRequest(results=results, output=world.tmp / "ef2", columns={"nonsense": "x"}), world.settings)
+
+
+def test_review_export_needs_no_model_and_counts_anchors(world):
+    questions = [
+        SilverQuestion(id="Q1", topic="t", question="שאלה?", expected_answer="ת", anchor=True),
+        SilverQuestion(id="V1", topic="t", question="ניסוח?", expected_answer="ת", question_form=QuestionForm.NATURAL_USER, parent_question_id="Q1"),
+    ]
+    source_dir = world.tmp / "set"
+    _, jsonl = write_questions(questions, source_dir)
+    result = run_review_export(ReviewExportRequest(questions=jsonl, output=world.tmp / "re"), world.settings)
+    assert (result.question_count, result.exported_count, result.anchors_hidden) == (2, 1, 1)
+    assert result.review_csv.exists() and result.review_md.exists()
+    assert not world.router.schemas  # no model call
+    assert run_review_export(ReviewExportRequest(questions=jsonl, output=world.tmp / "re2", include_anchors=True), world.settings).exported_count == 2
+
+
+def test_convert_pdf_reports_methods_and_failures(world, tmp_path):
+    import test_pdf_markdown as pdfs
+
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    (folder / "ok.pdf").write_bytes(pdfs._pdf([[pdfs._text(72, 80, 18, "Leave Policy", bold=True), pdfs._text(72, 120, 11, "Reservists receive two extra days.")]]))
+    (folder / "broken.pdf").write_bytes(b"not a pdf")
+    result = run_convert_pdf(
+        ConvertPdfRequest(input=folder, output=tmp_path / "md", ocr="off", config_dir=tmp_path), world.settings, world.events.append,
+    )
+    assert result.backend == "local" and result.total == 2 and result.converted == 1 and result.failed == 1
+    assert result.failures[0].source.endswith("broken.pdf") and result.failures[0].error
+    assert result.methods and result.report_path.exists()
+    assert "Converting PDFs" in {event.step for event in world.events}
+    assert not world.router.schemas  # the local backend calls no model
+    with pytest.raises(ValueError, match="Input not found"):
+        run_convert_pdf(ConvertPdfRequest(input=tmp_path / "nope", output=tmp_path / "md2"), world.settings)
+
+
+def test_the_registry_lists_every_stage_with_json_schemas_and_the_model_flag():
+    assert set(STAGES) == {
+        "profile-check", "personas", "generate-personal", "plan", "generate", "evaluate-file", "review-export", "convert-pdf",
+    }
+    listed = json.loads(json.dumps(describe_stages()))  # a frontend gets plain JSON
+    by_name = {entry["name"]: entry for entry in listed}
+    assert {name: entry["calls_model"] for name, entry in by_name.items()} == {
+        "profile-check": False, "personas": False, "generate-personal": True, "plan": True, "generate": True,
+        "evaluate-file": True, "review-export": False, "convert-pdf": True,
+    }
+    assert by_name["convert-pdf"]["calls_model_when"] == "backend = gemini"
+    assert {name for name, entry in by_name.items() if not entry["needs_settings"]} == {"profile-check", "personas"}
+    for entry in listed:
+        assert entry["request_schema"]["properties"] and entry["result_schema"]["properties"], entry["name"]
+        assert entry["request_schema"].get("additionalProperties") is False  # unknown fields are rejected
+    assert "documents" in by_name["generate"]["request_schema"]["required"]
+
+
+# CLI options that are not fields of the request, or whose field has another name.
+_NOT_IN_REQUEST = {"config", "no_progress", "log_file", "log_level", "command"}
+_RENAMED = {("profile-check", "schema"): "schema_path", ("personas", "schema"): "schema_path", ("evaluate-file", "column"): "columns"}
+
+
+def test_every_cli_option_of_a_stage_command_is_a_field_of_its_request():
+    """A CLI option that the request lacks would be parsed and then silently ignored: this fails instead."""
+    import argparse
+
+    commands = next(a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices
+    for name, stage in STAGES.items():
+        fields = set(stage.request.model_fields)
+        for action in commands[name]._actions:
+            if action.dest in ("help",) or action.dest in _NOT_IN_REQUEST:
+                continue
+            field = _RENAMED.get((name, action.dest), action.dest)
+            assert field in fields, f"{name}: option --{action.dest.replace('_', '-')} has no field in {stage.request.__name__}"
+
+
+def test_progress_events_reach_the_callback_and_enabled_false_silences_a_loop():
+    events: list[ProgressEvent] = []
+    with reporting("demo", events.append):
+        assert list(track(range(3), enabled=True, description="Counting", total=3)) == [0, 1, 2]
+        assert list(track(range(2), enabled=False, description="Silent")) == [0, 1]
+        note("Writing", "two files")
+    steps = [(event.step, event.done, event.total, event.message) for event in events]
+    assert steps[0] == ("stage", 0, 1, "started") and steps[-1] == ("stage", 1, 1, "finished")
+    assert [s for s in steps if s[0] == "Counting"] == [
+        ("Counting", 0, 3, "started"), ("Counting", 1, 3, ""), ("Counting", 2, 3, ""), ("Counting", 3, 3, ""),
+        ("Counting", 3, 3, "finished"),
+    ]
+    assert not [s for s in steps if s[0] == "Silent"]
+    assert ("Writing", 0, None, "two files") in steps and all(event.stage == "demo" for event in events)
+
+
+def test_a_failing_stage_reports_failed_and_the_terminal_bars_are_one_consumer(capsys):
+    events: list[ProgressEvent] = []
+    with pytest.raises(RuntimeError):
+        with reporting("demo", events.append):
+            raise RuntimeError("boom")
+    assert events[-1].message == "failed"
+    bars = TqdmProgress()
+    with reporting("demo", bars):
+        list(track(range(2), enabled=True, description="Reading documents", total=2))
+        note("a note", "draws no bar")
+    err = capsys.readouterr().err
+    assert "Reading documents" in err and "2/2" in err and "a note" not in err
+    with reporting("demo", None):  # no consumer: nothing is drawn
+        list(track(range(2), enabled=True, description="Hidden", total=2))
+    assert "Hidden" not in capsys.readouterr().err
+    list(track(range(2), enabled=True, description="Standalone", total=2))  # outside a stage: its own bar, as before
+    assert "Standalone" in capsys.readouterr().err

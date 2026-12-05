@@ -186,7 +186,7 @@ def test_generate_personal_command_writes_rules_personas_questions_and_manifest(
     import json
 
     from chatbot_eval import cli
-    from chatbot_eval.commands import common
+    from chatbot_eval.stages import common as stages_common
     from chatbot_eval.rules import RuleBatch, RuleCandidate
 
     (tmp_path / "schema.json").write_text(json.dumps(SCHEMA.model_dump(mode="json")), encoding="utf-8")
@@ -206,7 +206,7 @@ def test_generate_personal_command_writes_rules_personas_questions_and_manifest(
             return DRAFT
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
-    monkeypatch.setattr(common, "build_llm", lambda *args, **kwargs: Router())
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: Router())
     assert cli.main(["--config", str(config), "generate-personal", "--documents", str(documents), "--output", str(output)]) == 0
     assert calls == ["RuleBatch", "PersonalDraft"]  # one call per chunk, one per rule
 

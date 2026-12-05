@@ -77,6 +77,33 @@ For a component-by-component walkthrough with design rationale and research refe
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (invariants and index) and the per-component files in
 [docs/design/](docs/design/overview.md).
 
+## Calling a stage from code or a website
+
+Every workflow below is also a function, so a service that is not the command line can call it (D91; design in
+[docs/design/service.md](docs/design/service.md)). Eight stages are covered: `profile-check`, `personas`,
+`generate-personal`, `plan`, `generate`, `evaluate-file`, `review-export` and `convert-pdf`; the CLI commands of the same
+names only parse their options into a request, call the stage and print its result.
+
+```python
+from pathlib import Path
+from chatbot_eval.config import load_settings
+from chatbot_eval.stages import STAGES, describe_stages
+from chatbot_eval.stages.generate import GenerateRequest, run_generate
+
+settings = load_settings(Path("config.toml"))
+request = GenerateRequest(documents=Path("docs"), output=Path("outputs/questions"), max_questions=100)
+result = run_generate(request, settings, progress=lambda event: print(event.step, event.done, event.total))
+payload = result.model_dump(mode="json")      # counts, skips with reasons, diagnostics and the output paths
+forms = describe_stages()                      # name, summary, calls_model, request_schema, result_schema per stage
+```
+
+A request is a pydantic model with plain fields whose names are the CLI options' (`documents`, `max_questions`,
+`merge_into`, ...; `schema_path` for `--schema` and `columns` for `--column`), defaults equal to the CLI's and unknown fields
+rejected. A result is JSON-serialisable. `progress` receives `ProgressEvent(stage, step, done, total, message)`: one per
+item of every loop, notes for coarse steps and `stage` events that open and close the run (`started`, `finished` or `failed`); the
+terminal bars of the CLI are one consumer of the same events. `describe_stages()` returns each stage's request and result
+JSON schemas and whether it calls a model, which is what a frontend renders forms from.
+
 ## Installation
 
 Python 3.11 or newer is required. Install Alloy into a dedicated environment (not a base
@@ -1807,13 +1834,14 @@ only a hash of the live chatbot URL.
 | `judge_prompts.py` | The judge, task-note, sample-note and verification prompts (constants only). |
 | `topics.py` | Optional Hebrew topic inference. |
 | `insights.py` | Cross-result diagnosis. |
+| `stages/` | The service layer (D91): a typed request, a JSON-serialisable result and `run_<stage>(request, settings, progress)` per stage, and the stage registry. |
+| `progress.py` | `ProgressEvent`, `reporting`/`track`/`note` and the terminal-bar consumer `TqdmProgress`. |
 | `metrics.py` | Evaluation metrics, run comparison and contract comparison (no HTML). |
 | `report.py` | The Hebrew HTML report and the summary file, rendered from `metrics.py`. |
 | `artifacts.py` | Atomic writes, checkpoints, run manifests. |
 | `contracts.py` | Model-route and record identities used in cache keys and contracts. |
 | `labels.py`, `response_errors.py` | Hebrew labels; placeholder detection, retry delays and the retry loop. |
 | `wording.py` | The domain wording (`[wording]`): user noun, example populations, entity kinds, placeholder answers, persona preamble. |
-| `progress.py` | Disableable progress wrapper. |
 | `logging_utils.py` | Console and optional file logging. |
 
 ### Custom chatbot adapter
