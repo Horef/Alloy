@@ -20,7 +20,7 @@ symbols of the repo).
     - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 2
     - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 19
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 16
-    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 29
+    - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 28
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 6
     - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
@@ -147,7 +147,7 @@ symbols of the repo).
 ## Most imported modules (change with care)
 
 - `chatbot_eval.models` — imported by 63
-- `chatbot_eval.documents` — imported by 29
+- `chatbot_eval.documents` — imported by 28
 - `chatbot_eval.hebrew_text` — imported by 21
 - `chatbot_eval.artifacts` — imported by 21
 - `chatbot_eval.llm` — imported by 19
