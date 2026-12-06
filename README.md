@@ -4,6 +4,7 @@ This standalone Python module builds and runs evaluation sets for internal knowl
 helps managers bootstrap chatbot instructions. It supports these workflows:
 
 0. `convert-pdf`: turn PDFs into Markdown for the knowledge base, offline or with a low-cost Gemini model.
+0a. `add-documents`: add new PDF or Markdown files to a running corpus: copy, convert, generate questions for the new chunks only, and export them for review.
 1. `generate`: create a representative, evidence-backed silver question set from local documents.
 2. `review-export` / `review-merge`: export a small, human-readable review file and merge the
    reviewer's edits back onto the full technical set without losing provenance.
@@ -80,8 +81,8 @@ For a component-by-component walkthrough with design rationale and research refe
 ## Calling a stage from code or a website
 
 Every workflow below is also a function, so a service that is not the command line can call it (D91; design in
-[docs/design/service.md](docs/design/service.md)). Eight stages are covered: `profile-check`, `personas`,
-`generate-personal`, `plan`, `generate`, `evaluate-file`, `review-export` and `convert-pdf`; the CLI commands of the same
+[docs/design/service.md](docs/design/service.md)). Nine stages are covered: `profile-check`, `personas`,
+`generate-personal`, `plan`, `generate`, `evaluate-file`, `review-export`, `convert-pdf` and `add-documents`; the CLI commands of the same
 names only parse their options into a request, call the stage and print its result.
 
 ```python
@@ -469,9 +470,51 @@ costs nothing.
 | `--backend NAME` | `conversion.backend` | `local` or `gemini`. The local backend needs no API key. |
 | `--pages-per-call N` | `conversion.pages_per_call` | Pages per Gemini call. |
 | `--ocr MODE` | `conversion.ocr` | `auto` or `off`. |
+| `--only FILE...` | every PDF under `--input` | Convert just these PDFs (each inside `--input`); the report keeps the other files' entries. |
 | `--root DIR` | `--input` (a file's own folder) | Folder the source names and the output layout are relative to; the input must be inside it. |
 | `--max-concurrency N` | config value | Concurrent Gemini calls per document. |
 | `--cache-dir DIR` / `--refresh-cache` / `--no-cache` / `--keep-stale-cache` | config value | Call-cache controls for the `gemini` backend. |
+
+### Adding documents to a running corpus (`add-documents`)
+
+A corpus keeps growing. `add-documents` takes new original files (PDF or Markdown) and does the four steps that
+would otherwise be four commands, keeping each step's result in one JSON result (`stages.documents`, D97):
+
+1. copies the files into the originals folder (an existing file is never changed; a *different* file of the same
+   name is refused unless `--overwrite`; an identical one is left as it is and reported `unchanged`); a Markdown
+   file is also copied into the Markdown folder, since it is its own knowledge-base text;
+2. converts the PDFs into the Markdown folder in the folder's layout (`convert-pdf --only ... --root`), merging into
+   its `conversion_report.json`;
+3. runs `generate --merge-into SET --incremental --max-questions N`: only chunks the set's
+   `chunk_fingerprints.json` has not seen get questions, and an edited file's questions are marked `needs_reground`;
+4. exports the new rows with `review-export`.
+
+Everything is checked before the first file is copied (unknown file types, name conflicts, a missing fingerprint file,
+a missing folder). The earlier question set is never touched: the merged set is `OUTPUT/generated/silver_questions.jsonl`,
+which is also the `--questions` of the next call (its folder holds the new fingerprints). Other outputs: `OUTPUT/new/`
+(just the new rows), `OUTPUT/review/` (the reviewer's file), `OUTPUT/run_manifest.json`. A PDF that does not convert is
+listed in the result (`convert.failures`); its original stays copied, and running again retries it.
+
+```bash
+chatbot-eval --config config.toml add-documents --files new1.pdf new2.md \
+  --originals ./pdfs --markdown ./knowledge_base_md --questions ./outputs/current/silver_questions.jsonl \
+  --output ./outputs/added-1 --max-questions 30
+```
+
+| Option | Required/default | Meaning |
+|---|---|---|
+| `--files FILE...` | required | The new originals: `.pdf`, `.md` or `.markdown`. |
+| `--originals DIR` | required | The corpus's folder of original files. |
+| `--markdown DIR` | required | The corpus's Markdown folder (what `generate --documents` reads); must be separate from the originals. |
+| `--questions FILE` | required | The current question set; `chunk_fingerprints.json` must be in its folder. |
+| `--output DIR` | required | Where the run writes (`generated/`, `new/`, `review/`, the manifest). |
+| `--max-questions N` | required | The question budget for the new documents. |
+| `--subfolder NAME` | none | Put the files in this subfolder of the originals and Markdown folders. |
+| `--overwrite` | off | Replace a different file of the same name instead of refusing. |
+| `--backend NAME` / `--pages-per-call N` / `--ocr MODE` | `conversion.*` | As for `convert-pdf`. |
+| `--hebrew-columns` | off | Hebrew column headers in the review file. |
+| `--max-concurrency N` | config value | Concurrent conversion and generation calls. |
+| `--cache-dir DIR` / `--refresh-cache` / `--no-cache` / `--keep-stale-cache` | config value | Cache controls, as for `generate`. |
 
 ## Workflow 1: generate a silver question set
 

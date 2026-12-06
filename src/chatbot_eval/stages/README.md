@@ -1,6 +1,6 @@
 # src/chatbot_eval/stages/
 
-The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend. Look here when a stage's behaviour, inputs, outputs or manifest change, or when something other than the CLI (a website, a script) must call a stage; `commands/` only parses arguments into these requests and prints the results. Design: [docs/design/service.md](../../../docs/design/service.md).
+The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`, `documents.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend. Look here when a stage's behaviour, inputs, outputs or manifest change, or when something other than the CLI (a website, a script) must call a stage; `commands/` only parses arguments into these requests and prints the results. Design: [docs/design/service.md](../../../docs/design/service.md).
 
 ## Rules here
 
@@ -16,11 +16,12 @@ The service layer: one module per stage group (`personal.py`, `generate.py`, `ev
 | Entry | What it is | Imported by |
 |---|---|---|
 | `__init__.py` | The stages of Alloy as a service layer: typed requests, JSON-serialisable results, progress events, and a registry (D91). | `test_stages` |
-| `base.py` | What every stage is made of: a typed request, a JSON-serialisable result, and the `Stage` record the registry lists. | `stages`, `convert`, `evaluate`, `generate` (+2) |
+| `base.py` | What every stage is made of: a typed request, a JSON-serialisable result, and the `Stage` record the registry lists. | `stages`, `convert`, `documents`, `evaluate` (+3) |
 | `common.py` | Setup shared by every stage: the model stack, the caches and the graph bundle. | `common`, `convert`, `evaluate`, `generate` (+6) |
-| `convert.py` | The `convert-pdf` stage: PDFs to Markdown, locally and offline or Gemini-assisted (D91). | `convert`, `stages`, `test_stages` |
+| `convert.py` | The `convert-pdf` stage: PDFs to Markdown, locally and offline or Gemini-assisted (D91). | `convert`, `stages`, `documents`, `test_stages` |
+| `documents.py` | The `add-documents` stage: new original files into an existing corpus and its reviewed question set (D97). | `convert`, `stages`, `test_stages` |
 | `evaluate.py` | The `evaluate-file` stage and the evaluation helpers `evaluate` shares with it. | `evaluate`, `stages`, `test_cli`, `test_stages` (+1) |
-| `generate.py` | The `plan` and `generate` stages, and the helpers the other generation commands share. | `generate`, `stages`, `test_cli`, `test_planning` (+1) |
+| `generate.py` | The `plan` and `generate` stages, and the helpers the other generation commands share. | `generate`, `stages`, `documents`, `test_cli` (+2) |
 | `personal.py` | The personalization stages: `profile-check`, `personas` and `generate-personal`. | `personal`, `stages`, `test_stages` |
-| `review.py` | The `review-export` stage: the file a human reviewer edits, written from a silver question set. | `review`, `stages`, `test_stages` |
+| `review.py` | The `review-export` stage: the file a human reviewer edits, written from a silver question set. | `review`, `stages`, `documents`, `test_stages` |
 <!-- docmap:end -->

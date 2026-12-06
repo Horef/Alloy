@@ -3,7 +3,7 @@
 `build_parser()` defines the commands (`generate`, `plan`, `generate-prompt`, `evaluate`,
 `evaluate-file`, `review-export`, `review-merge`, `calibration-export`, `calibration-merge`, `revary`,
 `reground`, `add-broad`,
-`convert-pdf`, `report`, `profile-check`, `personas`, `generate-personal`) and their options.
+`convert-pdf`, `add-documents`, `report`, `profile-check`, `personas`, `generate-personal`) and their options.
 `main(argv)` validates flag combinations, loads the settings and logging, and calls the command's
 `run(args, settings)` from `commands.COMMANDS`; the command modules in `commands/` build the model
 stack, caches and chatbot adapter and record the run in a manifest. Commands that need no model do
@@ -297,7 +297,26 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
     convert.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
     convert.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
+    convert.add_argument("--only", type=Path, nargs="+", help="Convert just these PDFs (each inside --input) instead of every PDF under it")
     convert.add_argument("--root", type=Path, help="Folder the source names and the output layout are relative to (default: --input, or the file's folder); use it to convert one file of a corpus into the corpus layout")
+
+    add_documents = commands.add_parser(
+        "add-documents",
+        help="Add new PDF or Markdown documents to a corpus: copy, convert, generate questions for the new chunks, export them for review",
+        parents=[_cache_parent(), _concurrency_parent("Gemini calls per document and generation calls")],
+    )
+    add_documents.add_argument("--files", type=Path, nargs="+", required=True, help="The new original files (PDF or Markdown)")
+    add_documents.add_argument("--originals", type=Path, required=True, help="The corpus's folder of original files; the new files are copied here, existing files are never changed")
+    add_documents.add_argument("--markdown", type=Path, required=True, help="The corpus's Markdown folder (what generate --documents reads); PDFs are converted into it")
+    add_documents.add_argument("--questions", type=Path, required=True, help="The current question set (.jsonl or .csv); chunk_fingerprints.json must be beside it")
+    add_documents.add_argument("--output", type=Path, required=True, help="Where this run writes: generated/ (the merged set), new/, review/ and the run manifest")
+    add_documents.add_argument("--max-questions", type=int, required=True, help="Question budget for the new documents")
+    add_documents.add_argument("--subfolder", default="", help="Put the files in this subfolder of the originals and Markdown folders")
+    add_documents.add_argument("--overwrite", action="store_true", help="Replace a different file of the same name instead of refusing")
+    add_documents.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
+    add_documents.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
+    add_documents.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
+    add_documents.add_argument("--hebrew-columns", action="store_true", help="Hebrew column headers in the review file")
 
     report = commands.add_parser(
         "report", help="Regenerate a report from completed Alloy evaluation JSONL", parents=[_comparison_parent()],

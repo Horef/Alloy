@@ -198,7 +198,7 @@ def test_shared_option_groups_are_the_same_on_every_command_that_has_them():
             if flags & set(options):
                 assert set(options) <= flags, f"{command} has only part of the {name} options"
                 having[name].append(command)
-    assert len(having["cache"]) == 10 and set(having["resume"]) == {"generate", "evaluate", "evaluate-file"}
+    assert len(having["cache"]) == 11 and set(having["resume"]) == {"generate", "evaluate", "evaluate-file"}
     assert set(having["comparison"]) == {"evaluate", "evaluate-file", "report"}
     for action in commands["evaluate"]._actions:
         if "--max-concurrency" in action.option_strings:

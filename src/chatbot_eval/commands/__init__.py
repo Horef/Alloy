@@ -5,7 +5,7 @@ parses, loads settings and calls `COMMANDS[args.command].run(args, settings)`. M
 (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate` (evaluate, evaluate-file,
 report), `review` (review-export, review-merge), `calibration` (calibration-export, calibration-merge),
 `personal` (profile-check, personas,
-generate-personal) and `convert` (convert-pdf); `common` holds the setup they share. Only `cli.py`
+generate-personal) and `convert` (convert-pdf, add-documents); `common` holds the setup they share. Only `cli.py`
 imports this package.
 """
 from __future__ import annotations

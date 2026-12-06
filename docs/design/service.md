@@ -28,7 +28,7 @@ result.model_dump(mode="json")   # what to store or return
 - **Outputs and manifest** are written by the stage, identically whoever calls it; the manifest's `command` is the stage name.
 
 Covered (D91): `profile-check`, `personas`, `generate-personal`, `plan`, `generate`, `evaluate-file`, `review-export`,
-`convert-pdf` (`stages/personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`). The other commands
+`convert-pdf` (`stages/personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`), and `add-documents` (D97, `documents.py`: section 24.6). The other commands
 (`evaluate`, `report`, `generate-prompt`, `revary`, `reground`, `add-broad`, `review-merge`, the calibration pair) keep their
 logic in `commands/` and use the shared setup in `stages/common.py`; they move the same way, one at a time.
 
@@ -62,3 +62,24 @@ prints the plan after generation instead of before, because the printing moved t
 Move a command into a stage by giving it a request whose fields are its options, moving its body (replacing `args.x` by
 `request.x`, `print` by result fields, `progress_enabled` by `True`), wrapping it in `reporting`, and making the command
 call it. `tests/test_stages.py` fails when a CLI option has no request field, so a new option cannot be forgotten.
+
+## 24.6 Adding documents to a corpus (`stages/documents.py`, D97)
+
+`run_add_documents` is the one call a website makes when an admin adds a file: copy, convert, generate, export.
+It is written as a composition and adds no logic of the stages it calls: `run_convert_pdf` (with `only` and `root`
+so one file lands in the corpus layout and merges into the folder's report, D96), `run_generate` (`merge_into` the
+current set, `incremental`, the request's `max_questions`) and `run_review_export` on a file of just the new rows.
+The nested stages report their own progress events (`convert-pdf`, `generate`, `review-export` as the event's
+stage); the stage adds a coarse event per step (`Copying originals`, `Converting PDFs`, `Generating questions`,
+`Exporting for review`).
+
+- *Validate first, write second.* Every file, name conflict, folder and the fingerprint file are checked before the
+  first copy, so a refused request leaves the corpus as it was. After that the steps are not transactional: copied
+  originals stay when a conversion fails (reported in `convert.failures`) and running again is idempotent (an
+  identical original is `unchanged`; generation finds no new chunks).
+- *Existing files are never modified.* A different file of the same name is refused; with `overwrite` it is replaced
+  (status `replaced`), and generation then marks the questions that cited changed text `needs_reground`.
+- *The earlier set is a read-only input.* The merged set is written under `output/generated/`; its folder holds the
+  `chunk_fingerprints.json` the next call reads, so calls chain.
+- *Result.* `files` (name, status), `convert`, `generate` (the full generate result), `review`, `new_question_ids`
+  (ids the merged set has and the earlier one had not), `stale_marked`, and the paths of the merged and the new-rows set.

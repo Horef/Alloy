@@ -17,6 +17,7 @@ from chatbot_eval.progress import ProgressEvent, TqdmProgress, note, reporting, 
 from chatbot_eval.rules import RuleBatch
 from chatbot_eval.stages import STAGES, common as stages_common, describe_stages, generate as generate_stage
 from chatbot_eval.stages.convert import ConvertPdfRequest, run_convert_pdf
+from chatbot_eval.stages.documents import AddDocumentsRequest, run_add_documents
 from chatbot_eval.stages.evaluate import EvaluateFileRequest, run_evaluate_file
 from chatbot_eval.stages.generate import GenerateRequest, PlanRequest, run_generate, run_plan
 from chatbot_eval.stages.personal import (
@@ -259,15 +260,141 @@ def test_convert_pdf_into_an_existing_folder_merges_the_report(world, tmp_path):
         run_convert_pdf(ConvertPdfRequest(input=corpus / "a.pdf", output=output, root=tmp_path / "elsewhere"), world.settings)
 
 
+def _corpus_with_a_reviewed_set(world, monkeypatch):
+    """An originals folder with one PDF, its Markdown, and a question set generated from it (chunk fingerprints beside it)."""
+    import test_pdf_markdown as pdfs
+
+    seen = {"focus": []}
+
+    class Generator:
+        def __init__(self, *args, **kwargs):
+            self.last_generation_diagnostics = {}
+
+        def generate(self, chunks, options, *, bundle):
+            seen["focus"].append(options.focus_chunk_ids)
+            files = sorted({chunk.file for chunk in chunks if not options.focus_chunk_ids or chunk.id in options.focus_chunk_ids})
+            self.last_generation_diagnostics = {"planned_total": options.max_questions}
+            return [SilverQuestion(id="X", topic="t", question=f"שאלה על {file}?", expected_answer="ת", reference_claims=["ת"]) for file in files], bundle.topics
+
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
+    originals, markdown = world.tmp / "originals", world.tmp / "markdown"
+    originals.mkdir()
+    page = lambda text: pdfs._pdf([[pdfs._text(72, 80, 18, "Leave Policy", bold=True), pdfs._text(72, 120, 11, text)]])  # noqa: E731
+    (originals / "a.pdf").write_bytes(page("Reservists receive two extra days."))
+    run_convert_pdf(ConvertPdfRequest(input=originals, output=markdown, ocr="off"), world.settings)
+    first = run_generate(
+        GenerateRequest(documents=markdown, output=world.tmp / "current", max_questions=5, config_dir=world.tmp), world.settings,
+    )
+    seen["focus"].clear()
+    return originals, markdown, first, seen, page
+
+
+def test_add_documents_copies_converts_generates_for_the_new_chunks_and_exports_them(world, monkeypatch):
+    originals, markdown, first, seen, page = _corpus_with_a_reviewed_set(world, monkeypatch)
+    incoming = world.tmp / "incoming"
+    incoming.mkdir()
+    (incoming / "new.pdf").write_bytes(page("Parents receive a day off."))
+    (incoming / "extra.md").write_text("# תוספת\n\nמידע חדש על הטבות.", encoding="utf-8")
+    before = first.questions_jsonl.read_bytes()
+    request = AddDocumentsRequest(
+        files=[incoming / "new.pdf", incoming / "extra.md"], originals=originals, markdown=markdown, questions=first.questions_jsonl,
+        output=world.tmp / "added", max_questions=4, ocr="off", config_dir=world.tmp,
+    )
+    result = run_add_documents(request, world.settings, world.events.append)
+
+    assert {copy.name: copy.status for copy in result.files} == {"new.pdf": "copied", "extra.md": "copied"}
+    assert (originals / "new.pdf").read_bytes() == (incoming / "new.pdf").read_bytes() and (originals / "extra.md").exists()
+    assert (markdown / "new.md").exists() and (markdown / "extra.md").exists() and (markdown / "a.md").exists()
+    assert result.convert.converted == 1 and result.convert.total == 1 and result.convert.report_entries == 2  # a.pdf kept
+    # Generation saw only the new chunks, and the budget is the request's.
+    assert seen["focus"] and all(ids and all(i.startswith(("new", "extra")) for i in ids) for ids in seen["focus"])
+    assert result.generate.generated and result.generate.requested_total == 4
+    assert result.new_question_ids and "Q1" not in result.new_question_ids
+    new_rows = read_questions(result.new_questions_jsonl)
+    assert [q.id for q in new_rows] == result.new_question_ids and not any(q.question == "שאלה על a.md?" for q in new_rows)
+    assert result.review is not None and result.review.exported_count == len(new_rows) and result.review.review_csv.exists()
+    assert len(read_questions(result.questions_jsonl)) == len(read_questions(first.questions_jsonl)) + len(new_rows)
+    assert first.questions_jsonl.read_bytes() == before  # the earlier set is never touched
+    steps = [event.step for event in world.events]
+    assert {"Copying originals", "Converting PDFs", "Generating questions", "Exporting for review"} <= set(steps)
+    assert [e.stage for e in world.events if e.step == "stage" and e.message == "finished"][-1] == "add-documents"
+    assert json.loads(result.model_dump_json())["new_question_ids"] == result.new_question_ids
+    assert json.loads((world.tmp / "added" / "run_manifest.json").read_text(encoding="utf-8"))["command"] == "add-documents"
+
+    # Added again from the merged set: the files are identical, nothing is new, no question is generated or exported.
+    again = run_add_documents(
+        request.model_copy(update={"questions": result.questions_jsonl, "output": world.tmp / "again"}), world.settings,
+    )
+    assert {copy.status for copy in again.files} == {"unchanged"} and not again.generate.generated
+    assert again.new_question_ids == [] and again.review is None
+
+
+def test_add_documents_command_prints_what_the_stage_returned(world, monkeypatch, capsys):
+    originals, markdown, first, _, page = _corpus_with_a_reviewed_set(world, monkeypatch)
+    (world.tmp / "n.pdf").write_bytes(page("New rule text."))
+    assert cli.main([
+        "--config", str(world.config), "add-documents", "--files", str(world.tmp / "n.pdf"), "--originals", str(originals),
+        "--markdown", str(markdown), "--questions", str(first.questions_jsonl), "--output", str(world.tmp / "added"),
+        "--max-questions", "3", "--ocr", "off",
+    ]) == 0
+    out = capsys.readouterr().out
+    assert "n.pdf: copied" in out and "1 new question(s)" in out and "Review file for the new questions" in out
+    assert (world.tmp / "added" / "review" / "questions_for_review.csv").exists()
+
+
+def test_add_documents_refuses_conflicts_and_bad_requests_before_writing_anything(world, monkeypatch):
+    originals, markdown, first, _, page = _corpus_with_a_reviewed_set(world, monkeypatch)
+    incoming = world.tmp / "incoming"
+    incoming.mkdir()
+    other = incoming / "a.pdf"  # the same name as an original, other content
+    other.write_bytes(page("Different text."))
+    fine = incoming / "fine.pdf"
+    fine.write_bytes(page("Fine."))
+    kept = (originals / "a.pdf").read_bytes()
+
+    def request(**fields):
+        values = dict(
+            files=[fine, other], originals=originals, markdown=markdown, questions=first.questions_jsonl,
+            output=world.tmp / "added", max_questions=2, ocr="off", config_dir=world.tmp,
+        )
+        return AddDocumentsRequest(**{**values, **fields})
+
+    with pytest.raises(ValueError, match="already exists and differs.*overwrite"):
+        run_add_documents(request(), world.settings)
+    assert not (originals / "fine.pdf").exists() and (originals / "a.pdf").read_bytes() == kept  # nothing was copied
+    for fields, message in [
+        (dict(files=[incoming / "none.pdf"]), "File not found"),
+        (dict(files=[]), "No files to add"),
+        (dict(files=[fine], max_questions=0), "must be positive"),
+        (dict(files=[fine], subfolder="../x"), "plain relative folder"),
+        (dict(files=[fine], markdown=originals), "separate folders"),
+        (dict(files=[fine], questions=world.tmp / "nope.jsonl"), "Question set not found"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            run_add_documents(request(**fields), world.settings)
+    (incoming / "notes.docx").write_bytes(b"x")
+    with pytest.raises(ValueError, match="only PDF and Markdown"):
+        run_add_documents(request(files=[incoming / "notes.docx"]), world.settings)
+    (first.questions_jsonl.parent / "chunk_fingerprints.json").unlink()
+    with pytest.raises(ValueError, match="Regenerate once without --incremental"):
+        run_add_documents(request(files=[fine]), world.settings)
+    assert not (originals / "fine.pdf").exists()  # a missing fingerprint file stops the run before any copy
+    (first.questions_jsonl.parent / "chunk_fingerprints.json").write_text(json.dumps({"version": 1, "chunks": {}}), encoding="utf-8")
+    replaced = run_add_documents(request(files=[other], overwrite=True), world.settings)
+    assert replaced.files[0].status == "replaced" and (originals / "a.pdf").read_bytes() == other.read_bytes()
+    assert replaced.stale_marked is not None
+
+
 def test_the_registry_lists_every_stage_with_json_schemas_and_the_model_flag():
     assert set(STAGES) == {
         "profile-check", "personas", "generate-personal", "plan", "generate", "evaluate-file", "review-export", "convert-pdf",
+        "add-documents",
     }
     listed = json.loads(json.dumps(describe_stages()))  # a frontend gets plain JSON
     by_name = {entry["name"]: entry for entry in listed}
     assert {name: entry["calls_model"] for name, entry in by_name.items()} == {
         "profile-check": False, "personas": False, "generate-personal": True, "plan": True, "generate": True,
-        "evaluate-file": True, "review-export": False, "convert-pdf": True,
+        "evaluate-file": True, "review-export": False, "convert-pdf": True, "add-documents": True,
     }
     assert by_name["convert-pdf"]["calls_model_when"] == "backend = gemini"
     assert {name for name, entry in by_name.items() if not entry["needs_settings"]} == {"profile-check", "personas"}

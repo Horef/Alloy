@@ -1,6 +1,6 @@
 # src/chatbot_eval/commands/
 
-The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf). The commands profile-check, personas, generate-personal, plan, generate, evaluate-file, review-export and convert-pdf only parse arguments into a request of `stages/`, call the stage and print its result; the rest still hold their logic here. Look here when a command's printed output or parser changes (a stage's behaviour, outputs or manifest are in `stages/`); `cli.py` only defines the parser, loads settings and dispatches through `COMMANDS` in `__init__.py`, and `common.py` holds the setup the commands share.
+The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf, add-documents). The commands profile-check, personas, generate-personal, plan, generate, evaluate-file, review-export, convert-pdf and add-documents only parse arguments into a request of `stages/`, call the stage and print its result; the rest still hold their logic here. Look here when a command's printed output or parser changes (a stage's behaviour, outputs or manifest are in `stages/`); `cli.py` only defines the parser, loads settings and dispatches through `COMMANDS` in `__init__.py`, and `common.py` holds the setup the commands share.
 
 ## Rules here
 
@@ -16,7 +16,7 @@ The command modules of the `chatbot-eval` CLI, one per command group: `generate.
 | `__init__.py` | Command modules of the `chatbot-eval` CLI, one per command group, and the dispatch table. | `cli`, `test_cli` |
 | `calibration.py` | Judge-calibration commands: `calibration-export` draws the sample reviewers fill, `calibration-merge` scores the judge. | `commands` |
 | `common.py` | Setup shared by the command modules: the command record and the progress consumer. | `cli`, `commands`, `calibration`, `convert` (+5) |
-| `convert.py` | The `convert-pdf` command: parses arguments into the `stages.convert` request, runs it and prints the result. | `commands` |
+| `convert.py` | The `convert-pdf` and `add-documents` commands: each parses arguments into its stage request, runs it and prints the result. | `commands` |
 | `evaluate.py` | Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. | `commands`, `test_cli` |
 | `generate.py` | Commands that build or extend a silver question set from the documents. | `commands`, `test_cli`, `test_wording` |
 | `personal.py` | Personalization commands: `profile-check`, `personas` and `generate-personal`. | `commands` |

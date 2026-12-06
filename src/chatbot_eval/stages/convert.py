@@ -28,6 +28,7 @@ class ConvertPdfRequest(CachedRequest):
     # The folder the source names and the output layout are relative to (default: --input for a folder, the
     # file's own folder for one file). Convert one file of a corpus into its existing layout by passing the corpus folder.
     root: Path | None = None
+    only: list[Path] | None = None  # convert just these PDFs (each inside --input) instead of every PDF under it
 
 
 class ConversionFailure(BaseModel):
@@ -81,7 +82,7 @@ def run_convert_pdf(
                 min_precision=settings.conversion_min_precision, ocr=ocr,
                 ocr_languages=settings.conversion_ocr_languages, max_concurrency=concurrency,
                 progress=lambda files: track(files, enabled=True, description="Converting PDFs", total=len(files)),
-                root=request.root,
+                root=request.root, only=request.only,
             )
             # One file or a subset converted into an existing folder keeps the report entries of the rest.
             report_path = report_dir / "conversion_report.json"

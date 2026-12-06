@@ -7,17 +7,18 @@ arguments into a request, call the stage and print its result; a website or scri
 
 `STAGES` maps a stage's name (the CLI command) to its `Stage` record (request and result models, the run function, whether
 it can call a model); `describe_stages()` lists them as JSON with both schemas, which is what a frontend renders forms from.
-Covered: profile-check, personas, generate-personal, plan, generate, evaluate-file, review-export, convert-pdf.
-Modules: `personal`, `generate`, `evaluate`, `review`, `convert`; `base` has the request, result and `Stage` types and
+Covered: profile-check, personas, generate-personal, plan, generate, evaluate-file, review-export, convert-pdf, add-documents
+(which runs convert-pdf, generate and review-export in turn, D97).
+Modules: `personal`, `generate`, `evaluate`, `review`, `convert`, `documents`; `base` has the request, result and `Stage` types and
 `common` the setup they share (model client, caches, graph bundle).
 """
 from __future__ import annotations
 
-from . import convert, evaluate, generate, personal, review
+from . import convert, documents, evaluate, generate, personal, review
 from .base import Stage
 
 STAGES: dict[str, Stage] = {}
-for _module in (personal, generate, evaluate, review, convert):
+for _module in (personal, generate, evaluate, review, convert, documents):
     for _stage in _module.STAGES:
         assert _stage.name not in STAGES, f"stage {_stage.name} is defined twice"
         STAGES[_stage.name] = _stage

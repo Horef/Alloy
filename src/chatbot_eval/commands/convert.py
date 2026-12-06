@@ -1,8 +1,9 @@
-"""The `convert-pdf` command: parses arguments into the `stages.convert` request, runs it and prints the result."""
+"""The `convert-pdf` and `add-documents` commands: each parses arguments into its stage request, runs it and prints the result."""
 from __future__ import annotations
 
 from ..config import load_settings
 from ..stages.convert import ConvertPdfRequest, run_convert_pdf, uses_model
+from ..stages.documents import AddDocumentsRequest, run_add_documents
 
 from .common import Command, cli_progress, request_from_args
 
@@ -26,6 +27,26 @@ def _convert(args, settings) -> int:
     return 0
 
 
+def _add_documents(args, settings) -> int:
+    result = run_add_documents(request_from_args(AddDocumentsRequest, args), settings, cli_progress(args, settings))
+    print(
+        f"Added {len(result.files)} file(s) ({', '.join(f'{copy.name}: {copy.status}' for copy in result.files)}); "
+        f"{len(result.new_question_ids)} new question(s) in {result.questions_jsonl}."
+    )
+    if result.convert is not None:
+        print(f"Converted {result.convert.converted} of {result.convert.total} PDF(s); pages by method: {result.convert.methods}.")
+        for failure in result.convert.failures:
+            print(f"  not converted: {failure.source}: {failure.error}")
+    if not result.generate.generated:
+        print("No new chunks were found, so no questions were generated.")
+    if result.stale_marked:
+        print(f"{len(result.stale_marked)} earlier question(s) were marked needs_reground (their source text changed).")
+    if result.review is not None:
+        print(f"Review file for the new questions: {result.review.review_csv}")
+    return 0
+
+
 COMMANDS = {
     "convert-pdf": Command(_convert, requires_api_key=_requires_api_key),
+    "add-documents": Command(_add_documents),
 }

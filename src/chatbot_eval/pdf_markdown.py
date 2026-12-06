@@ -719,18 +719,29 @@ def convert_path(
     input_path: Path, output_dir: Path, *, backend: str = "local", llm=None, model: str = "",
     pages_per_call: int = 4, min_recall: float = 0.9, min_precision: float = 0.8, ocr: str = "auto",
     ocr_languages: str = "heb+eng", max_concurrency: int = 1, progress=None, root: Path | None = None,
+    only: list[Path] | None = None,
 ) -> list[dict]:
     """Convert one PDF or every PDF under a folder, mirroring the folder layout as ``.md`` files.
 
     ``root`` is the folder the source names and the output layout are relative to: the input folder, or
     the file's own folder for one file. Pass the corpus folder to convert one file of it into the
-    layout the rest already has."""
+    layout the rest already has. ``only`` converts just these PDFs (each inside the input folder) instead of
+    every PDF under it."""
     from .artifacts import atomic_write_text
 
     root = root or (input_path if input_path.is_dir() else input_path.parent)
     if not input_path.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"{input_path} is not inside the root folder {root}")
     files = pdf_files(input_path)
+    if only is not None:
+        chosen = [Path(path).resolve() for path in only]
+        for path in chosen:
+            if path.suffix.lower() != ".pdf" or not path.is_file():
+                raise ValueError(f"Not a PDF file: {path}")
+            if not path.is_relative_to(input_path.resolve()):
+                raise ValueError(f"{path} is not inside the input {input_path}")
+        files = sorted(set(chosen))
+        root = root.resolve()
     if not files:
         raise ValueError(f"No PDF files found under {input_path}")
     reports = []
