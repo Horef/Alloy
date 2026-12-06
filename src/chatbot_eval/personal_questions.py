@@ -131,6 +131,12 @@ profile fields name. A question may use only what the rule itself says; leave th
 name) out of the question and the replies, and write the question again.
 """
 
+RESTATE_NOTE = """
+NOTE ON A PREVIOUS ATTEMPT: its question stated {values}, which is a condition of the RULE: the chatbot must look
+that up in the user's profile, so the question must not name it, hint at it or restate it. Leave {values} (and
+any other condition) out of the question and write the question again.
+"""
+
 BASIC_PROMPT = """Write ONE natural, short, first-person Hebrew question in which a user asks the
 chatbot for the value of this profile field of their own: {label}. Do not include any value in the
 question. Examples of the form: "מה מצבי המשפחתי?", "מתי נולדתי?".
@@ -191,6 +197,18 @@ def _restated_values(schema: ProfileSchema, rule: ProfileRule) -> list[str]:
     return values
 
 
+def restated_values(question: str, schema: ProfileSchema, rule: ProfileRule) -> list[str]:
+    """The condition values (or their Hebrew words) that `question` contains, in rule order, without repeats."""
+    text = quote_normalized(question)
+    numbers = set(re.findall(r"\d+", text))
+    found: list[str] = []
+    for value in _restated_values(schema, rule):
+        normalized = quote_normalized(value)
+        if ((normalized in numbers) if normalized.isdigit() else (normalized in text)) and value not in found:
+            found.append(value)
+    return found
+
+
 def draft_error(draft: PersonalDraft, schema: ProfileSchema, rule: ProfileRule) -> str | None:
     """Why a draft is unusable, or None."""
     if not draft.question.strip():
@@ -203,12 +221,8 @@ def draft_error(draft: PersonalDraft, schema: ProfileSchema, rule: ProfileRule) 
         return "missing_claims"
     if not draft.general_rule_claim.strip():
         return "missing_general_claim"
-    text = quote_normalized(draft.question)
-    numbers = set(re.findall(r"\d+", text))
-    for value in _restated_values(schema, rule):
-        normalized = quote_normalized(value)
-        if (normalized in numbers) if normalized.isdigit() else (normalized in text):
-            return "question_restates_condition"
+    if restated_values(draft.question, schema, rule):
+        return "question_restates_condition"
     return None
 
 
@@ -400,43 +414,61 @@ def build_personal_questions(
     else:
         drafts = [draft(rule) for rule, _ in planned]
 
-    redrafts = redraft_failed = 0
-    if context_max_share > 0:
+    redrafts = context_redrafts = context_failed = restate_redrafts = restate_failed = 0
+    check_context = context_max_share > 0  # the check of D106 is off at 0
+    if check_context:
         frequency = document_frequency([chunk.text for chunk in chunks])
         limit = max(2, int(context_max_share * len(chunks)))
         habitual = habitual_words([result.question for result in drafts if result is not None])
 
-        def flagged(rule: ProfileRule, result: PersonalDraft) -> list[str]:
-            return absent_context_words(
-                result.question, rule_vocabulary(schema, rule), by_id[rule.source_id].text, frequency, limit, habitual,
-            )
+    def flagged(rule: ProfileRule, result: PersonalDraft) -> list[str]:
+        if not check_context:
+            return []
+        return absent_context_words(
+            result.question, rule_vocabulary(schema, rule), by_id[rule.source_id].text, frequency, limit, habitual,
+        )
 
-        def again(item):
-            (rule, _), result = item
-            words = flagged(rule, result) if result is not None else []
-            if not words:
-                return result, 0
-            try:
-                prompt = build_prompt(schema, rule, by_id[rule.source_id]) + REDRAFT_NOTE.format(words=", ".join(f'"{w}"' for w in words))
-                second = llm.generate(prompt, PersonalDraft, model)
-            except Exception as exc:
-                logger.warning("personal_redraft_failed rule=%s error=%s", rule.id, type(exc).__name__)
-                return None, 1
-            return (None if flagged(rule, second) else second), 1
+    def quoted(words: list[str]) -> str:
+        return ", ".join(f'"{word}"' for word in words)
 
-        pairs = list(zip(planned, drafts))
-        if max_concurrency > 1 and len(pairs) > 1:
-            with ThreadPoolExecutor(max_workers=min(max_concurrency, len(pairs))) as executor:
-                outcomes = list(executor.map(again, pairs))
-        else:
-            outcomes = [again(item) for item in pairs]
-        for index, (result, called) in enumerate(outcomes):
-            if called:
-                redrafts += 1
-                redraft_failed += result is None
-                if result is None:
-                    rejected["question_names_absent_context"] += 1
-                drafts[index] = result if result is not None else False
+    def again(item):
+        """One redraft of a draft whose question names absent context (D106) or restates a condition value (D109)."""
+        (rule, _), result = item
+        if result is None:
+            return result, 0, [], []
+        words = flagged(rule, result)
+        restated = restated_values(result.question, schema, rule) if draft_error(result, schema, rule) == "question_restates_condition" else []
+        if not words and not restated:
+            return result, 0, [], []
+        prompt = build_prompt(schema, rule, by_id[rule.source_id])
+        if words:  # the note of D106 comes first and is unchanged, so its cached redrafts stay valid
+            prompt += REDRAFT_NOTE.format(words=quoted(words))
+        if restated:
+            prompt += RESTATE_NOTE.format(values=quoted(restated))
+        try:
+            second = llm.generate(prompt, PersonalDraft, model)
+        except Exception as exc:
+            logger.warning("personal_redraft_failed rule=%s error=%s", rule.id, type(exc).__name__)
+            return (None if words else result), 1, words, restated  # a restating first draft is rejected below
+        return (None if flagged(rule, second) else second), 1, words, restated
+
+    pairs = list(zip(planned, drafts))
+    if max_concurrency > 1 and len(pairs) > 1:
+        with ThreadPoolExecutor(max_workers=min(max_concurrency, len(pairs))) as executor:
+            outcomes = list(executor.map(again, pairs))
+    else:
+        outcomes = [again(item) for item in pairs]
+    for index, (result, called, words, restated) in enumerate(outcomes):
+        if not called:
+            continue
+        redrafts += 1
+        context_redrafts += bool(words)
+        restate_redrafts += bool(restated)
+        context_failed += bool(words) and result is None
+        restate_failed += bool(restated) and result is not None and draft_error(result, schema, planned[index][0]) == "question_restates_condition"
+        if result is None:
+            rejected["question_names_absent_context"] += 1
+        drafts[index] = result if result is not None else False
     questions: list[SilverQuestion] = []
     used: dict[str, Persona] = {}
     rules_used = 0
@@ -518,7 +550,8 @@ def build_personal_questions(
         "personas_used": len(personas),
         "rejected": dict(sorted(rejected.items())),
         "llm_calls": {"personal_integration": len(planned), "personal_redraft": redrafts, "personal_basic": basic_calls},
-        "question_context": {"max_share": context_max_share, "redrafted": redrafts, "rejected_after_redraft": redraft_failed},
+        "question_context": {"max_share": context_max_share, "redrafted": context_redrafts, "rejected_after_redraft": context_failed},
+        "question_restates_condition": {"redrafted": restate_redrafts, "rejected_after_redraft": restate_failed},
         "personas_per_rule": personas_per_rule,
         "seed": seed,
     }

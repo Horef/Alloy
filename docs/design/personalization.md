@@ -435,7 +435,8 @@ re-drafts every rule). A number with a `unit` in the schema carries it in the re
 **Questions.** One call per rule (`PersonalDraft`): the question, the answer if the rule applies,
 for an exclusive rule the answer if not, claims for each, and one general-rule claim. A draft is
 rejected when an answer or claims are missing or the question states the condition's value
-(`question_restates_condition`, since the persona's profile should carry it). For each persona the
+(`question_restates_condition`, since the persona's profile should carry it; the draft is first written once more with a
+note naming the value, D109, and rejected only if the second still has it). For each persona the
 verdict picks the side: applies, does not apply (exclusive rules only; a non-exclusive rule's
 outside persona is skipped and counted as `non_exclusive_rule_persona_outside`), or `clarify` (form
 `ambiguous`, no claims). The clarification is built in code by `clarification_for` from the labels of
@@ -455,6 +456,9 @@ questions of three or more rules of the run (the model's habitual wording: "הא
 `llm_calls.personal_redraft`); a second draft that still has one is rejected (`question_names_absent_context`). The
 first prompt is unchanged, so no cached draft is lost. `0` turns the check off. Replayed on the cached round-8 drafts it
 flags 1 of 38 rule drafts in corpus A (the known case) and 6 of 82 in corpus B (D106).
+A question that restates a condition value gets the same single redraft with its own note (D109: round 9 lost a rule's 2
+questions to a rejection; the note is appended after the D106 one, so cached redrafts of D106 still hit); the counts are
+`question_restates_condition.{redrafted,rejected_after_redraft}`.
 **Twin rules ask once (D103).** Rules that split one table by band (before / from 2004; one child, two, three or more;
 loan ceilings by seniority) each get a missing-field persona, drafted from the same table, and the model words their
 question the same way, so the chatbot was asked the same clarification once per band (round 8, corpus B: 4 groups, 10

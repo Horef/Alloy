@@ -145,6 +145,78 @@ def test_a_question_that_restates_a_condition_or_lacks_claims_is_rejected():
     assert no_claims.diagnostics["rejected"] == {"missing_claims": 1}
 
 
+RESTATING = DRAFT.model_copy(update={"question": "אני בן 21, האם מגיע לי מענק?"})
+
+
+class RestateRedrafting(FakeLLM):
+    """The first draft restates the age; the redraft (its prompt carries the restate note) does not."""
+
+    def __init__(self, second=DRAFT, first=RESTATING):
+        super().__init__(first)
+        self.second, self.prompts = second, []
+
+    def generate(self, prompt, schema, model):
+        self.prompts.append(prompt)
+        if schema is PersonalDraft and "its question stated" in prompt:
+            return self.second
+        return super().generate(prompt, schema, model)
+
+
+def test_a_question_that_restates_a_condition_is_redrafted_once_with_a_note_naming_the_value():
+    """D109. Round 9 corpus A: a rule lost its 2 questions because the draft named the religion the persona must keep to itself."""
+    llm = RestateRedrafting()
+    result = _build(llm, personas_per_rule=4)
+    assert result.questions and all("21" not in q.question for q in result.questions)
+    assert sum("its question stated" in prompt for prompt in llm.prompts) == 1 and '"21"' in llm.prompts[-1]
+    assert result.diagnostics["llm_calls"]["personal_redraft"] == 1
+    assert result.diagnostics["question_restates_condition"] == {"redrafted": 1, "rejected_after_redraft": 0}
+    assert "question_restates_condition" not in result.diagnostics["rejected"]
+    assert result.diagnostics["question_context"]["redrafted"] == 0  # a separate count from the absent-context redraft (D106)
+
+
+def test_a_second_draft_that_still_restates_a_condition_is_rejected_after_the_one_redraft():
+    llm = RestateRedrafting(second=RESTATING)
+    result = _build(llm, personas_per_rule=4)
+    assert result.questions == [] and result.diagnostics["rejected"] == {"question_restates_condition": 1}
+    assert result.diagnostics["question_restates_condition"] == {"redrafted": 1, "rejected_after_redraft": 1}
+    assert sum("its question stated" in prompt for prompt in llm.prompts) == 1  # once, not until it works
+
+
+def test_only_a_restating_draft_is_redrafted_and_a_failed_redraft_call_keeps_the_rejection():
+    clean = RestateRedrafting(first=DRAFT)
+    assert _build(clean).diagnostics["llm_calls"]["personal_redraft"] == 0
+    broken = RestateRedrafting(first=RESTATING.model_copy(update={"claims_if_not": []}))
+    result = _build(broken)
+    assert result.diagnostics["llm_calls"]["personal_redraft"] == 0 and result.diagnostics["rejected"] == {"missing_claims": 1}
+
+    class RedraftFails(RestateRedrafting):
+        def generate(self, prompt, schema, model):
+            if "its question stated" in prompt:
+                raise RuntimeError("boom")
+            return super().generate(prompt, schema, model)
+
+    failed = _build(RedraftFails())
+    assert failed.questions == [] and failed.diagnostics["rejected"] == {"question_restates_condition": 1}
+
+
+def test_a_draft_with_absent_context_and_a_restated_value_gets_both_notes_in_one_call():
+    both = NAMING.model_copy(update={"question": "אני בן 21, האם מגיע לי מענק לקניות ברשת אלפא?"})
+
+    class Both(Redrafting):
+        def generate(self, prompt, schema, model):
+            self.prompts.append(prompt)
+            if schema is PersonalDraft and "NOTE ON A PREVIOUS ATTEMPT" in prompt:
+                assert "its question used" in prompt and "its question stated" in prompt  # both notes, the context one first
+                return self.second
+            return FakeLLM.generate(self, prompt, schema, model)
+
+    llm = Both(first=both)
+    result = _context(llm)
+    assert result.questions and result.diagnostics["llm_calls"]["personal_redraft"] == 1
+    assert result.diagnostics["question_context"]["redrafted"] == 1
+    assert result.diagnostics["question_restates_condition"]["redrafted"] == 1
+
+
 def test_a_failing_model_call_is_counted_not_raised():
     class Failing:
         def generate(self, *args):
