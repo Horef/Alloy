@@ -1,4 +1,4 @@
-# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `persona_report.py`)
+# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `question_context.py`, `persona_report.py`)
 
 Status: current (verified 2026-12-06)
 
@@ -426,12 +426,25 @@ holds, and it names what those fields settle: the draft's `clarify_decision` ("�
 "כדי לקבוע ..." (D55). Round 3 clarify questions were a third of the integration questions and read as
 generic ("to answer you I need to know: ..."). A draft without a decision falls back to the generic sentence and is
 counted (`clarify_without_decision`); the one-clarification-per-rule cap for non-exclusive rules is unchanged.
+**A question names only what its rule says (D106).** The draft sees the whole passage and sometimes puts a detail of it
+into the question (round 8, corpus A: "... ברשת כוורת" where neither the quote nor the consequence names the network), so
+the reference answer does not cover what was asked. `question_context.absent_context_words` finds such words without a
+word list: a question word is flagged when it is in the rule's passage, not in the rule's quote, consequence,
+otherwise-text, other quotes or the schema's field, value and alias names, occurs in at most
+`personalization.question_context_max_share` of the corpus's chunks (default 5%, at least 2 chunks), and is not in the
+questions of three or more rules of the run (the model's habitual wording: "האם", "אני"); words are compared by
+`rough_stem`. A flagged draft is written once more with a note naming the words (one extra call, counted in
+`llm_calls.personal_redraft`); a second draft that still has one is rejected (`question_names_absent_context`). The
+first prompt is unchanged, so no cached draft is lost. `0` turns the check off. Replayed on the cached round-8 drafts it
+flags 1 of 38 rule drafts in corpus A (the known case) and 6 of 82 in corpus B (D106).
 **Twin rules ask once (D103).** Rules that split one table by band (before / from 2004; one child, two, three or more;
-loan ceilings by seniority) each have a missing-field persona, and the base personas are shared, so the same persona was
-asked for the same fields once per band. A clarification is now keyed by (persona, source file, set of fields the rule
-reads); the first rule in rule order asks, a later rule of that file on the same field set skips the persona
-(`clarify_twin_rule_already_asked` in the diagnostics) and its answered questions stay. Rules on other field sets or of
-another file are not twins, even when the persona lacks the same field. The draft also says whether the answer `depends_on_profile` (default true); when it is false
+loan ceilings by seniority) each get a missing-field persona, drafted from the same table, and the model words their
+question the same way, so the chatbot was asked the same clarification once per band (round 8, corpus B: 4 groups, 10
+questions). A clarification is now keyed by (source file, the fields the rule reads, the fields it asks for, the question
+text); the first rule in rule order asks and a later twin skips it (`clarify_twin_rule_already_asked` in the
+diagnostics), while its answered questions stay. Rules of another file, on other field sets, asking for other fields or
+worded differently are not twins: the holiday rows of one table (one right each, "which religion are you") all ask. The
+persona's identity is not part of the key (each rule builds its own persona, so no two twins share one). The draft also says whether the answer `depends_on_profile` (default true); when it is false
 (a phone number, a procedure anyone gets) and the rule is non-exclusive, the missing-field persona is
 skipped (`clarify_skipped_generic_consequence`), because asking the user for a field the answer does
 not need is a wrong expectation. The flag only removes questions; exclusive rules are unaffected. Claims are the branch claims plus the general-rule claim, so

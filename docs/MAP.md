@@ -28,7 +28,7 @@ symbols of the repo).
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 16
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 5
     - `grounding.py` — Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. · imported by 3
-    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 22
+    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 24
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 5
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 4
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
@@ -46,10 +46,11 @@ symbols of the repo).
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
     - `planning.py` — Heuristic sizing of a question set from what a knowledge base actually contains. · imported by 6
-    - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 12
+    - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 13
     - `progress.py` — Progress events (`ProgressEvent`) and the consumers of them: the terminal bar (`TqdmProgress`) is one, a website's callback another. · imported by 17
     - `prompt_generator.py` — Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. · imported by 3
     - `prompt_policy.py` — Versioned, model-independent behavioral guidance assembled outside the LLM. · imported by 5
+    - `question_context.py` — Context a personal question borrows from the document that its rule does not state (D106). · imported by 2
     - `question_ids.py` — Stable question identity for saved-answer imports and for matching runs across id schemes. · imported by 3
     - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 7
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
@@ -63,7 +64,7 @@ symbols of the repo).
     - `rule_conflicts.py` — Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). · imported by 4
     - `rule_dedup.py` — The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). · imported by 2
     - `rule_quotes.py` — Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). · imported by 2
-    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 10
+    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 11
     - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 5
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
@@ -152,8 +153,8 @@ symbols of the repo).
 
 - `chatbot_eval.models` — imported by 63
 - `chatbot_eval.documents` — imported by 28
+- `chatbot_eval.hebrew_text` — imported by 24
 - `chatbot_eval.artifacts` — imported by 23
-- `chatbot_eval.hebrew_text` — imported by 22
 - `chatbot_eval.config` — imported by 21
 - `chatbot_eval.llm` — imported by 19
 - `chatbot_eval.io` — imported by 18

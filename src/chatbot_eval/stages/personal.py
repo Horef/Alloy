@@ -214,6 +214,7 @@ def run_generate_personal(
             parameters={
                 "as_of": as_of.isoformat(), "schema_fingerprint": schema_fingerprint(schema), "max_rules": max_rules,
                 "personas_per_rule": per_rule, "personal_basic": basic, "rule_prefilter": prefilter, "seed": seed,
+                "question_context_max_share": settings.personalization_question_context_max_share,
             },
         ) as manifest:
             note("Reading documents", "chunking the corpus")
@@ -229,7 +230,7 @@ def run_generate_personal(
             result = build_personal_questions(
                 extraction.rules, chunks, schema, llm, settings.generation_target, as_of, base,
                 seed=seed, personas_per_rule=per_rule, personal_basic=basic, max_concurrency=concurrency,
-                wording=settings.wording,
+                wording=settings.wording, context_max_share=settings.personalization_question_context_max_share,
             )
             csv_path, jsonl_path = write_questions(result.questions, output)
             rules_path = write_rules(extraction.rules, output / "profile_rules.jsonl")

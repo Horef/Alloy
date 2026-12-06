@@ -215,6 +215,9 @@ personas_per_rule = 4               # at most this many personas per rule (satis
 personal_basic_questions = 0        # >0: also write N personal_basic questions answered from the persona alone
 seed = 0                            # orders personas and personal_basic picks; the same seed reproduces a run
 rule_prefilter = true               # skip chunks naming no profile field or value before any model call
+# A question may name only what its rule says (D106): a word of the passage that the rule does not state and that occurs in at
+# most this share of the corpus's chunks makes the draft be redrafted once, then rejected. 0 turns the check off.
+question_context_max_share = 0.05
 
 # The domain words of the prompts and checks (D81). The values below are the defaults, so removing this table
 # changes nothing; set them for another corpus, platform or language of examples. Line breaks are kept as written.

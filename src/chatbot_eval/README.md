@@ -49,7 +49,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `evidence`, `generator` (+12) |
 | `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `common`, `test_contracts`, `test_generator`, `test_graph_build` (+1) |
 | `grounding.py` | Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. | `generator`, `reground`, `test_generator` |
-| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+18) |
+| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+20) |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `calibration`, `evaluate`, `generate`, `evaluate` (+1) |
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `documents`, `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
@@ -67,10 +67,11 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `personal_questions.py` | Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. | `personal`, `test_personal_questions` |
 | `personas.py` | Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. | `personal_questions`, `personal`, `test_conditions`, `test_personal_questions` (+1) |
 | `planning.py` | Heuristic sizing of a question set from what a knowledge base actually contains. | `generate`, `config`, `generator`, `generate` (+2) |
-| `profiles.py` | Profile schema: the personal-data fields a chatbot sees about its user, described as data. | `conditions`, `personal_questions`, `personas`, `rule_conflicts` (+8) |
+| `profiles.py` | Profile schema: the personal-data fields a chatbot sees about its user, described as data. | `conditions`, `personal_questions`, `personas`, `question_context` (+9) |
 | `progress.py` | Progress events (`ProgressEvent`) and the consumers of them: the terminal bar (`TqdmProgress`) is one, a website's callback another. | `common`, `evaluate`, `documents`, `evaluator` (+13) |
 | `prompt_generator.py` | Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. | `generate`, `test_contracts`, `test_prompt_generator` |
 | `prompt_policy.py` | Versioned, model-independent behavioral guidance assembled outside the LLM. | `cache`, `generate`, `prompt_generator`, `test_cache` (+1) |
+| `question_context.py` | Context a personal question borrows from the document that its rule does not state (D106). | `personal_questions`, `test_personal_questions` |
 | `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `metrics`, `results_io` |
 | `question_sets.py` | Operations on a set of silver questions: duplicates, anchors, stable ids, merging. | `broad`, `generate`, `generator`, `personal_questions` (+3) |
 | `quotas.py` | Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. | `generator`, `test_generator` |
@@ -84,7 +85,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `rule_conflicts.py` | Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). | `personal_questions`, `personas`, `test_conditions`, `test_personal_questions` |
 | `rule_dedup.py` | The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). | `conditions`, `test_conditions` |
 | `rule_quotes.py` | Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). | `conditions`, `test_conditions` |
-| `rules.py` | Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. | `conditions`, `personal_questions`, `personas`, `rule_conflicts` (+6) |
+| `rules.py` | Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. | `conditions`, `personal_questions`, `personas`, `question_context` (+7) |
 | `stats.py` | Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. | `calibration`, `metrics`, `persona_report`, `report` (+1) |
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `evaluate`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |

@@ -43,6 +43,7 @@ from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
+from .question_context import absent_context_words, document_frequency, habitual_words, rule_vocabulary
 from .wording import DEFAULT_WORDING, Wording
 from .profiles import ProfileSchema, derive, display_value, no_record, profile_value, shown_value, user_label
 
@@ -122,6 +123,12 @@ EXCLUSIVE_SIDE = """- answer_if_not: the reply for a user who does NOT meet the 
 
 NON_EXCLUSIVE_SIDE = """- answer_if_not and claims_if_not: leave empty. The evidence does not say what holds for a user who does
   not meet the conditions, so no reply for that user is written.
+"""
+
+REDRAFT_NOTE = """
+NOTE ON A PREVIOUS ATTEMPT: its question used {words}, which neither the QUOTE, the CONSEQUENCE nor the
+profile fields name. A question may use only what the rule itself says; leave those words (and what they
+name) out of the question and the replies, and write the question again.
 """
 
 BASIC_PROMPT = """Write ONE natural, short, first-person Hebrew question in which a user asks the
@@ -216,6 +223,14 @@ def _topic(schema: ProfileSchema, rule: ProfileRule) -> str:
     return "פרופיל: " + ", ".join(labels)
 
 
+def missing_fields(schema: ProfileSchema, rule: ProfileRule, persona: Persona) -> list[str]:
+    """The decisive fields of the rule that the persona's profile lacks and that are not a known "no such record" (D75)."""
+    return [
+        key for key in decisive_fields(schema, rule)
+        if profile_value(persona.profile, key) is None and not no_record(schema, key, persona.profile)
+    ]
+
+
 def clarification_for(schema: ProfileSchema, rule: ProfileRule, persona: Persona, decision: str = "") -> str:
     """The follow-up that asks for exactly the decisive fields the persona's profile lacks (built from their labels).
 
@@ -224,10 +239,7 @@ def clarification_for(schema: ProfileSchema, rule: ProfileRule, persona: Persona
     never asked for: the platform leaves it empty exactly when there is nothing to tell, so the empty field is
     already an answer (D75).
     """
-    labels = []
-    for key in decisive_fields(schema, rule):
-        if profile_value(persona.profile, key) is None and not no_record(schema, key, persona.profile):  # D75
-            labels.append(user_label(schema.field(key), key))
+    labels = [user_label(schema.field(key), key) for key in missing_fields(schema, rule, persona)]
     purpose = f"לקבוע {' '.join(decision.split())}" if decision.strip() else "לענות לך"
     return f"כדי {purpose} אני צריך לדעת: {', '.join(labels)}."
 
@@ -346,8 +358,15 @@ def build_personal_questions(
     rules: list[ProfileRule], chunks: list[Chunk], schema: ProfileSchema, llm: StructuredLLM, model: str,
     as_of: dt.date, base_personas: list[Persona], *, seed: int = 0, personas_per_rule: int = 4,
     personal_basic: int = 0, max_concurrency: int = 1, wording: Wording = DEFAULT_WORDING,
+    context_max_share: float = 0.0,
 ) -> PersonalResult:
-    """Questions for `rules`: one model call per rule (and one per distinct field for `personal_basic`)."""
+    """Questions for `rules`: one model call per rule (and one per distinct field for `personal_basic`).
+
+    `context_max_share` (D106) turns on the check that a question names nothing its rule does not state: a word of
+    the question that is in the rule's passage but not in the rule, and that occurs in at most this share of the
+    chunks, makes the draft be written once more with a note; a second draft that still has one is rejected
+    (`question_names_absent_context`). 0 turns the check off.
+    """
     by_id = {chunk.id: chunk for chunk in chunks}
     rejected: Counter[str] = Counter()
     sides: Counter[str] = Counter()
@@ -381,12 +400,51 @@ def build_personal_questions(
     else:
         drafts = [draft(rule) for rule, _ in planned]
 
+    redrafts = redraft_failed = 0
+    if context_max_share > 0:
+        frequency = document_frequency([chunk.text for chunk in chunks])
+        limit = max(2, int(context_max_share * len(chunks)))
+        habitual = habitual_words([result.question for result in drafts if result is not None])
+
+        def flagged(rule: ProfileRule, result: PersonalDraft) -> list[str]:
+            return absent_context_words(
+                result.question, rule_vocabulary(schema, rule), by_id[rule.source_id].text, frequency, limit, habitual,
+            )
+
+        def again(item):
+            (rule, _), result = item
+            words = flagged(rule, result) if result is not None else []
+            if not words:
+                return result, 0
+            try:
+                prompt = build_prompt(schema, rule, by_id[rule.source_id]) + REDRAFT_NOTE.format(words=", ".join(f'"{w}"' for w in words))
+                second = llm.generate(prompt, PersonalDraft, model)
+            except Exception as exc:
+                logger.warning("personal_redraft_failed rule=%s error=%s", rule.id, type(exc).__name__)
+                return None, 1
+            return (None if flagged(rule, second) else second), 1
+
+        pairs = list(zip(planned, drafts))
+        if max_concurrency > 1 and len(pairs) > 1:
+            with ThreadPoolExecutor(max_workers=min(max_concurrency, len(pairs))) as executor:
+                outcomes = list(executor.map(again, pairs))
+        else:
+            outcomes = [again(item) for item in pairs]
+        for index, (result, called) in enumerate(outcomes):
+            if called:
+                redrafts += 1
+                redraft_failed += result is None
+                if result is None:
+                    rejected["question_names_absent_context"] += 1
+                drafts[index] = result if result is not None else False
     questions: list[SilverQuestion] = []
     used: dict[str, Persona] = {}
     rules_used = 0
     clarify_without_decision = 0
-    asked: set[tuple[str, str, frozenset[str]]] = set()  # (persona, file, field set) already asked about (D103)
+    asked: set[tuple[str, frozenset[str], frozenset[str], str]] = set()  # (file, fields read, fields asked, question) (D103)
     for (rule, chosen), result in zip(planned, drafts):
+        if result is False:  # rejected for naming absent context: already counted
+            continue
         if result is None:
             rejected["llm_error"] += 1
             continue
@@ -400,8 +458,11 @@ def build_personal_questions(
                 rejected["non_exclusive_rule_persona_outside" if side == "does_not_apply" else "clarify_skipped_generic_consequence"] += 1
                 continue
             if question.expected_behavior == ExpectedBehavior.CLARIFY:
-                twin = (item.persona.id, rule.file, frozenset(decisive_fields(schema, rule)))
-                if twin in asked:  # the twin rule of the same table already asks this persona for these fields (D103)
+                twin = (
+                    rule.file, frozenset(decisive_fields(schema, rule)), frozenset(missing_fields(schema, rule, item.persona)),
+                    quote_normalized(question.question),
+                )
+                if twin in asked:  # a twin rule of the same table already asks this question for these fields (D103)
                     rejected["clarify_twin_rule_already_asked"] += 1
                     continue
                 asked.add(twin)
@@ -456,7 +517,8 @@ def build_personal_questions(
         "persona_roles": dict(sorted(roles.items())),
         "personas_used": len(personas),
         "rejected": dict(sorted(rejected.items())),
-        "llm_calls": {"personal_integration": len(planned), "personal_basic": basic_calls},
+        "llm_calls": {"personal_integration": len(planned), "personal_redraft": redrafts, "personal_basic": basic_calls},
+        "question_context": {"max_share": context_max_share, "redrafted": redrafts, "rejected_after_redraft": redraft_failed},
         "personas_per_rule": personas_per_rule,
         "seed": seed,
     }

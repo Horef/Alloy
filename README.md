@@ -372,6 +372,7 @@ log_level = "INFO"
 | `personalization.personal_basic_questions` | `0` | Also write this many `personal_basic` questions answered from the persona alone (one model call per distinct profile field). |
 | `personalization.seed` | `0` | Orders personas and `personal_basic` picks; the same seed, schema, rules and date reproduce the same personas. |
 | `personalization.rule_prefilter` | `true` | Skip chunks that mention no profile field label or value before any model call; set `false` to send every chunk. |
+| `personalization.question_context_max_share` | `0.05` | A personal question may name only what its rule says (D106): a word of the question that is in the rule's passage, not in the rule's quote, consequence or the schema's names, and that occurs in at most this share of the corpus's chunks (and is not one the model uses in the questions of three or more rules) makes the draft be written once more with a note; a second draft that still has one is rejected (`question_names_absent_context`). `0` turns the check off; valid range `[0, 1]`. The redraft adds one model call per flagged rule. |
 | `runtime.log_file` | empty | Optional operational log path. Empty disables file logging. |
 | `runtime.log_level` | `INFO` | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
 
@@ -1921,6 +1922,7 @@ only a hash of the live chatbot URL.
 | `rule_bars.py` | `RuleMatchBars`: the similarity bars of the duplicate merge and their tuned defaults (config `[rule_merge]`). |
 | `hebrew_text.py` | Every Hebrew text rule in one leaf module: canonical forms, prefix stems, duplicate similarity, word stems, quote normalization, number words and digits with token positions. |
 | `personal_questions.py` | `personal_integration` and `personal_basic` questions from rules and personas; code picks each persona's verdict. |
+| `question_context.py` | The check that a personal question names nothing its rule does not state: the distinctive words of the passage that the quote, consequence and schema do not contain (D106). |
 | `persona_report.py` | Personalization metrics: accuracy by verdict class and delivery, unneeded clarification, wrong-persona rate, paired comparison with a control run. |
 | `validation.py` | Input-boundary normalization and question-set invariants. |
 | `history.py` | Compatible loading of previous evaluations, insights, and current prompts. |

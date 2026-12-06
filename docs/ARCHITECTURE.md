@@ -82,7 +82,7 @@ By convention (reviewed, not tested):
 17. [Artifacts, reliability, and observability (`artifacts.py`, `io.py`)](design/artifacts.md)
 18. [Security and data handling](design/security.md)
 19. [Known limitations](design/limitations.md)
-22. [Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `persona_report.py`)](design/personalization.md)
+22. [Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `question_context.py`, `persona_report.py`)](design/personalization.md)
 23. [Judge calibration (`calibration.py`, `stats.py`)](design/calibration.md)
 24. [The service layer (`stages/`, `progress.py`)](design/service.md)
 
