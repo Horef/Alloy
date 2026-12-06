@@ -44,9 +44,9 @@ class Wording:
     # How a rule condition reads in a "does not apply" reason (D104). Placeholders: {label} the field's name, {value}
     # the one value, {values} a list written "a, b or c". `date_cond_*` apply to date fields, the rest to everything else.
     cond_eq: str = "{label}: {value}"
-    cond_ne: str = "{label} שאינו {value}"
+    cond_ne: str = "{label}: לא {value}"
     cond_in: str = "{label}: אחד מאלה: {values}"
-    cond_not_in: str = "{label} שאינו אחד מאלה: {values}"
+    cond_not_in: str = "{label}: לא אחד מאלה: {values}"
     cond_lt: str = "{label} פחות מ-{value}"
     cond_lte: str = "{label} לכל היותר {value}"
     cond_gt: str = "{label} יותר מ-{value}"

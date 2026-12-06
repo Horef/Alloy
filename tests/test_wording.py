@@ -171,3 +171,17 @@ def test_only_a_non_default_placeholder_list_enters_the_evaluation_contract(tmp_
     assert _persona_contract([persona], "prompt_prefix", None, "{user_info} {question}") != _persona_contract(
         [persona], "prompt_prefix", None, DEFAULT_WORDING.persona_prefix,
     )
+
+
+def test_condition_templates_take_only_their_placeholders_and_can_be_replaced(tmp_path):
+    """D104: the words of a "does not apply" reason are config; a misspelt placeholder fails at load, not mid-run."""
+    with pytest.raises(ValueError, match=r"wording.cond_lt may use only"):
+        _settings(tmp_path, '[wording]\ncond_lt = "{label} below {amount}"\n')
+    with pytest.raises(ValueError, match=r"wording.flag_yes may use only"):
+        _settings(tmp_path, '[wording]\nflag_yes = "yes, {value}"\n')
+    with pytest.raises(ValueError, match=r"wording.own_value_reason must not be empty"):
+        _settings(tmp_path, '[wording]\nown_value_reason = " "\n')
+    settings = _settings(tmp_path, '[wording]\ncond_lt = "{label} below {value}"\nlist_joiner = "or"\n')
+    assert settings.wording.condition("lt", "age", ["12"]) == "age below 12"
+    assert settings.wording.condition("in", "kind", ["a", "b", "c"]) == "kind: אחד מאלה: a, b or c"
+    assert settings.wording.condition("lt", "joined", ["2004-01-01"], date=True) == "joined לפני 2004-01-01"  # the date template is separate

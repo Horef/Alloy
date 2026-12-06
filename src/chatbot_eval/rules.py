@@ -159,6 +159,12 @@ For each rule:
   women in role X" is not exclusive on the field gender.
 - unexpressed_conditions: the conditions in the passage that when cannot hold, in Hebrew; an empty list
   when every condition is in when. A rule with any of them is not used to write questions.
+  Also list here the population the WHOLE DOCUMENT is written for, when it names one that no listed field
+  can decide (a role, a post, a unit or an array, named in the file name inside SOURCE_ID, in a title, or in
+  a table's column headings) and the rule's own sentence does not repeat it: a rule from such a document
+  holds only for that population, so reading it as true for everyone who meets `when` is wrong. One short
+  Hebrew phrase, "המסמך מיועד ל..." and the population. Not for a population a listed field decides (that goes
+  in when), and not for the document's subject (a benefit, a procedure, a topic).
 - quote: one short verbatim sentence or clause from the evidence that itself names EVERY condition
   (the field's label or one of its also_called words, an enum value or one of its value_also_called
   words, the number or the date) and states the rule. When the condition

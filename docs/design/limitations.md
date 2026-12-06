@@ -159,3 +159,8 @@ mitigate them.
    states ("המחלה" for "מחלת") or an ordinary word that is rare in a small corpus is flagged (about one rule in ten of
    corpus B's drafts), costing one redraft call; a borrowed detail that the rule or the schema also happens to contain, or
    that is common in the corpus, passes. It looks at the question only, not at the replies.
+25. **The document-level population is the model's reading (D107).** Whether a file is "for" a population is judged from
+   its name, title and headings in one chunk's call: a document whose purpose is stated only in a chunk the model does not
+   see for a rule, or a subject mistaken for a population, gives a wrong skip or a miss. Skipped rules are counted
+   in `rules_with_unexpressed_conditions` like any other; nothing says which were skipped for the document's population
+   rather than the passage's.

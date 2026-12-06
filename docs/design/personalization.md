@@ -245,6 +245,16 @@ on a persona would be a guess about the part no field decides. Copies of one rul
 The alternative (use the rule only for personas that cannot contradict it) is not built: no persona field
 says whether a persona is a couple.
 
+**A population the whole document addresses (D107).** A passage can omit a condition that the document states once,
+in its title or file name: a refund written for operational servicemen was asked of any parent of a child aged 3 to 18
+(round 8, corpus B, R-c8ab500987, whose file is the operational-servicemen envelope). The rule prompt now also asks
+for that population, when no listed field decides it and the rule's own sentence does not repeat it, as one more
+unexpressed condition ("המסמך מיועד ל..." and the population), on every rule of the document; a population a field decides
+goes in `when`, and a subject (a benefit, a topic) is not a population. The instruction is general (no word list: the
+model reads the file name in `SOURCE_ID`, the title and the table headings), and the rule is then skipped like any other with an unexpressed
+condition. This changes the rule prompt, hence its fingerprint: **the next live run re-extracts every chunk** and needs the
+model; offline, replay the cached candidates under the old prompt (the replay script patches it) to compare.
+
 `exclusive` separates a *sufficient* condition ("a lone soldier is entitled to a supplement", which
 says nothing about others) from an *exclusive* one ("only lone soldiers", or "otherwise X"). The
 pilot showed the model inventing a "does not apply" answer for the first kind; now only exclusive
@@ -427,7 +437,7 @@ holds, and it names what those fields settle: the draft's `clarify_decision` ("�
 generic ("to answer you I need to know: ..."). A draft without a decision falls back to the generic sentence and is
 counted (`clarify_without_decision`); the one-clarification-per-rule cap for non-exclusive rules is unchanged.
 **A question names only what its rule says (D106).** The draft sees the whole passage and sometimes puts a detail of it
-into the question (round 8, corpus A: "... ברשת כוורת" where neither the quote nor the consequence names the network), so
+into the question (round 8, corpus A: "... ברשת אלפא" where neither the quote nor the consequence names the network), so
 the reference answer does not cover what was asked. `question_context.absent_context_words` finds such words without a
 word list: a question word is flagged when it is in the rule's passage, not in the rule's quote, consequence,
 otherwise-text, other quotes or the schema's field, value and alias names, occurs in at most

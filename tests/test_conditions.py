@@ -608,10 +608,21 @@ def test_the_prompt_and_candidate_schema_ask_for_conditions_no_profile_field_can
     assert "unexpressed_conditions" in required
     prompt = build_prompt(_schema(), CHUNK)
     assert "unexpressed_conditions" in prompt and "never drop" in prompt
+    # D107: a population the whole document is written for, which no field decides, is recorded on every rule of the document.
+    assert "WHOLE DOCUMENT" in prompt and "המסמך מיועד ל" in prompt and "SOURCE_ID" in prompt
     with pytest.raises(ValueError):
         RuleCandidate.model_validate({"when": [], "consequence": "c", "otherwise": "", "otherwise_reason": "r", "quote": "q"})
     with pytest.raises(ValueError):  # the new field is required too
         RuleCandidate.model_validate({"when": [], "consequence": "c", "otherwise": "", "otherwise_reason": "r", "quote": "q", "exclusive": False})
+
+
+def test_a_rule_from_a_document_for_a_population_no_field_decides_is_not_asked_of_every_matching_persona():
+    """D107. Round 8 corpus B: a refund written for the operational servicemen was asked of any parent of a child aged 3 to 18."""
+    stated = _candidate(values=("21",), quote="חייל בגיל 21 ומעלה זכאי למענק", unexpressed_conditions=["המסמך מיועד למשרתים מבצעיים"])
+    result = extract_rules([_chunk("a.md", "חייל בגיל 21 ומעלה זכאי למענק.")], _schema(), _FakeLLM([stated]), "m")
+    (rule,) = result.rules
+    assert rule.unexpressed_conditions == ["המסמך מיועד למשרתים מבצעיים"]  # kept like any other unexpressed condition (D54)
+    assert result.diagnostics["rules_with_unexpressed_conditions"] == 1
 
 
 def test_a_rule_keeps_the_conditions_the_profile_cannot_express_and_they_are_counted():

@@ -479,7 +479,7 @@ def test_the_does_not_apply_reason_is_in_hebrew_words_never_symbols_or_nested_br
     three = reason([RulePredicate(key="level", op="in", values=["a", "b", "c"])], level="d")
     assert "אחד מאלה: תואר ראשון, תואר שני או תואר שלישי" in three
     none_of = reason([RulePredicate(key="level", op="not_in", values=["d", "a"])], level="d")
-    assert "שאינו אחד מאלה: ללא או תואר ראשון" in none_of
+    assert "לא אחד מאלה: ללא או תואר ראשון" in none_of
     date = reason([RulePredicate(key="joined", op="lt", values=["2004-01-01"])], joined="2010-01-01")
     assert "לפני 2004-01-01" in date
     for text in (lt, ge, among, three, none_of, date):
@@ -528,8 +528,8 @@ def test_a_unit_does_not_change_the_schema_fingerprint_and_only_number_fields_ta
     assert any("unit applies only to number fields" in error for error in schema_errors(bad))
 
 
-NETWORK_CHUNK = Chunk("a.md#chunk-1", "a.md", "document", "חייל בגיל 21 ומעלה זכאי למענק בקניות ברשת כוורת.")
-NAMING = DRAFT.model_copy(update={"question": "האם מגיע לי מענק לקניות ברשת כוורת?"})
+NETWORK_CHUNK = Chunk("a.md#chunk-1", "a.md", "document", "חייל בגיל 21 ומעלה זכאי למענק בקניות ברשת אלפא.")
+NAMING = DRAFT.model_copy(update={"question": "האם מגיע לי מענק לקניות ברשת אלפא?"})
 
 
 class Redrafting(FakeLLM):
@@ -555,8 +555,8 @@ def test_a_question_that_names_context_absent_from_the_rule_is_redrafted_once():
     """D106. Round 8 corpus A: a clarify question named a network that neither the quote nor the consequence mentions."""
     llm = Redrafting()
     result = _context(llm)
-    assert result.questions and all("כוורת" not in q.question for q in result.questions)
-    assert sum("NOTE ON A PREVIOUS ATTEMPT" in prompt for prompt in llm.prompts) == 1 and '"כוורת"' in llm.prompts[-1]
+    assert result.questions and all("אלפא" not in q.question for q in result.questions)
+    assert sum("NOTE ON A PREVIOUS ATTEMPT" in prompt for prompt in llm.prompts) == 1 and '"אלפא"' in llm.prompts[-1]
     assert result.diagnostics["llm_calls"]["personal_redraft"] == 1
     assert result.diagnostics["question_context"] == {"max_share": 0.05, "redrafted": 1, "rejected_after_redraft": 0}
     assert "question_names_absent_context" not in result.diagnostics["rejected"]
@@ -571,7 +571,7 @@ def test_a_second_draft_that_still_names_absent_context_is_rejected_and_counted(
 def test_the_context_check_can_be_turned_off_and_leaves_a_clean_question_alone():
     off = _context(Redrafting(), share=0)
     assert off.questions and off.diagnostics["llm_calls"]["personal_redraft"] == 0
-    assert any("כוורת" in q.question for q in off.questions)
+    assert any("אלפא" in q.question for q in off.questions)
     clean = _context(Redrafting(first=DRAFT))
     assert clean.diagnostics["llm_calls"]["personal_redraft"] == 0 and clean.questions
 
@@ -579,14 +579,14 @@ def test_the_context_check_can_be_turned_off_and_leaves_a_clean_question_alone()
 def test_a_word_the_rule_states_a_common_word_or_the_models_habitual_wording_is_not_absent_context():
     from chatbot_eval.hebrew_text import rough_stem
     from chatbot_eval.question_context import absent_context_words, document_frequency, habitual_words, rule_vocabulary
-    passage = "חייל בגיל 21 ומעלה זכאי למענק בקניות ברשת כוורת. כל חייל מקבל הודעה."
+    passage = "חייל בגיל 21 ומעלה זכאי למענק בקניות ברשת אלפא. כל חייל מקבל הודעה."
     vocabulary = rule_vocabulary(SCHEMA, RULE)
     frequency = document_frequency([passage] + ["חייל מקבל הודעה"] * 20)
     ask = lambda question, habitual=frozenset(): absent_context_words(question, vocabulary, passage, frequency, 2, set(habitual))
-    assert ask("האם מגיע לי מענק לקניות ברשת כוורת?") == ["לקניות", "ברשת", "כוורת"]  # in the passage, not in the rule, rare
+    assert ask("האם מגיע לי מענק לקניות ברשת אלפא?") == ["לקניות", "ברשת", "אלפא"]  # in the passage, not in the rule, rare
     assert ask("האם חייל זכאי למענק?") == []  # the quote says it
     assert ask("מה ההודעה שאני מקבל?") == []  # in the passage but common in the corpus (20 chunks of 21)
-    assert ask("האם מגיע לי מענק לקניות ברשת כוורת?", habitual_words(["לקניות א", "לקניות ב", "לקניות ג", "ד"])) == ["ברשת", "כוורת"]
+    assert ask("האם מגיע לי מענק לקניות ברשת אלפא?", habitual_words(["לקניות א", "לקניות ב", "לקניות ג", "ד"])) == ["ברשת", "אלפא"]
     others = [f"ד{i}" for i in range(12)]
     assert habitual_words(["אני א", "אני ב", "אני ג", *others]) == set()  # 3 of 15 is under a quarter
     assert habitual_words(["אני א", "אני ב", "אני ג", "אני ד", *others]) == {rough_stem("אני")}  # 4 of 16 is a quarter
