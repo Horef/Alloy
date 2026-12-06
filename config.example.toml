@@ -239,6 +239,10 @@ same_file_numbers = 2
 same_split = 0.8
 condition_stated = 0.25
 
+[jobs]
+# The job runner of a web backend (stages/jobs.py): how many stage runs go at once; the rest wait as "queued".
+max_concurrent = 2
+
 [runtime]
 # Set to false in production/non-interactive jobs.
 progress_enabled = true

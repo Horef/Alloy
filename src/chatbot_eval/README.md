@@ -29,17 +29,17 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | Entry | What it is | Imported by |
 |---|---|---|
 | `commands/` | The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf, add-documents). |  |
-| `stages/` | The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`, `documents.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend. |  |
+| `stages/` | The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`, `documents.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend and `jobs.py`, the runner that runs any of them in the background for a web backend. |  |
 | `__init__.py` | Standalone tools for chatbot question generation and evaluation. | `artifacts` |
 | `adapters.py` | Chatbot adapters: the only way evaluation reaches a live chatbot. | `evaluate`, `evaluator`, `evaluate`, `test_adapters` (+1) |
 | `apportion.py` | Largest-remainder apportionment: turn fractional shares into whole numbers that add up to a total. | `calibration`, `evidence`, `planning`, `quotas` (+1) |
-| `artifacts.py` | Run artifacts: atomic writes, resumable JSONL journals, and run manifests. | `cache`, `calibration`, `calibration`, `evaluate` (+18) |
+| `artifacts.py` | Run artifacts: atomic writes, resumable JSONL journals, and run manifests. | `cache`, `calibration`, `calibration`, `evaluate` (+19) |
 | `broad.py` | Broad overview questions (corpus level and topic level) with a key-point support check. | `generator` |
 | `cache.py` | Content-addressed local cache for corpus analysis and other expensive stage outputs. | `common`, `test_cache`, `test_cli`, `test_conditions` (+2) |
 | `calibration.py` | Judge calibration against human review: a stratified sample to review twice, then agreement and weighted estimates. | `calibration`, `test_calibration` |
 | `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_calibration`, `test_cli`, `test_docs_consistency`, `test_pdf_markdown` (+7) |
 | `conditions.py` | Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. | `personal`, `test_conditions` |
-| `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+16) |
+| `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+17) |
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `evaluate`, `evaluator`, `generator` (+12) |
 | `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+24) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `evaluate`, `test_contracts`, `test_evaluator` (+2) |
@@ -67,7 +67,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `personas.py` | Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. | `personal_questions`, `personal`, `test_conditions`, `test_personal_questions` (+1) |
 | `planning.py` | Heuristic sizing of a question set from what a knowledge base actually contains. | `generate`, `config`, `generator`, `generate` (+2) |
 | `profiles.py` | Profile schema: the personal-data fields a chatbot sees about its user, described as data. | `conditions`, `personal_questions`, `personas`, `rule_conflicts` (+8) |
-| `progress.py` | Progress events (`ProgressEvent`) and the consumers of them: the terminal bar (`TqdmProgress`) is one, a website's callback another. | `common`, `evaluate`, `documents`, `evaluator` (+12) |
+| `progress.py` | Progress events (`ProgressEvent`) and the consumers of them: the terminal bar (`TqdmProgress`) is one, a website's callback another. | `common`, `evaluate`, `documents`, `evaluator` (+13) |
 | `prompt_generator.py` | Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. | `generate`, `test_contracts`, `test_prompt_generator` |
 | `prompt_policy.py` | Versioned, model-independent behavioral guidance assembled outside the LLM. | `cache`, `generate`, `prompt_generator`, `test_cache` (+1) |
 | `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `metrics`, `results_io` |

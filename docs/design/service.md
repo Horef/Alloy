@@ -83,3 +83,25 @@ stage); the stage adds a coarse event per step (`Copying originals`, `Converting
   `chunk_fingerprints.json` the next call reads, so calls chain.
 - *Result.* `files` (name, status), `convert`, `generate` (the full generate result), `review`, `new_question_ids`
   (ids the merged set has and the earlier one had not), `stale_marked`, and the paths of the merged and the new-rows set.
+
+## 24.7 Jobs (`stages/jobs.py`, D98)
+
+A website cannot hold a request open for a run of hours, and a stage function blocks. `JobRunner(directory, settings)`
+is the library a web layer calls to run any registered stage in the background; it has no HTTP, no framework and no
+queue service.
+
+- `submit(stage, request)` validates the request (a dict of its fields, or the request model) against the stage's
+  request model, writes `<directory>/<id>/job.json` (state `queued`) and returns the id. An unknown stage or an invalid
+  request raises `ValueError` and creates nothing.
+- A `ThreadPoolExecutor` of `jobs.max_concurrent` workers runs `stage.run(request, settings, on_event)`; `on_event` appends
+  each `ProgressEvent` to `<id>/events.jsonl`, so progress is a log a page reads from an offset
+  (`status(id, events_since=n)`), never a rewrite of one growing JSON. The job moves `queued` to `running` to `done` (the
+  result's JSON in `job.json`) or `failed` (message and exception class; `ValueError` is a bad request that passed
+  validation but not the stage's own checks).
+- State is files only (`job.json` is replaced atomically), so `list_jobs()` after a restart shows every earlier job. A job
+  left `queued` or `running` is marked `failed` with `error_type = "Interrupted"` when the next runner opens the folder:
+  the work died with the process. One runner per folder.
+- *Thread, not subprocess.* The stages hold no global state beyond a per-thread progress context (D93), and the model
+  clients are per run. The costs: no cancellation and a crash of the interpreter takes the jobs with it. A deployment
+  that needs either can run `chatbot-eval` per job (the stages' outputs and manifests do not depend on the caller)
+  and keep this file layout.

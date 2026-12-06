@@ -105,6 +105,23 @@ item of every loop, notes for coarse steps and `stage` events that open and clos
 terminal bars of the CLI are one consumer of the same events. `describe_stages()` returns each stage's request and result
 JSON schemas and whether it calls a model, which is what a frontend renders forms from.
 
+A request that takes minutes or hours is run as a *job* (`stages/jobs.py`, D98): the runner validates the request, stores
+the job as files under its directory, runs it on a thread (at most `jobs.max_concurrent` at once) and lets a web layer ask
+how it is going, also after a restart.
+
+```python
+from chatbot_eval.stages.jobs import JobRunner
+
+runner = JobRunner(Path("outputs/jobs"), settings)
+job_id = runner.submit("generate", {"documents": "docs", "output": "outputs/questions", "max_questions": 100})
+status = runner.status(job_id, events_since=0)  # state: queued, running, done or failed; events so far; result or error
+runner.list_jobs()                              # every job in the directory, newest first
+```
+
+`submit` raises (`ValueError`) for an unknown stage or an invalid request and creates no job. A failed run keeps its message
+and exception class (`ValueError` is a bad request); a job a stopped process left `queued` or `running` is marked `failed`
+(`Interrupted`) by the next runner on that folder. There is no cancel and one runner owns a folder.
+
 ## Installation
 
 Python 3.11 or newer is required. Install Alloy into a dedicated environment (not a base
@@ -315,6 +332,7 @@ log_level = "INFO"
 | `rule_merge.same_file_numbers` | `2` | Numbers two consequences of one file must share to merge without a shared quote (whole number, at least 1). |
 | `rule_merge.same_split` | `0.8` | Two copies each of whose consequence is at least this contained in the other's `otherwise` are the two sides of one split and never merge (D77). |
 | `rule_merge.condition_stated` | `0.25` | A condition counts as stated by a passage when this share of its stemmed tokens occur in it; one copy with an unexpressed condition the other does not state is a different population (D84). |
+| `jobs.max_concurrent` | `2` | The job runner of a web backend (`stages/jobs.py`, D98): stage runs going at once; the others wait as `queued`. Not used by the CLI. |
 | `runtime.progress_enabled` | `true` | Enables English terminal progress bars. |
 | `conversion.backend` | `local` | `convert-pdf` backend: `local` (free, offline) or `gemini` (model-assisted, verified against the local text layer). |
 | `conversion.model` | `gemini-3.1-flash-lite` | Model for the `gemini` backend. A Flash-Lite tier is enough for transcription; check that your gateway serves it. |

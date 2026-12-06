@@ -120,6 +120,7 @@ class Settings:
     conversion_min_precision: float = 0.8
     conversion_ocr: str = "auto"
     conversion_ocr_languages: str = "heb+eng"
+    jobs_max_concurrent: int = 2
     openai_api_key: str = ""
     openai_base_url: str = ""
     openai_auth_header: str = "Authorization"
@@ -363,6 +364,8 @@ class Settings:
             errors.append("conversion.min_text_recall and conversion.min_text_precision must be in (0, 1]")
         if self.conversion_ocr not in {"auto", "off"}:
             errors.append("conversion.ocr must be auto or off")
+        if self.jobs_max_concurrent < 1:
+            errors.append("jobs.max_concurrent must be positive")
         if self.max_concurrency < 1:
             errors.append("evaluation.max_concurrency must be positive")
         if self.log_level.upper() not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
@@ -631,6 +634,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         conversion_min_precision=float(_get(data, "conversion", "min_text_precision", 0.8)),
         conversion_ocr=str(_get(data, "conversion", "ocr", "auto")).strip().lower(),
         conversion_ocr_languages=str(_get(data, "conversion", "ocr_languages", "heb+eng")).strip(),
+        jobs_max_concurrent=int(_get(data, "jobs", "max_concurrent", 2)),
         openai_api_key=openai_api_key,
         openai_base_url=str(_get(data, "gemini", "openai_base_url", "")).strip().rstrip("/"),
         openai_auth_header=str(_get(data, "gemini", "openai_auth_header", "Authorization")).strip(),

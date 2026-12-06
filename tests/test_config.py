@@ -415,3 +415,14 @@ def test_rule_merge_bars_default_to_the_tuned_values_and_are_typed_and_bounded(t
         path.write_text(f"[rule_merge]\n{text}\n", encoding="utf-8")
         with pytest.raises(ValueError, match=message):
             load_settings(path, require_api_key=False)
+
+
+def test_jobs_max_concurrent_defaults_to_two_and_must_be_positive(tmp_path):
+    path = tmp_path / "jobs.toml"
+    path.write_text("", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).jobs_max_concurrent == 2
+    path.write_text("[jobs]\nmax_concurrent = 4\n", encoding="utf-8")
+    assert load_settings(path, require_api_key=False).jobs_max_concurrent == 4
+    path.write_text("[jobs]\nmax_concurrent = 0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="jobs.max_concurrent must be positive"):
+        load_settings(path, require_api_key=False)

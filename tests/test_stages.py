@@ -16,6 +16,7 @@ from chatbot_eval.models import (
 from chatbot_eval.progress import ProgressEvent, TqdmProgress, note, reporting, track
 from chatbot_eval.rules import RuleBatch
 from chatbot_eval.stages import STAGES, common as stages_common, describe_stages, generate as generate_stage
+from chatbot_eval.stages.base import Stage, StageRequest, StageResult
 from chatbot_eval.stages.convert import ConvertPdfRequest, run_convert_pdf
 from chatbot_eval.stages.documents import AddDocumentsRequest, run_add_documents
 from chatbot_eval.stages.evaluate import EvaluateFileRequest, run_evaluate_file
@@ -456,3 +457,118 @@ def test_a_failing_stage_reports_failed_and_the_terminal_bars_are_one_consumer(c
     assert "Hidden" not in capsys.readouterr().err
     list(track(range(2), enabled=True, description="Standalone", total=2))  # outside a stage: its own bar, as before
     assert "Standalone" in capsys.readouterr().err
+
+
+# --- the job runner ---------------------------------------------------------------------------------
+
+class _JobsRequest(StageRequest):
+    steps: int = 2
+    fail: str | None = None  # raise this message
+    gate: str | None = None  # wait until the test opens this gate
+
+
+class _JobsResult(StageResult):
+    steps: int
+
+
+def _fake_job_stages(gates, running):
+    """Fake stages: one counts steps (waiting at a named gate first), so a test controls when a job finishes."""
+    import threading
+
+    def run(request, settings, progress=None):
+        with reporting("fake", progress):
+            running.append(1)
+            gates["peak"] = max(gates.get("peak", 0), len(running))
+            try:
+                if request.gate:
+                    assert gates.setdefault(request.gate, threading.Event()).wait(10), "the test never opened the gate"
+                for _ in track(range(request.steps), enabled=True, description="Counting", total=request.steps):
+                    pass
+                if request.fail:
+                    raise ValueError(request.fail)
+                return _JobsResult(steps=request.steps)
+            finally:
+                running.pop()
+
+    return {"fake": Stage("fake", "A fake stage", _JobsRequest, _JobsResult, run, calls_model=False, needs_settings=False)}
+
+
+def test_a_job_runs_in_the_background_and_keeps_its_events_result_and_failure_in_files(tmp_path):
+    from chatbot_eval.stages.jobs import JobRunner, UnknownJob
+
+    runner = JobRunner(tmp_path / "jobs", None, max_concurrent=2, stages=_fake_job_stages({}, []))
+    done = runner.submit("fake", {"steps": 3})
+    status = runner.wait(done, 10)
+    assert status.state == "done" and status.result == {"steps": 3} and status.error is None
+    assert status.started_at and status.finished_at and status.request["steps"] == 3
+    assert [e.message for e in status.events if e.step == "stage"] == ["started", "finished"]
+    assert [e.done for e in status.events if e.step == "Counting" and e.message == ""] == [1, 2, 3]
+    assert runner.status(done, events_since=status.event_count - 1).events == status.events[-1:] and status.event_count == len(status.events)
+
+    failed = runner.wait(runner.submit("fake", _JobsRequest(fail="boom")), 10)
+    assert failed.state == "failed" and failed.error == "boom" and failed.error_type == "ValueError" and failed.result is None
+    assert [e.message for e in failed.events if e.step == "stage"][-1] == "failed"
+    # A bad request never becomes a job.
+    with pytest.raises(ValueError, match="Unknown stage 'nope'"):
+        runner.submit("nope", {})
+    with pytest.raises(ValueError):
+        runner.submit("fake", {"steps": "many"})
+    with pytest.raises(ValueError):
+        runner.submit("fake", {"stepz": 1})
+    assert {record.id for record in runner.list_jobs()} == {done, failed.id}
+    assert [record.id for record in runner.list_jobs(state="failed")] == [failed.id]
+    with pytest.raises(UnknownJob):
+        runner.status("0" * 12)
+    with pytest.raises(UnknownJob):
+        runner.status("../../etc")
+    # A restart lists the earlier jobs with their results.
+    again = JobRunner(tmp_path / "jobs", None, max_concurrent=1, stages=_fake_job_stages({}, []))
+    assert again.status(done).result == {"steps": 3} and {r.id for r in again.list_jobs()} == {done, failed.id}
+    assert json.loads((tmp_path / "jobs" / done / "job.json").read_text(encoding="utf-8"))["state"] == "done"
+    runner.shutdown()
+    again.shutdown()
+
+
+def test_the_job_runner_never_runs_more_jobs_than_the_limit_and_fails_jobs_a_stopped_process_left(tmp_path):
+    import threading
+    import time
+
+    from chatbot_eval.stages.jobs import JobRecord, JobRunner
+
+    gates, running = {"open": threading.Event()}, []
+    runner = JobRunner(tmp_path / "jobs", None, max_concurrent=2, stages=_fake_job_stages(gates, running))
+    ids = [runner.submit("fake", {"gate": "open"}) for _ in range(5)]
+    deadline = time.time() + 10
+    while len(running) < 2 and time.time() < deadline:
+        time.sleep(0.01)
+    states = [runner.status(i).state for i in ids]
+    assert sorted(states) == ["queued"] * 3 + ["running"] * 2
+    gates["open"].set()
+    assert {runner.wait(i, 10).state for i in ids} == {"done"} and gates["peak"] == 2
+    runner.shutdown()
+
+    # A job a stopped process left queued or running is failed by the next runner on the folder, not shown as running forever.
+    stuck = JobRecord(id="abcdef012345", stage="fake", state="running", request={}, submitted_at="2026-12-06T00:00:00+00:00")
+    (tmp_path / "jobs" / stuck.id).mkdir()
+    (tmp_path / "jobs" / stuck.id / "job.json").write_text(stuck.model_dump_json(), encoding="utf-8")
+    restarted = JobRunner(tmp_path / "jobs", None, max_concurrent=1, stages=_fake_job_stages({}, []))
+    after = restarted.status(stuck.id)
+    assert after.state == "failed" and after.error_type == "Interrupted" and after.finished_at
+    assert restarted.status(ids[0]).state == "done"
+    with pytest.raises(ValueError, match="max_concurrent"):
+        JobRunner(tmp_path / "other", None, max_concurrent=0, stages={})
+    restarted.shutdown()
+
+
+def test_the_job_runner_runs_a_real_registered_stage_with_the_limit_from_the_config(world):
+    from chatbot_eval.stages.jobs import JobRunner
+
+    questions = [SilverQuestion(id="Q1", topic="t", question="שאלה?", expected_answer="ת")]
+    _, jsonl = write_questions(questions, world.tmp / "set")
+    assert world.settings.jobs_max_concurrent == 2
+    runner = JobRunner(world.tmp / "jobs", world.settings)
+    assert runner.max_concurrent == 2
+    status = runner.wait(runner.submit("review-export", {"questions": str(jsonl), "output": str(world.tmp / "rv")}), 10)
+    assert status.state == "done" and status.result["exported_count"] == 1 and (world.tmp / "rv" / "questions_for_review.csv").exists()
+    assert [e.stage for e in status.events][0] == "review-export"
+    runner.shutdown()

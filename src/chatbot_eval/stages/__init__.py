@@ -10,7 +10,8 @@ it can call a model); `describe_stages()` lists them as JSON with both schemas, 
 Covered: profile-check, personas, generate-personal, plan, generate, evaluate-file, review-export, convert-pdf, add-documents
 (which runs convert-pdf, generate and review-export in turn, D97).
 Modules: `personal`, `generate`, `evaluate`, `review`, `convert`, `documents`; `base` has the request, result and `Stage` types and
-`common` the setup they share (model client, caches, graph bundle).
+`common` the setup they share (model client, caches, graph bundle). `jobs.JobRunner` runs any registered stage
+in the background for a web backend (D98); it is not a stage.
 """
 from __future__ import annotations
 
