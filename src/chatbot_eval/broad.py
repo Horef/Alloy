@@ -19,6 +19,7 @@ from .generation_prompts import (
 )
 from .graph import (
     GraphBundle,
+    GraphTopic,
 )
 from .models import (
     BroadQuestionBatch,
@@ -49,9 +50,13 @@ class BroadMixin:
         tolerate: bool = False,
         rejected: Counter | None = None,
         wording: Wording = DEFAULT_WORDING,
+        topics: list[GraphTopic] | None = None,
     ) -> list[SilverQuestion]:
         """Broad overview questions: corpus- and population-level ones from a map of all documents,
         plus one per topic from that topic's documents and chunk summaries.
+
+        ``topics`` limits the per-topic questions to these topics (default: all of the bundle's); with
+        ``corpus_questions`` and ``population_limit`` both 0 no corpus-level call is made.
 
         Every key point must cite a mapped document and is then checked against the text of the
         cited documents' chunks most related to it; unsupported points are dropped, and a question
@@ -66,7 +71,7 @@ class BroadMixin:
                 population_examples=wording.population_examples,
             ), corpus_map, corpus_ids, "",
         )] if corpus_questions or population_limit else []
-        for topic in bundle.topics:
+        for topic in (bundle.topics if topics is None else topics):
             node_ids = set(topic.node_ids)
             topic_map, topic_ids = document_map(
                 chunks, bundle, {chunk.file for chunk in chunks if chunk.id in node_ids}, summaries=6,

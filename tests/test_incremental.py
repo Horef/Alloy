@@ -115,3 +115,91 @@ def test_focus_generates_only_for_new_chunks_and_topics_that_contain_them():
         ), bundle=bundle,
     )
     assert len(focused_prompts) == 2                      # without focus both topics generate
+
+
+def _focus_world():
+    texts = {
+        "a#1": "המדיניות הראשונה חלה מחר על כולם", "a#2": "המדיניות השנייה חלה מחרתיים על כולם",
+        "b#1": "נושא אחר לגמרי שאין בו שום שינוי חדש",
+    }
+    chunks = [Chunk(i, i.split("#")[0] + ".md", "d", t) for i, t in texts.items()]
+    nodes = [GraphNode(c.id, c.file, c.location, c.text) for c in chunks]
+    bundle = GraphBundle(
+        KnowledgeGraph(nodes=nodes, edges=build_edges(nodes)),
+        [GraphTopic(name="א", description="", importance=5, node_ids=["a#1", "a#2"]),
+         GraphTopic(name="ב", description="", importance=5, node_ids=["b#1"])],
+    )
+    return chunks, bundle
+
+
+def _broad_topics_asked(options):
+    """The topics an incremental run asked broad questions about (None: the corpus-level request)."""
+    import re
+
+    from chatbot_eval.models import BroadQuestionBatch
+
+    asked = []
+
+    class LLM:
+        def generate(self, prompt, schema, model):
+            if schema is QuestionBatch:
+                return QuestionBatch(questions=[_candidate("a#2", "המדיניות השנייה חלה מחרתיים")])
+            assert schema is BroadQuestionBatch
+            asked.append((re.findall(r"TOPIC: (\S+)", prompt) or [None])[0])
+            return BroadQuestionBatch(questions=[])
+
+    chunks, bundle = _focus_world()
+    generator = SilverSetGenerator(LLM(), "test")
+    generator.generate(chunks, options, bundle=bundle)
+    return asked, generator.last_generation_diagnostics
+
+
+def test_an_incremental_run_refreshes_broad_questions_only_for_topics_with_new_chunks_when_asked():
+    base = dict(max_questions=2, min_topic_questions=1, max_topic_share=1, unanswerable_ratio=0, max_candidate_rounds=1,
+                broad_questions=True, focus_chunk_ids=("a#2",))
+    asked, diagnostics = _broad_topics_asked(GenerationOptions(**base, incremental_refresh=True))
+    # Before D99 a run with new chunks asked about the whole corpus and every topic ([None, "א", "ב"]) and kept the duplicates.
+    assert asked == ["א"] and diagnostics["broad_refresh"] == {"enabled": True, "topics": ["א"], "added": 0}
+    asked, diagnostics = _broad_topics_asked(GenerationOptions(**base, incremental_refresh=False))
+    assert asked == [] and diagnostics["broad_refresh"] == {"enabled": False, "topics": [], "added": 0}
+    # No new chunks focus (a normal run): every level is asked, and the diagnostics have no refresh entry.
+    asked, diagnostics = _broad_topics_asked(GenerationOptions(**{**base, "focus_chunk_ids": ()}))
+    assert set(asked) == {None, "א", "ב"} and "broad_refresh" not in diagnostics
+
+
+def _topic_question(question_id, topic, file, form=None, level=""):
+    extra = {"question_form": form, "broad_level": level} if form else {}
+    return SilverQuestion(
+        id=question_id, topic=topic, question=f"שאלה {question_id}", expected_answer="ת", reference_claims=["ת"],
+        sources=[SourceRef(source_id=f"{file}#chunk-1", file=file, location="d", excerpt="x")], **extra,
+    )
+
+
+def test_a_new_topic_takes_the_name_earlier_questions_use_for_its_files_and_a_topic_of_new_documents_stays_new():
+    from chatbot_eval.incremental import inherit_topic_labels
+    from chatbot_eval.models import QuestionForm
+
+    existing = [
+        _topic_question("E1", "שכר", "pay.md"), _topic_question("E2", "שכר", "pay.md"), _topic_question("E3", "חופשות", "pay.md"),
+        _topic_question("E4", "דיור", "housing.md"), _topic_question("E5", "דיור", "rent.md"), _topic_question("E6", "חופשות", "rent.md"),
+        _topic_question("EB", "כללי", "pay.md", QuestionForm.BROAD, "population"),  # broad questions do not vote
+        _topic_question("EB2", "כללי", "pay.md", QuestionForm.BROAD, "population"),
+        _topic_question("EB3", "כללי", "pay.md", QuestionForm.BROAD, "population"),
+    ]
+    new = [
+        _topic_question("N1", "משכורות והטבות", "pay.md"),       # pay.md: שכר 2, חופשות 1  -> שכר
+        _topic_question("N2", "משכורות והטבות", "new_pay.md"),
+        _topic_question("N3", "מדיניות חדשה", "brand_new.md"),    # only new files -> stays a new topic
+        _topic_question("N4", "דיור ושכירות", "housing.md"),      # housing.md: דיור 1 -> דיור
+        _topic_question("N5", "שונות", "rent.md"),                # rent.md: דיור 1, חופשות 1 -> a tie, stays
+        _topic_question("N6", "שכר", "pay.md"),                   # a name the set already uses is left alone
+        _topic_question("NB", "שאלות כלליות", "pay.md", QuestionForm.BROAD, "corpus"),  # corpus level: fixed topic
+        _topic_question("NT", "משכורות והטבות", "pay.md", QuestionForm.BROAD, "topic"),  # topic level: follows its topic
+    ]
+    report = inherit_topic_labels(existing, new)
+    assert report["relabelled"] == {"משכורות והטבות": "שכר", "דיור ושכירות": "דיור"}
+    assert report["relabelled_questions"] == 4 and report["ambiguous"] == ["שונות"]
+    assert report["new_topics"] == ["מדיניות חדשה"]
+    assert {q.id: q.topic for q in new} == {
+        "N1": "שכר", "N2": "שכר", "N3": "מדיניות חדשה", "N4": "דיור", "N5": "שונות", "N6": "שכר", "NB": "שאלות כלליות", "NT": "שכר",
+    }

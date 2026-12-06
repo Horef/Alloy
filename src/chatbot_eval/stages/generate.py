@@ -21,7 +21,7 @@ from ..contracts import model_identity
 from ..generator import GenerationOptions, SilverSetGenerator, generation_fingerprint
 from ..graph import GraphBundle
 from ..incremental import (
-    CHUNK_FINGERPRINTS_FILE, mark_stale, new_chunk_ids, read_chunk_fingerprints, stale_questions,
+    CHUNK_FINGERPRINTS_FILE, inherit_topic_labels, mark_stale, new_chunk_ids, read_chunk_fingerprints, stale_questions,
     write_chunk_fingerprints,
 )
 from ..io import read_questions, write_questions
@@ -158,6 +158,7 @@ class GenerateRequest(CachedRequest):
     user_variation_ratio: float | None = None
     ambiguous_variation_share: float | None = None
     verify_answer_completeness: bool | None = None  # None: the setting decides
+    incremental_refresh: bool | None = None  # with `incremental`: refresh broad questions and topic names; None: the setting decides
     exclude_questions: Path | None = None
     merge_into: Path | None = None
     incremental: bool = False
@@ -229,6 +230,7 @@ def _generate(request: GenerateRequest, settings: Settings) -> GenerateResult:
         else request.verify_answer_completeness
     )
     concurrency = settings.max_concurrency if request.max_concurrency is None else request.max_concurrency
+    refresh = settings.incremental_refresh if request.incremental_refresh is None else request.incremental_refresh
     output = request.output
     with RunManifest(
         output, command="generate", settings=settings, inputs=manifest_inputs,
@@ -249,6 +251,7 @@ def _generate(request: GenerateRequest, settings: Settings) -> GenerateResult:
             "max_consecutive_call_failures": settings.max_consecutive_call_failures,
             "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
             "resume": request.resume, "incremental": request.incremental,
+            "incremental_refresh": refresh if request.incremental else None,
         },
     ) as manifest:
         note("Reading documents", "chunking the corpus")
@@ -284,7 +287,7 @@ def _generate(request: GenerateRequest, settings: Settings) -> GenerateResult:
             requested_topic=request.topic, requested_topic_count=request.topic_count,
             excluded_questions=excluded_questions, focus_chunk_ids=focus_chunk_ids,
             verify_answer_completeness=verify_completeness,
-            concurrency=concurrency,
+            concurrency=concurrency, incremental_refresh=refresh,
         )
         # The knowledge graph is built (incrementally) before the question-generation calls, and
         # is not part of the checkpointed generation calls: its own per-document signal cache and
@@ -340,12 +343,20 @@ def _generate(request: GenerateRequest, settings: Settings) -> GenerateResult:
         if bundle.theme_vocabulary:
             generation_diagnostics["theme_vocabulary"] = [theme["name"] for theme in bundle.theme_vocabulary]
         merge_diagnostics = None
+        topic_refresh = None
+        if incremental_diagnostics:
+            # Topic names: a new topic about a theme the set already has takes the name the set uses for those files;
+            # a topic about new documents is reported as new. Before the merge, while `questions` holds only the new ones.
+            topic_refresh = (
+                {"enabled": True, **inherit_topic_labels(merge_into_questions, questions)} if refresh else {"enabled": False}
+            ) | {"broad": generation_diagnostics.get("broad_refresh", {})}
         if merge_into_questions:
             questions, merge_diagnostics = merge_question_sets(
                 merge_into_questions, questions,
             )
             generation_diagnostics["merge"] = merge_diagnostics
         if incremental_diagnostics:
+            incremental_diagnostics["topic_refresh"] = topic_refresh
             generation_diagnostics["incremental"] = incremental_diagnostics
         csv_path, jsonl_path = write_questions(questions, output)
         fingerprints_path = write_chunk_fingerprints(chunks, output)

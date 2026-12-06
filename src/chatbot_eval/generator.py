@@ -136,6 +136,9 @@ class GenerationOptions:
     # Incremental regeneration: when set, only topics and evidence windows made of these chunks
     # (the new ones) generate questions; their neighbors are shown as context. See incremental.py.
     focus_chunk_ids: tuple[str, ...] = ()
+    # With focus_chunk_ids: write a broad question for each topic that received new chunks (the corpus- and
+    # population-level ones are not redone); off, an incremental run writes no broad questions (D99).
+    incremental_refresh: bool = False
 
     @classmethod
     def from_settings(cls, settings: object, **overrides) -> GenerationOptions:
@@ -541,16 +544,25 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             )
             accepted.extend(variations)
         broad_questions: list[SilverQuestion] = []
-        if options.broad_questions and not options.requested_topic:
+        broad_refresh: dict = {}
+        if options.broad_questions and not options.requested_topic and (not focus or options.incremental_refresh):
+            # An incremental run refreshes only the topics that received new chunks (`topics` is already
+            # reduced to them); the corpus- and population-level questions need the whole corpus's map.
             broad_questions = self.generate_broad(
-                chunks, bundle, corpus_questions=options.broad_corpus_questions,
-                population_limit=options.broad_population_limit, min_points=options.broad_min_key_points,
+                chunks, bundle, corpus_questions=0 if focus else options.broad_corpus_questions,
+                population_limit=0 if focus else options.broad_population_limit, min_points=options.broad_min_key_points,
                 existing=tuple(q.question for q in accepted) + tuple(options.excluded_questions),
                 concurrency=options.concurrency, tolerate=options.continue_on_call_failure, rejected=rejected,
-                wording=options.wording,
+                wording=options.wording, topics=topics if focus else None,
             )
             accepted.extend(broad_questions)
             effective_max += len(broad_questions)
+        if focus:
+            broad_refresh = {
+                "enabled": bool(options.broad_questions and options.incremental_refresh),
+                "topics": [topic.name for topic in topics] if options.broad_questions and options.incremental_refresh else [],
+                "added": len(broad_questions),
+            }
         if user_facing:
             # Every canonical and boundary question gains a natural twin; ambiguous ones are sized as usual.
             ambiguous = round(variation_budget * options.ambiguous_variation_share)
@@ -568,6 +580,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
             "anchors": anchors,
             "user_facing_total": len(accepted) - anchors if user_facing else len(accepted),
             "broad_by_level": dict(Counter(q.broad_level for q in accepted if q.question_form == QuestionForm.BROAD)),
+            **({"broad_refresh": broad_refresh} if broad_refresh else {}),
             "parents_without_natural": parents_without_natural(accepted) if user_facing else None,
             "accepted_by_behavior": dict(Counter(question.expected_behavior.value for question in accepted)),
             "accepted_by_form": dict(Counter(question.question_form.value for question in accepted)),

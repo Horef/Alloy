@@ -130,6 +130,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disable answer-completeness verification for this run (it is on by default)",
     )
     generate.add_argument(
+        "--incremental-refresh", dest="incremental_refresh", action="store_true", default=None,
+        help="With --incremental: write a broad question for each topic that received new chunks and give a new topic the name earlier questions use for the same files (on by default, generation.incremental_refresh)",
+    )
+    generate.add_argument(
+        "--no-incremental-refresh", dest="incremental_refresh", action="store_false",
+        help="With --incremental: write no broad questions and keep the rebuilt graph's topic names",
+    )
+    generate.add_argument(
         "--exclude-questions", type=Path,
         help="Existing silver CSV/JSONL whose questions must not be generated again",
     )
@@ -316,6 +324,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_documents.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
     add_documents.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
     add_documents.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
+    add_documents.add_argument(
+        "--incremental-refresh", dest="incremental_refresh", action="store_true", default=None,
+        help="Broad question per topic that received new chunks, and topic names kept consistent (default is config generation.incremental_refresh)",
+    )
+    add_documents.add_argument("--no-incremental-refresh", dest="incremental_refresh", action="store_false", help="Neither of those")
     add_documents.add_argument("--hebrew-columns", action="store_true", help="Hebrew column headers in the review file")
 
     report = commands.add_parser(

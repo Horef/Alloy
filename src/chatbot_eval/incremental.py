@@ -12,19 +12,23 @@ SET --incremental` compares the corpus with the previous run:
 Detection is by content, not chunk id, because ids are positions and shift when a file is edited. A
 shifted but unchanged chunk keeps its hash, so it is not new; an edited chunk is both new and (if it
 carried a quote) a source of stale questions.
+
+The rebuilt graph names its topics afresh, so the new questions of a theme the set already has can carry another
+name than the old ones; `inherit_topic_labels` gives such a new topic the name the earlier questions use for the
+files it shares with them, and reports the topics that are truly new.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable
 
 from .artifacts import atomic_write_text
 from .documents import Chunk
 from .hebrew_text import quote_normalized
-from .models import ExpectedBehavior, SilverQuestion
+from .models import ExpectedBehavior, QuestionForm, SilverQuestion
 
 CHUNK_FINGERPRINTS_FILE = "chunk_fingerprints.json"
 FINGERPRINTS_VERSION = 1
@@ -111,3 +115,46 @@ def mark_stale(questions: Iterable[SilverQuestion], stale: dict[str, str]) -> li
         question.reviewer_notes = f"{question.reviewer_notes}\n{note}".strip()
         changed.append(question.id)
     return changed
+
+
+def inherit_topic_labels(existing: Iterable[SilverQuestion], new: Iterable[SilverQuestion]) -> dict:
+    """Give each new topic name that no earlier question uses the name earlier questions use for its files.
+
+    The graph of an incremental run is rebuilt, so its topic names can differ from the ones the kept questions
+    carry (one theme under two names). A new topic name takes the earlier topic name that is most common among
+    the earlier questions citing a file one of its questions cites; a tie, or no earlier question on those files
+    (the topic is about new documents), keeps the graph's name. Broad questions of the corpus and population level
+    carry a fixed general topic and take no part. Earlier broad questions do not vote. The ``new`` questions are
+    changed in place; returns ``{"relabelled": {new name: earlier name}, "relabelled_questions": count,
+    "new_topics": [names that stay], "ambiguous": [names with a tie]}``.
+    """
+    existing, new = list(existing), list(new)
+    known = {question.topic for question in existing}
+    files_of: dict[str, set[str]] = defaultdict(set)  # new topic name -> files its questions cite
+    for question in new:
+        if question.topic in known or (question.question_form == QuestionForm.BROAD and question.broad_level != "topic"):
+            continue
+        files_of[question.topic].update(source.file for source in question.sources)
+    mapping: dict[str, str] = {}
+    ambiguous: list[str] = []
+    for name, files in files_of.items():
+        votes = Counter(
+            question.topic for question in existing
+            if question.question_form != QuestionForm.BROAD and files.intersection(source.file for source in question.sources)
+        )
+        ranked = votes.most_common(2)
+        if not ranked:
+            continue
+        if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+            ambiguous.append(name)
+            continue
+        mapping[name] = ranked[0][0]
+    relabelled = 0
+    for question in new:
+        if question.topic in mapping:
+            question.topic = mapping[question.topic]
+            relabelled += 1
+    return {
+        "relabelled": mapping, "relabelled_questions": relabelled,
+        "new_topics": sorted(set(files_of) - set(mapping) - set(ambiguous)), "ambiguous": sorted(ambiguous),
+    }

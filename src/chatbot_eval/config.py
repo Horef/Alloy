@@ -105,6 +105,7 @@ class Settings:
     bootstrap_iterations: int = 1000
     bootstrap_seed: int = 0
     broad_questions: bool = True
+    incremental_refresh: bool = True
     broad_corpus_questions: int = 2
     broad_population_limit: int = 8
     broad_min_key_points: int = 3
@@ -619,6 +620,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         bootstrap_iterations=int(_get(data, "evaluation", "bootstrap_iterations", 1000)),
         bootstrap_seed=int(_get(data, "evaluation", "bootstrap_seed", 0)),
         broad_questions=_as_bool(_get(data, "generation", "broad_questions", True), "generation.broad_questions"),
+        incremental_refresh=_as_bool(_get(data, "generation", "incremental_refresh", True), "generation.incremental_refresh"),
         broad_corpus_questions=int(_get(data, "generation", "broad_corpus_questions", 2)),
         broad_population_limit=int(_get(data, "generation", "broad_population_limit", 8)),
         broad_min_key_points=int(_get(data, "generation", "broad_min_key_points", 3)),

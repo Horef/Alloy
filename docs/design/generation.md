@@ -388,7 +388,19 @@ against and merged into the existing set exactly as `--merge-into` does (11.10).
 run only marks stale questions and writes the set; no graph is built and no model is called. The focus
 ids are part of `GenerationOptions`, so they are in the resume signature (11.10).
 
+**Refresh (D99, `generation.incremental_refresh`, `--incremental-refresh`).** With it on (the default) an incremental run
+(a) writes one broad question per topic that received new chunks (`generate_broad(topics=...)`, no corpus- or
+population-level call: two model calls per topic, the support check included; the old broad questions stay, and the
+new text is deduplicated against them like any new question) and (b) renames a new topic after the set
+(`incremental.inherit_topic_labels`): a new topic name that no kept question uses takes the topic name most common
+among the kept, non-broad questions citing a file its questions cite; a tie, or no such question (a topic about new
+documents), keeps the graph's name. Both are append-only and never touch a reviewed row. They are counted in
+`generation_diagnostics.json` under `incremental.topic_refresh` (`broad`: topics and added; `relabelled`,
+`relabelled_questions`, `new_topics`, `ambiguous`) and `broad_refresh`. Off, an incremental run writes no
+broad questions and keeps the graph's names. Until D99 an incremental run asked for every level of broad question
+over the whole corpus (the generator ignored the focus there).
+
 Not covered, and listed in `limitations.md` section 19: boundary questions are not re-checked
-(a new document can make an abstain question answerable), broad questions are not refreshed,
-kept questions keep their old `topic` label while new ones take the topic names of the rebuilt graph
-(topic relabelling, limitation 4), and a new chunk whose generation fell short is recorded as seen.
+(a new document can make an abstain question answerable), the corpus- and population-level broad questions are not
+refreshed, a theme whose new topic shares no file with the old questions can appear under two names (limitation 4),
+and a new chunk whose generation fell short is recorded as seen.

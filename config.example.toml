@@ -100,6 +100,9 @@ mode = "user_facing"
 # Broad overview questions ("מה הזכויות שלי?"): corpus-level, per population the documents address, and
 # one per topic. Each key point is checked against the cited documents' text.
 broad_questions = true
+# An incremental run (generate --merge-into SET --incremental, add-documents) writes a broad question for each topic that
+# received new chunks and gives a new topic the name earlier questions use for the same files; false: no broad questions then.
+incremental_refresh = true
 broad_corpus_questions = 2
 broad_population_limit = 8
 broad_min_key_points = 3

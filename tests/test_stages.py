@@ -175,6 +175,51 @@ def test_generate_returns_the_set_the_plan_and_the_merge_report(world, monkeypat
     assert not again.generated and again.incremental_report["new_chunks"] == 0 and again.question_count == 1
 
 
+def test_an_incremental_generate_names_new_topics_after_the_old_ones_and_reports_it(world, monkeypatch):
+    from chatbot_eval.models import SourceRef
+
+    def question(question_id, topic, file):
+        return SilverQuestion(
+            id=question_id, topic=topic, question=f"שאלה {question_id}?", expected_answer="ת", reference_claims=["ת"],
+            sources=[SourceRef(source_id=f"{file}#chunk-1", file=file, location="d", excerpt="x")],
+        )
+
+    batches = []
+
+    class Generator:
+        def __init__(self, *args, **kwargs):
+            self.last_generation_diagnostics = {}
+
+        def generate(self, chunks, options, *, bundle):
+            self.last_generation_diagnostics = {"planned_total": 1, "broad_refresh": {"enabled": options.incremental_refresh, "topics": [], "added": 0}}
+            batches.append(options.incremental_refresh)
+            return batches_questions.pop(0), bundle.topics
+
+    batches_questions = [[question("O1", "שכר", "a.md")]]
+    monkeypatch.setattr(generate_stage, "SilverSetGenerator", Generator)
+    first = run_generate(GenerateRequest(documents=world.docs, output=world.tmp / "g1", max_questions=3, config_dir=world.tmp), world.settings)
+    (world.docs / "c.md").write_text("מסמך חדש על הטבות לחיילים בקבע.", encoding="utf-8")
+
+    def again(output, **fields):
+        batches_questions.append([question("N1", "משכורות", "a.md"), question("N2", "הטבות חדשות", "c.md")])
+        return run_generate(GenerateRequest(
+            documents=world.docs, output=world.tmp / output, max_questions=3, merge_into=first.questions_jsonl, incremental=True,
+            config_dir=world.tmp, **fields,
+        ), world.settings)
+
+    refreshed = again("g2")
+    topics = {q.id: q.topic for q in read_questions(refreshed.questions_jsonl)}
+    assert topics["O1"] == "שכר"
+    assert sorted(topics.values()) == ["הטבות חדשות", "שכר", "שכר"]  # the new "משכורות" took the set's name for a.md
+    report = refreshed.incremental_report["topic_refresh"]
+    assert report["enabled"] and report["relabelled"] == {"משכורות": "שכר"} and report["new_topics"] == ["הטבות חדשות"]
+    assert report["broad"]["enabled"] is True and batches[-1] is True  # the setting's default
+    assert refreshed.diagnostics["incremental"]["topic_refresh"] == report  # also in generation_diagnostics.json
+    kept = again("g3", incremental_refresh=False)
+    assert sorted(q.topic for q in read_questions(kept.questions_jsonl)) == ["הטבות חדשות", "משכורות", "שכר"]
+    assert kept.incremental_report["topic_refresh"]["enabled"] is False and batches[-1] is False
+
+
 def test_generate_rejects_bad_requests_with_the_cli_messages(world):
     cases = [
         (dict(max_questions=0), "--max-questions must be positive"),

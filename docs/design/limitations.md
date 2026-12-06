@@ -52,9 +52,14 @@ mitigate them.
 9. **Incremental regeneration is partial (D50, section 11.12).** `generate --merge-into SET --incremental`
    marks questions whose quote no longer occurs `needs_reground` and generates only from new chunks,
    but it does not re-check boundary questions (a new document can make an abstain question
-   answerable; review them against the new documents), does not
-   refresh broad questions, and does not relabel topics: kept questions keep their old topic name while
-   new ones use the rebuilt graph's names, so one theme can appear under two names (limitation 4). A new
+   answerable; review them against the new documents). Broad questions: with `generation.incremental_refresh` (D99,
+   on by default) one is written per topic that received new chunks and appended (the old one stays; the
+   corpus- and population-level ones are not redone, so they do not mention the new documents). Topic names:
+   kept questions keep their names; a new topic about files the set already cites takes the set's name for them
+   (the most common one; a tie keeps the graph's), but a theme whose new topic shares no file with the old
+   questions can still appear under two names (limitation 4). Before D99 an incremental run with broad questions on
+   asked for the whole corpus's broad questions again (corpus, population and every topic) and appended whatever was
+   not lexically a duplicate. A new
    chunk whose generation fell short is recorded as seen in `chunk_fingerprints.json`, so a later
    incremental run will not retry it. Chunk newness is by text hash, so an edit that shifts chunk
    boundaries in a long file marks the later chunks new too (over-generation, never under-detection).

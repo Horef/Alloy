@@ -48,6 +48,7 @@ class AddDocumentsRequest(CachedRequest):
     pages_per_call: int | None = None
     ocr: str | None = None
     max_concurrency: int | None = None
+    incremental_refresh: bool | None = None  # broad question per topic with new chunks and consistent topic names; None: the setting
     hebrew_columns: bool = False  # Hebrew column headers in the review file
 
 
@@ -182,7 +183,8 @@ def run_add_documents(
             generate_result = run_generate(
                 GenerateRequest(
                     documents=request.markdown, output=request.output / "generated", max_questions=request.max_questions,
-                    merge_into=request.questions, incremental=True, max_concurrency=request.max_concurrency,
+                    merge_into=request.questions, incremental=True, incremental_refresh=request.incremental_refresh,
+                    max_concurrency=request.max_concurrency,
                     config_dir=request.config_dir, cache_dir=request.cache_dir, refresh_cache=request.refresh_cache,
                     no_cache=request.no_cache, keep_stale_cache=request.keep_stale_cache,
                 ),
