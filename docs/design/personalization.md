@@ -452,6 +452,11 @@ what is decided and never states the consequence, amounts, requirements or outco
 drops a phrase that copies at least `personalization.clarify_decision_max_copy` (default 9) consecutive words from the
 consequence or otherwise-text; the sentence then falls back to the generic "כדי לענות לך אני צריך לדעת: ..."
 (`clarify_decision_dropped`). On the cached round-9 drafts the check drops 4 of 96 decisions.
+**A "does not apply" answer states what the otherwise text requires (D113).** The draft's `answer_if_not` follows D61 (no
+other bands, not the user's own value) with one exception: when the rule's otherwise text gives a requirement or step for
+users outside the conditions (an approval, a form, a condition, a deadline) the reply states it, per group when the
+text splits by group, since the draft does not know the persona. Round 9 sample 25 answered only "not required" for a user
+one year over a band. The effect is the model's (prompt only; the offline count is the exposure, D113).
 **A question names only what its rule says (D106).** The draft sees the whole passage and sometimes puts a detail of it
 into the question (round 8, corpus A: "... ברשת אלפא" where neither the quote nor the consequence names the network), so
 the reference answer does not cover what was asked. `question_context.absent_context_words` finds such words without a

@@ -626,7 +626,7 @@ def test_a_rule_from_a_document_for_a_population_no_field_decides_is_not_asked_o
 
 
 def test_the_prompt_expresses_the_documents_population_with_a_field_before_listing_it_as_unexpressed():
-    """D108: round 9 listed a population as unexpressed although a field decides it (Arava servants, children with disabilities)."""
+    """D108: round 9 listed a population as unexpressed although a field decides it (holders of an area certificate, parents of children with a condition)."""
     prompt = build_prompt(_schema(), CHUNK)
     section = prompt[prompt.index("The population the WHOLE DOCUMENT"):prompt.index("- quote:")]
     assert "EXPRESS THE POPULATION FIRST" in section and "put that condition in `when`" in section
@@ -635,14 +635,14 @@ def test_the_prompt_expresses_the_documents_population_with_a_field_before_listi
     assert "population the whole\ndocument is written for" in prompt[:prompt.index("Return at most")]  # also in the express-before-giving-up paragraph
 
 
-POPULATION_FILE = "משרתי-הערבה.md"
+POPULATION_FILE = "תושבי-הצפון.md"
 POPULATION_SENTENCE = "תושב זכאי למענק דיור בסך 500 ש\"ח"
 
 
 def _population_schema() -> ProfileSchema:
     return _schema(fields=[
         {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע", "מילואים"]},
-        {"key": "cert_end", "label": "תאריך תפוגת תעודת ערבה", "type": "date"},
+        {"key": "cert_end", "label": "תאריך תפוגת תעודת צפון", "type": "date"},
         {"key": "lone_end", "label": "תאריך תפוגת תעודת חייל בודד", "type": "date"},  # the shared words are not distinctive
         {"key": "lone", "label": "חייל בודד", "type": "bool"},
         {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},

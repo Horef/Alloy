@@ -121,7 +121,12 @@ EXCLUSIVE_SIDE = """- answer_if_not: the reply for a user who does NOT meet the 
   Do not list or describe the rule's other bands, tiers or groups (what other users get), and do not
   state the user's own value: the reply says only that the right does not apply to this user (the
   system adds, for each user, which of their own values is outside the conditions).
-- claims_if_not: the smallest checkable points of that reply.
+  One exception: when WHEN THEY DO NOT HOLD states a requirement or a step for users outside the conditions
+  (an approval to obtain, a form to file, a condition to meet, a deadline), the reply states it in words, because
+  it is what this user must do and "this does not apply to you" alone leaves them without it. When that text gives
+  a different requirement per group and you cannot know the user's group, state each requirement briefly with the
+  group it belongs to.
+- claims_if_not: the smallest checkable points of that reply, the requirement included.
 """
 
 NON_EXCLUSIVE_SIDE = """- answer_if_not and claims_if_not: leave empty. The evidence does not say what holds for a user who does

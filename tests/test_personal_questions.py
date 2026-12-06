@@ -163,7 +163,7 @@ class RestateRedrafting(FakeLLM):
 
 
 def test_a_question_that_restates_a_condition_is_redrafted_once_with_a_note_naming_the_value():
-    """D109. Round 9 corpus A: a rule lost its 2 questions because the draft named the religion the persona must keep to itself."""
+    """D109. Round 9 corpus A: a rule lost its 2 questions because the draft named a value the persona's profile must carry."""
     llm = RestateRedrafting()
     result = _build(llm, personas_per_rule=4)
     assert result.questions and all("21" not in q.question for q in result.questions)
@@ -217,8 +217,8 @@ def test_a_draft_with_absent_context_and_a_restated_value_gets_both_notes_in_one
     assert result.diagnostics["question_restates_condition"]["redrafted"] == 1
 
 
-LONG_RULE = RULE.model_copy(update={"consequence": "מקבלים שירותי רפואה מקופת החולים ולא על ידי גורמי הצבא במהלך השירות"})
-OUTCOME_DECISION = "אם אתה מקבל שירותי רפואה מקופת החולים ולא על ידי גורמי הצבא"
+LONG_RULE = RULE.model_copy(update={"consequence": "מקבלים טיפול שיניים מלא במרפאה הכללית ולא במרפאת היחידה במהלך השירות"})
+OUTCOME_DECISION = "אם אתה מקבל טיפול שיניים מלא במרפאה הכללית ולא במרפאת היחידה"
 
 
 def _clarifies(result):
@@ -226,31 +226,44 @@ def _clarifies(result):
 
 
 def test_a_clarification_decision_that_copies_the_rules_outcome_is_dropped_and_counted():
-    """D110. Round 9 corpus A: "כדי לקבוע אם אתה מקבל שירותי רפואה מקופת החולים ולא על ידי גורמי הצבא ..." handed the answer over."""
+    """D110. Round 9 corpus A: a clarification whose decision phrase was the rule's own consequence handed the answer over."""
     draft = DRAFT.model_copy(update={"clarify_decision": OUTCOME_DECISION})
     kept = _build(FakeLLM(draft), rule=LONG_RULE, personas_per_rule=8)
     assert all(OUTCOME_DECISION in q.expected_answer for q in _clarifies(kept)) and _clarifies(kept)  # off by default in the function
     dropped = _build(FakeLLM(draft), rule=LONG_RULE, personas_per_rule=8, decision_max_copy=9)
     assert _clarifies(dropped) and all(
-        q.expected_answer.startswith("כדי לענות לך אני צריך לדעת:") and "רפואה" not in q.expected_answer for q in _clarifies(dropped)
+        q.expected_answer.startswith("כדי לענות לך אני צריך לדעת:") and "שיניים" not in q.expected_answer for q in _clarifies(dropped)
     )
     assert dropped.diagnostics["clarify_decision_dropped"] == 1  # one rule
     assert dropped.diagnostics["clarify_without_decision"] == len(_clarifies(dropped))
 
 
 def test_a_decision_that_only_names_the_right_stays_even_when_it_shares_a_few_words_with_the_consequence():
-    named = DRAFT.model_copy(update={"clarify_decision": "אם מגיעים לך שירותי רפואה"})
+    named = DRAFT.model_copy(update={"clarify_decision": "אם מגיע לך טיפול שיניים"})
     result = _build(FakeLLM(named), rule=LONG_RULE, personas_per_rule=8, decision_max_copy=9)
     assert result.diagnostics["clarify_decision_dropped"] == 0
-    assert all(q.expected_answer.startswith("כדי לקבוע אם מגיעים לך שירותי רפואה") for q in _clarifies(result))
+    assert all(q.expected_answer.startswith("כדי לקבוע אם מגיע לך טיפול שיניים") for q in _clarifies(result))
 
 
 def test_copied_run_counts_consecutive_words_and_the_prompt_asks_for_the_decision_only():
     from chatbot_eval.question_context import copied_run
-    assert copied_run("אם מקבלים שירותי רפואה מקופת החולים", ["ככלל מקבלים שירותי רפואה מקופת החולים ולא אחרת"]) == 5
-    assert copied_run("שירותי אחרת רפואה", ["שירותי רפואה"]) == 1  # not consecutive in the text
-    assert copied_run("", ["שירותי רפואה"]) == 0 and copied_run("שירותי", []) == 0
+    assert copied_run("אם מקבלים טיפול שיניים במרפאה הכללית", ["ככלל מקבלים טיפול שיניים במרפאה הכללית ולא אחרת"]) == 5
+    assert copied_run("טיפול אחרת שיניים", ["טיפול שיניים"]) == 1  # not consecutive in the text
+    assert copied_run("", ["טיפול שיניים"]) == 0 and copied_run("טיפול", []) == 0
     assert "names the decision only and never says what the rule holds" in build_prompt(SCHEMA, RULE, CHUNK)
+
+
+def test_the_reply_for_a_user_outside_an_exclusive_rule_is_asked_to_state_the_requirement_the_otherwise_text_gives():
+    """D113. Round 9 corpus B: a user just over a band's edge was told only that the senior approval is not required; the
+    rule's otherwise text says the lower band needs another approval."""
+    otherwise = "מועמדים בגילאי 30 עד 40 נדרשים לאישור מיוחד של ועדה מוסמכת"
+    exclusive = RULE.model_copy(update={"otherwise": otherwise})
+    prompt = " ".join(build_prompt(SCHEMA, exclusive, CHUNK).split())  # line breaks of the template do not matter
+    assert otherwise in prompt and "WHEN THEY DO NOT HOLD" in prompt  # the model sees the text the reply must carry
+    assert "states a requirement or a step for users outside the conditions" in prompt and "the requirement included" in prompt
+    assert "state each requirement briefly with the group it belongs to" in prompt  # the user's group is unknown to the draft
+    non_exclusive = " ".join(build_prompt(SCHEMA, exclusive.model_copy(update={"exclusive": False}), CHUNK).split())
+    assert "requirement or a step" not in non_exclusive and "leave empty" in non_exclusive  # no reply for those outside, so no exception
 
 
 def test_a_failing_model_call_is_counted_not_raised():
