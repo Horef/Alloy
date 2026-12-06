@@ -4,16 +4,16 @@ Updated 2026-12-06. Snapshot only - overwrite each session; history is in `docs/
 ## Workstreams
 | Workstream | Where | State | Next |
 |---|---|---|---|
-| Personalized questions | `docs/plans/personalized-questions.md` | rounds 6-8 merged (D59-D66, D70-D78, D84-D86); round 8 offline only | live run of round 8; first live evaluation with `--persona-delivery prompt_prefix` |
+| Personalized questions | `docs/plans/personalized-questions.md` | rounds 6-11 merged (D59-D119 personal parts) and run live; round 11: A 102 questions, B 223 (85 rules with questions) | automated `personal-review` stage and onboarding playbook toward one self-improving command (owner, 2026-12-06); round-11 issues; first live evaluation with `--persona-delivery prompt_prefix` |
 | Architecture review backlog | `docs/plans/improvement-backlog.md` | every item built; E2 (judge samples, D67-D69) built from the v5 data of both corpora | a live run with `judge_samples = 2` against the v5 results; S-cfg audit |
-| Corpus D question set (77 PDFs, up to 800 questions) | git-ignored corpus folder | generated: 787 user-facing questions (2026-12-05, plus a 77th document 2026-12-06); reviewer files exported | owner review; optional re-conversion with converter v4 (D100-D102) |
+| Corpus D question set (77 PDFs, up to 800 questions) | git-ignored corpus folder | 787 user-facing questions on converter v4 Markdown, re-grounded, reviewer files exported (2026-12-06) | owner's domain review; `review-merge` |
 
 Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG 2026-12-02); live v5 judge on both golden sets (2026-12-02 / 12-04).
 
 ## Works (verified)
 | Capability | How verified |
 |---|---|
-| Whole offline suite after the backend round (D96-D102) | `python -m pytest -q` → 959 passed, 4 live tests deselected; `python tools/docmap.py check` → 0 errors, 2026-12-04 |
+| Whole offline suite after personal round 11 | `python -m pytest -q` → 1005 passed, 4 live tests deselected; `python tools/docmap.py check` → 0 errors, 2026-12-04 |
 | Personalized questions round 6b (field descriptions and "express before giving up" prompt, `as_of` dates, `covered_by`, cross-file band merge, `any_of`, `user_label`, `same_as` keeps both fields, `absent_means`, quote-check fixes) | Live `generate-personal` 2026-12-04 (medium, concurrency 6, 4.3M tokens): corpus A 91 rules / 104 questions (round 5: 79 / 79), 25-question read 24 OK / 1 weak / 0 wrong; corpus B 281 rules / 265 questions (round 5: 265 / 207), 23 OK / 2 weak / 0 wrong. Lone-soldier rules now give questions (A: 17 rules); seniority stated in years maps to months correctly; no near-value persona, no family-status contradiction, no recruit under 17. Round 7 (D74-D78: gap personas, no clarification for a "no record" field, coherent end-of-service personas, same-file band merges, Hebrew display values), same model outputs re-processed: A 89 rules / 102 questions, B 280 / 257, samples 24 / 1 / 0 each; every v6b issue gone live, one likely false merge (corpus B). Owner Excel files in each corpus's `outputs/personal-v7-20261204/` |
 | Live v5 judge on both golden sets (Hydrogen low, Neon verify model, second vote, all checks) | 2026-12-02 / 12-04, 732 scored rows, 0 judge errors, 10.2M Hydrogen + 0.88M Neon: corpus A all 7 audited rows agree; corpus B 19 of 22 audited rows agree (as v4); E7 fix confirmed live (no row with a missed point stays `partial_too_much`); combined factual success 69.0% → 67.8% (McNemar p = 0.40) |
 | E2 judge samples (claims of N judge samples united by quote span, one verification call, D67-D69) | Offline tests only, 2026-12-04. Designed from the v5 data: where the D19 check and the second vote both ran (6 rows) the outcome always equalled the D19 verdict; the vote cost ~21.5k Neon tokens per row and 13% of its calls timed out. **Not run live** |
