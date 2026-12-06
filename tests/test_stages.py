@@ -121,7 +121,9 @@ def test_generate_personal_returns_counts_paths_and_diagnostics(world):
     result = run_generate_personal(request, world.settings, world.events.append)
     assert result.rule_count == 1 and result.question_count > 0 and result.model_calls == result.diagnostics["rules"]["llm_calls"] == 2
     assert result.questions_jsonl.exists() and result.rules_path.exists()
-    assert result.diagnostics["questions"]["rejected"] == {}  # every skip and rejection is in the diagnostics
+    # every skip and rejection is in the diagnostics; the fake model gives every persona the same reply, so a persona that reads
+    # the same values as an earlier one is the only skip (D115)
+    assert set(result.diagnostics["questions"]["rejected"]) <= {"identical_question_and_answer"}
     assert len(read_questions(result.questions_jsonl)) == result.question_count
     assert json.loads((world.tmp / "gp" / "run_manifest.json").read_text(encoding="utf-8"))["command"] == "generate-personal"
     notes = [event.step for event in world.events if event.message not in ("", "started", "finished") and event.step != "stage"]

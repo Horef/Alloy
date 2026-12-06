@@ -245,6 +245,17 @@ def _topic(schema: ProfileSchema, rule: ProfileRule) -> str:
     return "פרופיל: " + ", ".join(labels)
 
 
+def read_values(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of: dt.date) -> tuple[tuple[str, str], ...]:
+    """What the rule reads of the persona: each condition key with the value its predicate sees (a derived field's own value), as text."""
+    derived = derive(schema, persona.profile, as_of)
+    out = {}
+    for predicate in all_predicates(rule):
+        key = predicate.key.strip()
+        value = derived.get(key) if key in derived else profile_value(persona.profile, key)
+        out[key] = "" if value is None else str(value)
+    return tuple(sorted(out.items()))
+
+
 def missing_fields(schema: ProfileSchema, rule: ProfileRule, persona: Persona) -> list[str]:
     """The decisive fields of the rule that the persona's profile lacks and that are not a known "no such record" (D75)."""
     return [
@@ -505,6 +516,7 @@ def build_personal_questions(
     rules_used = 0
     clarify_without_decision = decisions_dropped = 0
     asked: set[tuple[str, frozenset[str], frozenset[str], str]] = set()  # (file, fields read, fields asked, question) (D103)
+    same: set[tuple] = set()  # (rule, question, answer, values the rule reads): a second persona with all of them adds nothing (D115)
     for (rule, chosen), result in zip(planned, drafts):
         if result is False:  # rejected for naming absent context: already counted
             continue
@@ -525,6 +537,15 @@ def build_personal_questions(
             if question is None:
                 rejected["non_exclusive_rule_persona_outside" if side == "does_not_apply" else "clarify_skipped_generic_consequence"] += 1
                 continue
+            if question.expected_behavior == ExpectedBehavior.ANSWER:
+                identical = (
+                    rule.id, quote_normalized(question.question), quote_normalized(question.expected_answer),
+                    read_values(schema, rule, item.persona, as_of),
+                )
+                if identical in same:  # e.g. a persona that meets the rule and one on its boundary with the same read values
+                    rejected["identical_question_and_answer"] += 1
+                    continue
+                same.add(identical)
             if question.expected_behavior == ExpectedBehavior.CLARIFY:
                 twin = (
                     rule.file, frozenset(decisive_fields(schema, rule)), frozenset(missing_fields(schema, rule, item.persona)),

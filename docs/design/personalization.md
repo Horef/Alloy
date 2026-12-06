@@ -473,6 +473,15 @@ flags 1 of 38 rule drafts in corpus A (the known case) and 6 of 82 in corpus B (
 A question that restates a condition value gets the same single redraft with its own note (D109: round 9 lost a rule's 2
 questions to a rejection; the note is appended after the D106 one, so cached redrafts of D106 still hit); the counts are
 `question_restates_condition.{redrafted,rejected_after_redraft}`.
+**One question per set of read values (D115).** The personas of one rule include one that meets it and one on its boundary,
+and a boundary value that the personas share (a seniority of 48 months, the only value that meets "at least 48") gave the
+same question, the same reply and the same values: round 10 had 60 of 197 questions in corpus B in such groups. An
+answered question is skipped (`identical_question_and_answer`) when an earlier one of the same rule has the same
+normalised question and expected answer and the persona's values of every condition key of the rule are equal (a derived
+key such as age by its own value, `personal_questions.read_values`); the first persona in role order stays. A reply that
+is equal for different values (two ages that both meet "at least 21") stays: the check does not guess that a band is the
+same band. Clarifications are handled by the twin check below. Replayed on the cached round-10 drafts: B 197 to 174
+questions, A unchanged (101).
 **Twin rules ask once (D103).** Rules that split one table by band (before / from 2004; one child, two, three or more;
 loan ceilings by seniority) each get a missing-field persona, drafted from the same table, and the model words their
 question the same way, so the chatbot was asked the same clarification once per band (round 8, corpus B: 4 groups, 10

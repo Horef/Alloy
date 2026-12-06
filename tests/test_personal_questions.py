@@ -133,7 +133,7 @@ def test_a_non_exclusive_rule_gets_one_clarification_and_none_when_its_consequen
         rule=rule, personas_per_rule=8,
     )
     assert clarifies(general) == [] and general.questions
-    assert general.diagnostics["rejected"] == {"clarify_skipped_generic_consequence": 1}
+    assert general.diagnostics["rejected"]["clarify_skipped_generic_consequence"] == 1
     exclusive = _build(FakeLLM(DRAFT.model_copy(update={"depends_on_profile": False})), rule=rule.model_copy(update={"exclusive": True}), personas_per_rule=8)
     assert len(clarifies(exclusive)) == 2  # for an exclusive rule the answer always depends on the profile
 
@@ -277,9 +277,9 @@ def test_a_failing_model_call_is_counted_not_raised():
 
 def test_personal_basic_answers_come_from_the_persona_with_one_call_per_field():
     llm = FakeLLM()
-    result = _build(llm, personal_basic=3)
+    result = _build(llm, personal_basic=2)  # one persona per distinct question: two persona values that the rule reads alike are one (D115)
     basic = [q for q in result.questions if q.question_type == QuestionType.PERSONAL_BASIC]
-    assert len(basic) == 3 and llm.calls.count("BasicDraft") == 1
+    assert len(basic) == 2 and llm.calls.count("BasicDraft") == 1
     personas = {persona.id: persona for persona in result.personas}
     for question in basic:
         assert question.profile_keys == ["birth"] and question.sources == []
@@ -772,3 +772,21 @@ def test_a_word_the_rule_states_a_common_word_or_the_models_habitual_wording_is_
     assert habitual_words(["אני א", "אני ב", "אני ג", *others]) == set()  # 3 of 15 is under a quarter
     assert habitual_words(["אני א", "אני ב", "אני ג", "אני ד", *others]) == {rough_stem("אני")}  # 4 of 16 is a quarter
     assert ask("האם מגיע לי מענק במקום אחר?") == []  # a word that is not in the passage is the model's own, not borrowed
+
+
+def test_two_personas_that_read_the_same_values_do_not_ask_the_same_question_twice(monkeypatch):
+    """D115. Round 10: a persona that meets the rule and one on its boundary with equal values gave 60 of 197 (B) identical pairs."""
+    from chatbot_eval import personal_questions
+    from chatbot_eval.personas import RulePersona
+    rule = RULE.model_copy(update={"exclusive": False})
+    base, _ = synthesize_personas(SCHEMA, AS_OF, seed=1)
+    first = base[0].model_copy(update={"profile": {**base[0].profile, "birth": "01/01/1990", "kind": "חובה"}})
+    twin = first.model_copy(update={"id": "P-twin", "profile": {**first.profile, "kind": "קבע"}, "user_info": "a field the rule does not read differs"})
+    older = first.model_copy(update={"id": "P-older", "profile": {**first.profile, "birth": "01/01/1970"}})
+    chosen = [RulePersona(first, "satisfies"), RulePersona(twin, "boundary_satisfies"), RulePersona(older, "satisfies")]
+    monkeypatch.setattr(personal_questions, "rule_personas", lambda *args, **kwargs: (chosen, None))
+    result = build_personal_questions([rule], [CHUNK], SCHEMA, FakeLLM(), "m", AS_OF, base, seed=1, personas_per_rule=8)
+    assert [q.persona_id for q in result.questions] == [first.id, "P-older"], "the twin reads the same birth date, so its question and answer are the first's"
+    assert result.diagnostics["rejected"] == {"identical_question_and_answer": 1}
+    # the dedup compares the values the rule reads, so a derived key (age) is compared by its own value
+    assert personal_questions.read_values(SCHEMA, rule, first, AS_OF) == personal_questions.read_values(SCHEMA, rule, twin, AS_OF) != personal_questions.read_values(SCHEMA, rule, older, AS_OF)
