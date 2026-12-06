@@ -264,6 +264,10 @@ decides it. A population named only by the file cannot be quoted, so `rule_quote
 (D108 consequences). This changes the rule prompt, hence its fingerprint: **the next live run re-extracts every chunk** and needs the
 model; offline, replay the cached candidates under the old prompt (the replay script patches it) to compare.
 
+**A list of values is one predicate (D119).** When the quote lists several values of one enum field the prompt asks for one `in`
+predicate over all of them: round 10's complaint rule kept one of four listed service types, so its clarification and its
+"applies" personas were wrong for the other three. The prompt only; a quote naming a second value may be a contrast.
+
 **The population the chatbot serves (D116).** Round 10 showed D108 pushing the model to add the document's population as a
 condition (corpus B: `service_type` = קבע on 33 candidates of a career-service corpus), which the quote never states, so
 `condition_not_in_quote` dropped the whole rule. A schema may declare `[[population]]` conditions every user already meets.

@@ -1540,3 +1540,10 @@ def test_an_any_of_group_with_an_unnamed_alternative_moves_whole_to_the_unexpres
     result = extract_rules([CHUNK], _schema(), _Scripted(candidate), "m", redraft=False)
     [rule] = result.rules
     assert rule.any_of == [] and len(rule.unexpressed_conditions) == 1 and " או " in rule.unexpressed_conditions[0]
+
+
+def test_the_prompt_asks_for_an_in_predicate_over_every_value_the_quote_lists():
+    """D119. Round 10, corpus A (R-00c558c72f): the quote lists four service types, the rule kept one."""
+    prompt = " ".join(build_prompt(_schema(), CHUNK).split())
+    assert 'Use "in" for a list of alternatives. When the quote lists several values of one enum field' in prompt
+    assert "ONE predicate with op in and ALL the values the quote lists, never only one of them" in prompt

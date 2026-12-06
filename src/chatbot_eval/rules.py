@@ -123,7 +123,10 @@ For each rule:
   false for booleans, numbers as digits, dates as YYYY-MM-DD, or as_of for the date of the question
   itself: a date field with {{op: gte, values: ["as_of"]}} has not passed yet (a certificate or right
   still valid), with lt it has passed. Use one predicate per condition; "at
-  least 21" is {{key: age, op: gte, values: ["21"]}}. Use "in" for a list of alternatives.
+  least 21" is {{key: age, op: gte, values: ["21"]}}. Use "in" for a list of alternatives. When the quote lists
+  several values of one enum field ("חובה, קבע ומילואים", a table row naming each), write ONE predicate with op in and
+  ALL the values the quote lists, never only one of them: a rule that keeps one of the listed values is narrower than
+  its quote and wrong for the users of the others.
 - any_of: for a passage that says the right holds when ANY of several conditions holds ("A or B"), one
   group {{predicates: [two or more single conditions]}}; the rule needs at least one of the group's
   predicates besides everything in when. Use it only for a real "or" between different conditions; a list
