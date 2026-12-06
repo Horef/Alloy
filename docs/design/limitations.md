@@ -164,3 +164,5 @@ mitigate them.
    see for a rule, or a subject mistaken for a population, gives a wrong skip or a miss. Skipped rules are counted
    in `rules_with_unexpressed_conditions` like any other; nothing says which were skipped for the document's population
    rather than the passage's.
+   D108 makes the model look for a deciding field first; a population that only suggests a field (a place name for a
+   region) may be put in `when` from the file name with nothing in the text to confirm it.

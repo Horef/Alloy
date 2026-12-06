@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
+from pathlib import PurePath
 
 
 from .hebrew_text import (
@@ -184,7 +186,29 @@ def _in_field_unit(
     return out
 
 
-def predicate_stated(schema: ProfileSchema, predicate: RulePredicate, quote: str, *, alternative: bool = False) -> bool:
+def document_context(file: str) -> str:
+    """The words of a document's file name ("a-b_c.md" is "a b c"): where a population the whole document is written for is named (D108)."""
+    return re.sub(r"[-_\s]+", " ", PurePath(file).stem).strip()
+
+
+def predicate_stated(
+    schema: ProfileSchema, predicate: RulePredicate, quote: str, *, alternative: bool = False, context: str = "",
+) -> bool:
+    """Whether the (already valid) predicate's condition is named in `quote`, or in `context` for a population (D108).
+
+    `context` is the text a document names its population in besides the quote (`document_context`: the file name,
+    which no quote can contain). It counts only for a predicate that can name a population: an enum value, a
+    yes/no flag, or a date compared with `as_of` (a certificate still valid); never for a number or a calendar
+    date, which the quote itself must give.
+    """
+    if _stated(schema, predicate, quote, alternative):
+        return True
+    kind, _ = field_kind(schema, predicate.key.strip())
+    population = kind in {"enum", "bool"} or (kind == "date" and AS_OF in [v.strip() for v in predicate.values])
+    return bool(context) and population and _stated(schema, predicate, f"{quote} {context}", alternative)
+
+
+def _stated(schema: ProfileSchema, predicate: RulePredicate, quote: str, alternative: bool) -> bool:
     """Whether the (already valid) predicate's condition is named in `quote`, by cheap textual signs.
 
     Words are compared by stem, so Hebrew prefixes and plural endings do not matter. Enum

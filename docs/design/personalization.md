@@ -252,7 +252,15 @@ for that population, when no listed field decides it and the rule's own sentence
 unexpressed condition ("המסמך מיועד ל..." and the population), on every rule of the document; a population a field decides
 goes in `when`, and a subject (a benefit, a topic) is not a population. The instruction is general (no word list: the
 model reads the file name in `SOURCE_ID`, the title and the table headings), and the rule is then skipped like any other with an unexpressed
-condition. This changes the rule prompt, hence its fingerprint: **the next live run re-extracts every chunk** and needs the
+condition.
+
+**Express the population first (D108).** Round 9 showed that the note was also written where a field decides the population
+(Arava and Eilat servants by the certificate or the address city, parents of children with disabilities by the child fields, a
+service type). The instruction now says: look in the fields first and put the population in `when`; list it only when none
+decides it. A population named only by the file cannot be quoted, so `rule_quotes.predicate_stated` also takes the file name
+(`document_context`) as naming an enum value, a flag or a certificate still valid, never a number, a calendar date or an
+`any_of` alternative. Live behaviour is unmeasured; offline, the cached round-9 rules show how many populations a field decides
+(D108 consequences). This changes the rule prompt, hence its fingerprint: **the next live run re-extracts every chunk** and needs the
 model; offline, replay the cached candidates under the old prompt (the replay script patches it) to compare.
 
 `exclusive` separates a *sufficient* condition ("a lone soldier is entitled to a supplement", which

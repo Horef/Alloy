@@ -625,6 +625,66 @@ def test_a_rule_from_a_document_for_a_population_no_field_decides_is_not_asked_o
     assert result.diagnostics["rules_with_unexpressed_conditions"] == 1
 
 
+def test_the_prompt_expresses_the_documents_population_with_a_field_before_listing_it_as_unexpressed():
+    """D108: round 9 listed a population as unexpressed although a field decides it (Arava servants, children with disabilities)."""
+    prompt = build_prompt(_schema(), CHUNK)
+    section = prompt[prompt.index("The population the WHOLE DOCUMENT"):prompt.index("- quote:")]
+    assert "EXPRESS THE POPULATION FIRST" in section and "put that condition in `when`" in section
+    assert "Only when no" in section and "Never list a population that a listed field decides" in section
+    assert section.index("EXPRESS THE POPULATION FIRST") < section.index("המסמך מיועד ל")  # the field first, the note last
+    assert "population the whole\ndocument is written for" in prompt[:prompt.index("Return at most")]  # also in the express-before-giving-up paragraph
+
+
+POPULATION_FILE = "משרתי-הערבה.md"
+POPULATION_SENTENCE = "תושב זכאי למענק דיור בסך 500 ש\"ח"
+
+
+def _population_schema() -> ProfileSchema:
+    return _schema(fields=[
+        {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע", "מילואים"]},
+        {"key": "cert_end", "label": "תאריך תפוגת תעודת ערבה", "type": "date"},
+        {"key": "lone_end", "label": "תאריך תפוגת תעודת חייל בודד", "type": "date"},  # the shared words are not distinctive
+        {"key": "lone", "label": "חייל בודד", "type": "bool"},
+        {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},
+    ], derived=[{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since"}])
+
+
+def _population_candidate(key, op, values) -> RuleCandidate:
+    return RuleCandidate(
+        when=[RulePredicate(key=key, op=op, values=values)], consequence="זכאי למענק דיור", otherwise="", otherwise_reason="r",
+        unexpressed_conditions=[], quote=POPULATION_SENTENCE,
+    )
+
+
+def test_a_population_the_file_name_gives_is_a_stated_condition_for_an_enum_a_flag_and_a_valid_certificate():
+    """D108: the file name is where a whole-document population is named; the rule's sentence cannot repeat it."""
+    chunk = Chunk(f"{POPULATION_FILE}#chunk-1", POPULATION_FILE, "document", POPULATION_SENTENCE + ".")
+    certificate = _population_candidate("cert_end", "gte", ["as_of"])
+    rule, reason, _ = validate_candidate(certificate, chunk, _population_schema(), "fp")
+    assert reason is None and rule.when[0].key == "cert_end"
+    other_file = Chunk("b.md#chunk-1", "משרתי-קבע.md", "document", POPULATION_SENTENCE + ".")
+    assert validate_candidate(certificate, other_file, _population_schema(), "fp")[1] == "condition_not_in_quote"
+    named_enum = Chunk("c.md#chunk-1", "הטבות-למשרתי-קבע.md", "document", POPULATION_SENTENCE + ".")
+    assert validate_candidate(_population_candidate("kind", "eq", ["קבע"]), named_enum, _population_schema(), "fp")[1] is None
+    named_flag = Chunk("d.md#chunk-1", "חיילים-בודדים.md", "document", POPULATION_SENTENCE + ".")
+    assert validate_candidate(_population_candidate("lone", "eq", ["true"]), named_flag, _population_schema(), "fp")[1] is None
+
+
+def test_the_file_name_never_states_a_number_a_calendar_date_or_an_alternative():
+    """D108: only a population may come from the file name; a threshold must be in the quote, and so must each `any_of` alternative."""
+    schema = _population_schema()
+    numbered = Chunk("a.md#chunk-1", "מענק-לגיל-30.md", "document", POPULATION_SENTENCE + ".")
+    assert validate_candidate(_population_candidate("age", "lte", ["30"]), numbered, schema, "fp")[1] == "condition_not_in_quote"
+    dated = Chunk("b.md#chunk-1", "חיילים-שהתגייסו-2024.md", "document", POPULATION_SENTENCE + ".")
+    assert validate_candidate(_population_candidate("birth", "lt", ["2024-01-01"]), dated, schema, "fp")[1] == "condition_not_in_quote"
+    named = Chunk("c.md#chunk-1", "חיילים-בודדים.md", "document", POPULATION_SENTENCE + ".")
+    group = RuleCandidate(
+        when=[], any_of=[AnyOf(predicates=[RulePredicate(key="lone", op="eq", values=["true"]), RulePredicate(key="kind", op="eq", values=["קבע"])])],
+        consequence="c", otherwise="", otherwise_reason="r", unexpressed_conditions=[], quote=POPULATION_SENTENCE,
+    )
+    assert validate_candidate(group, named, schema, "fp")[1] == "condition_not_in_quote"
+
+
 def test_a_rule_keeps_the_conditions_the_profile_cannot_express_and_they_are_counted():
     stated = _candidate(values=("30",), op="lte", quote=COUPLES, unexpressed_conditions=[" לזוגות בלבד ", ""])
     plain = _candidate(values=("21",), quote="חייל בגיל 21 ומעלה זכאי למענק")

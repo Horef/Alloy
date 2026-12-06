@@ -113,7 +113,8 @@ unexpressed: a status by the enum value that states it (a partner's work status 
 one serves), "holds a valid certificate or right" by its expiry-date field (valid: gte as_of), "had a
 bereavement" by a passing-date field (lte as_of), a child's condition by the child's own fields, a
 settlement or area by the address or the area's certificate field, a duration by a number or a date
-field and its difference from another. Use several fields together when one is not enough. When the passage also makes
+field and its difference from another. Use several fields together when one is not enough. The population the whole
+document is written for (see unexpressed_conditions below) is searched for the same way. When the passage also makes
 the rule depend on something that, after that search, no listed field or combination of fields can decide (a
 decision of a committee, an event, an activity level, a field not listed), still return the rule and list EACH such condition in
 unexpressed_conditions, one short Hebrew phrase each saying what is missing; never drop it silently, because a rule that looks
@@ -159,12 +160,18 @@ For each rule:
   women in role X" is not exclusive on the field gender.
 - unexpressed_conditions: the conditions in the passage that when cannot hold, in Hebrew; an empty list
   when every condition is in when. A rule with any of them is not used to write questions.
-  Also list here the population the WHOLE DOCUMENT is written for, when it names one that no listed field
-  can decide (a role, a post, a unit or an array, named in the file name inside SOURCE_ID, in a title, or in
-  a table's column headings) and the rule's own sentence does not repeat it: a rule from such a document
-  holds only for that population, so reading it as true for everyone who meets `when` is wrong. One short
-  Hebrew phrase, "המסמך מיועד ל..." and the population. Not for a population a listed field decides (that goes
-  in when), and not for the document's subject (a benefit, a procedure, a topic).
+  The population the WHOLE DOCUMENT is written for (a role, a post, a unit or an array, a type of service, a
+  place, a group holding a right or a certificate, a group of parents or relatives; named in the file name inside
+  SOURCE_ID, in a title, or in a table's column headings) is a condition of every rule in it, also when the
+  rule's own sentence does not repeat it: a rule from such a document holds only for that population, so reading
+  it as true for everyone who meets `when` is wrong. EXPRESS THE POPULATION FIRST, like any other condition:
+  look in the fields for the one that decides who belongs to it (people of a place or holders of a certificate:
+  the address or certificate field; parents of children with a condition: the children's own fields; a type of
+  service: the service-type field; a group of one family status: the status field and the count of children)
+  and put that condition in `when`; the file name or the title may name it instead of the quote. Only when no
+  listed field or combination of fields decides the population, list it here: one short Hebrew phrase,
+  "המסמך מיועד ל..." and the population. Never list a population that a listed field decides, and never the
+  document's subject (a benefit, a procedure, a topic).
 - quote: one short verbatim sentence or clause from the evidence that itself names EVERY condition
   (the field's label or one of its also_called words, an enum value or one of its value_also_called
   words, the number or the date) and states the rule. When the condition

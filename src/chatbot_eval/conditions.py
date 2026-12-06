@@ -20,7 +20,8 @@ from them (`personas.rule_personas`, `personal_questions`). The model must decid
 `otherwise` and `otherwise_reason` are required and an empty `otherwise` needs a reason; rules with
 neither are counted (`rules_otherwise_undecided`) and kept non-exclusive. A rule's quote must itself name every
 condition (`condition_not_in_quote`): the field label or a value for enums, the number for numbers
-and derived fields, the year for dates, the label for booleans. The same rule found in several chunks
+and derived fields, the year for dates, the label for booleans; an enum, a flag or a still-valid certificate may
+also be named by the file name, for the population the whole document is written for (D108). The same rule found in several chunks
 (equal `normalized_conditions`, the same outcome) is kept once: `other_sources` and `other_quotes` list where
 else it was found and the copy that decided exclusivity supplies `exclusive` and `otherwise` (D52, D56). Copies
 from different files are not one rule when only one has an unexpressed condition the other does not state (D84).
@@ -52,7 +53,7 @@ from .llm import StructuredLLM
 from .profiles import ProfileSchema, schema_fingerprint
 
 from .rule_dedup import consolidate_duplicates, merge_duplicate, same_rule
-from .rule_quotes import predicate_errors, predicate_stated
+from .rule_quotes import document_context, predicate_errors, predicate_stated
 from .rule_bars import DEFAULT_BARS, RuleMatchBars
 from .rules import AnyOf, MAX_RULES_PER_CHUNK, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, mentions_profile, profile_terms, prompt_fingerprint, rule_id
 
@@ -78,7 +79,8 @@ def validate_candidate(
     quote = quote_normalized(candidate.quote)
     if not quote or quote not in quote_normalized(chunk.text):
         return None, "quote_not_verbatim", False
-    if not all(predicate_stated(schema, predicate, candidate.quote) for predicate in candidate.when):
+    context = document_context(chunk.file)  # a population the whole document addresses is named by the file (D108)
+    if not all(predicate_stated(schema, predicate, candidate.quote, context=context) for predicate in candidate.when):
         return None, "condition_not_in_quote", False
     if not all(predicate_stated(schema, p, candidate.quote, alternative=True) for group in candidate.any_of for p in group.predicates):
         return None, "condition_not_in_quote", False
