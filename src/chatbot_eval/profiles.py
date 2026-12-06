@@ -92,6 +92,7 @@ class ProfileField(BaseModel):
     # Number fields: the unit a value is read in ("%", "חודשים"), appended where the value is shown in a reference
     # answer ("אחוז הנכות: 100%"), never in the profile line the platform renders; left out of the schema
     # fingerprint like `value_labels` (D105).
+    # "singular|plural" ("חודש|חודשים") takes the first form for exactly 1 and the second for any other number (D111).
     unit: str = ""
 
 
@@ -118,17 +119,32 @@ def display_value(item: ProfileField | None, value: Any) -> str:
     return str(value)
 
 
-def shown_value(item: ProfileField | DerivedField | None, value: Any) -> str:
+def shown_value(item: ProfileField | DerivedField | None, value: Any, date_format: str = "") -> str:
     """`display_value` with the field's unit after a number ("100%", "12 חודשים"): the text of a reference answer (D105).
 
-    A unit that starts with a letter or digit is set off by a space, one that starts with a sign ("%") is not. The
-    drafting prompt keeps the bare `display_value`, so a unit never re-drafts a question.
+    A unit that starts with a letter or digit is set off by a space, one that starts with a sign ("%") is not; a unit
+    written "singular|plural" ("חודש|חודשים") uses the singular for exactly 1 (D111). A date
+    field's value, in the profile's own `date_format` or as a rule's ISO `YYYY-MM-DD`, is rewritten with `date_format`
+    when one is given (D111); a value that is not a date stays as it is. The drafting prompt keeps the bare
+    `display_value`, so neither a unit nor a date format ever re-drafts a question.
     """
+    if date_format and isinstance(item, ProfileField) and item.type == "date" and isinstance(value, str):
+        day = _parse_date(item, value)
+        if day is None:
+            try:
+                day = dt.date.fromisoformat(value.strip())
+            except ValueError:
+                day = None
+        if day is not None:
+            return day.strftime(date_format)
     shown = display_value(item if isinstance(item, ProfileField) else None, value)
     unit = (item.unit if item is not None else "").strip()
     numeric = isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().lstrip("-").replace(".", "", 1).isdigit())
     if not unit or isinstance(value, bool) or not numeric:
         return shown
+    if "|" in unit:
+        one, many = unit.split("|", 1)
+        unit = one if float(value) == 1 else many
     return f"{shown} {unit}" if unit[0].isalnum() else f"{shown}{unit}"
 
 
@@ -264,6 +280,7 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
         errors += _value_label_errors(item)
         if item.unit and (item.type != "number" or item.unit != item.unit.strip()):
             errors.append(f"{name}: unit applies only to number fields and must be text without surrounding spaces")
+        errors += _unit_form_errors(name, item.unit)
         if item.absent_means == "none" and item.use != "condition":
             errors.append(f"{name}: absent_means applies only to condition fields")
         if item.type == "enum":
@@ -300,6 +317,7 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
     for item in schema.derived:
         if item.unit != item.unit.strip():
             errors.append(f"{item.key}: unit must be text without surrounding spaces")
+        errors += _unit_form_errors(item.key, item.unit)
         source = schema.field(item.source)
         if not item.label.strip():
             errors.append(f"{item.key}: label is empty")
@@ -603,6 +621,16 @@ def profile_value(profile: dict, key: str, default: Any = None) -> Any:
     if isinstance(value, dict) and "description" in value:
         return value["description"]
     return value
+
+
+def _unit_form_errors(name: str, unit: str) -> list[str]:
+    """A unit with a "|" must be two non-empty forms without surrounding spaces ("שנה|שנים", D111)."""
+    if "|" not in unit:
+        return []
+    forms = unit.split("|")
+    if len(forms) != 2 or any(not form or form != form.strip() for form in forms):
+        return [f"{name}: a unit with | must be two forms without surrounding spaces (singular|plural)"]
+    return []
 
 
 def _parse_date(item: ProfileField, value: Any) -> dt.date | None:

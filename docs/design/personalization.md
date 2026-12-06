@@ -425,12 +425,13 @@ user's own situation. The draft prompt now forbids listing other bands or groups
 value, and `own_reason` adds, in code, a first sentence and claim for each persona: "הכלל אינו חל עליך:
 <label> שלך: <own value>, והכלל חל על <requirement>", from the persona's profile and
 the predicates that fail. The requirement is words, never a symbol or a prefix (D104): "ותק בקבע (חודשים) פחות מ-12
-חודשים", "רמת ההשכלה: אחד מאלה: תואר שני או תואר שלישי". `Wording.condition` builds it from one template per
+חודשים", "רמת ההשכלה: תואר שני או תואר שלישי" (a list has one colon, D111). `Wording.condition` builds it from one template per
 operator (`wording.cond_*`, and `date_cond_*` for date fields), and the other phrases of the reason come from the same
 `[wording]` table, so another domain or language sets its own; an operator without a template keeps its name, so a new
 operator shows instead of vanishing. The drafting prompt keeps its symbols (the model reads them, and a changed prompt
 re-drafts every rule). A number with a `unit` in the schema carries it in the reason and in the `personal_basic` answer
-(D105).
+(D105; a unit may be `singular|plural`, "שנה|שנים", D111, and the live schemas set one for ages, months, days and percentages),
+and a date is written with `wording.date_format` (default `%d.%m.%Y`, D111), never as the ISO `2004-01-01` of the rule.
 
 **Questions.** One call per rule (`PersonalDraft`): the question, the answer if the rule applies,
 for an exclusive rule the answer if not, claims for each, and one general-rule claim. A draft is
@@ -479,6 +480,7 @@ not need is a wrong expectation. The flag only removes questions; exclusive rule
 a judge can tell a correct conclusion from a lucky one. The quote and chunk are the question's
 evidence. `personal_basic` questions need one call per distinct profile field for the question text;
 the answer ("לפי הפרופיל שלך, label: value", a number with its `unit`: "אחוז הנכות: 100%") is built from the persona and cites no document.
+The N questions take one pair per field first (`_spread_over_fields`, D112), so a run with enough fields asks N different ones.
 A yes/no flag is asked as a yes/no question (its own prompt) and answered "כן, לפי הפרופיל שלך יש לך <label>" or
 "לא, ... אין לך <label>" (`wording.flag_yes`, `wording.flag_no`, D105); its claim stays "<label>: כן/לא".
 

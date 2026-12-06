@@ -183,5 +183,8 @@ def test_condition_templates_take_only_their_placeholders_and_can_be_replaced(tm
         _settings(tmp_path, '[wording]\nown_value_reason = " "\n')
     settings = _settings(tmp_path, '[wording]\ncond_lt = "{label} below {value}"\nlist_joiner = "or"\n')
     assert settings.wording.condition("lt", "age", ["12"]) == "age below 12"
-    assert settings.wording.condition("in", "kind", ["a", "b", "c"]) == "kind: אחד מאלה: a, b or c"
+    assert settings.wording.condition("in", "kind", ["a", "b", "c"]) == "kind: a, b or c"
     assert settings.wording.condition("lt", "joined", ["2004-01-01"], date=True) == "joined לפני 2004-01-01"  # the date template is separate
+    assert settings.wording.condition("not_in", "kind", ["a", "b"]) == "kind: כל ערך מלבד a or b"  # one colon, never "kind: ...: ..." (D111)
+    with pytest.raises(ValueError, match=r"wording.date_format must be a strftime format"):
+        _settings(tmp_path, '[wording]\ndate_format = "DD.MM.YYYY"\n')

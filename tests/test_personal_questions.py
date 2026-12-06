@@ -270,7 +270,8 @@ def test_personal_basic_answers_come_from_the_persona_with_one_call_per_field():
     personas = {persona.id: persona for persona in result.personas}
     for question in basic:
         assert question.profile_keys == ["birth"] and question.sources == []
-        assert personas[question.persona_id].profile["birth"] in question.expected_answer
+        day = dt.datetime.strptime(personas[question.persona_id].profile["birth"], "%d/%m/%Y")
+        assert day.strftime("%d.%m.%Y") in question.expected_answer and "/" not in question.expected_answer  # D111
     validate_question_set(result.questions)
 
 
@@ -583,15 +584,54 @@ def test_the_does_not_apply_reason_is_in_hebrew_words_never_symbols_or_nested_br
     ge = reason([RulePredicate(key="months", op="gte", values=["48"])], months=30)
     assert "לפחות 48 חודשים" in ge and "≥" not in ge
     among = reason([RulePredicate(key="level", op="in", values=["b", "c"])], level="d")
-    assert "רמת ההשכלה: אחד מאלה: תואר שני או תואר שלישי" in among and "אחד מ-" not in among
+    assert "רמת ההשכלה: תואר שני או תואר שלישי" in among and "אחד מ-" not in among and ": אחד מאלה:" not in among
     three = reason([RulePredicate(key="level", op="in", values=["a", "b", "c"])], level="d")
-    assert "אחד מאלה: תואר ראשון, תואר שני או תואר שלישי" in three
+    assert "רמת ההשכלה: תואר ראשון, תואר שני או תואר שלישי" in three
     none_of = reason([RulePredicate(key="level", op="not_in", values=["d", "a"])], level="d")
-    assert "לא אחד מאלה: ללא או תואר ראשון" in none_of
+    assert "רמת ההשכלה: כל ערך מלבד ללא או תואר ראשון" in none_of
     date = reason([RulePredicate(key="joined", op="lt", values=["2004-01-01"])], joined="2010-01-01")
-    assert "לפני 2004-01-01" in date
+    assert "לפני 01.01.2004" in date and "2010" in date and "2010-01-01" not in date  # dates read DD.MM.YYYY (D111)
     for text in (lt, ge, among, three, none_of, date):
         assert not any(symbol in text for symbol in "<>≤≥=≠") and "((" not in text and "(הכלל" not in text
+
+
+def test_personal_basic_questions_ask_different_fields_before_a_field_twice():
+    """D112. Round 9 corpus A: 15 basic questions asked 10 different fields (bereavement 3 times, the birth date 3 times)."""
+    from chatbot_eval.personal_questions import _spread_over_fields
+    ordered = [("P1", "a"), ("P2", "a"), ("P3", "a"), ("P1", "b"), ("P2", "b"), ("P1", "c")]
+    assert _spread_over_fields(ordered, 3) == [("P1", "a"), ("P1", "b"), ("P1", "c")]  # one per field, in first-appearance order
+    assert _spread_over_fields(ordered, 5) == [("P1", "a"), ("P1", "b"), ("P1", "c"), ("P2", "a"), ("P2", "b")]  # a second round only when all fields are used
+    assert _spread_over_fields(ordered, 99) == [("P1", "a"), ("P1", "b"), ("P1", "c"), ("P2", "a"), ("P2", "b"), ("P3", "a")]
+    assert _spread_over_fields([], 3) == [] and _spread_over_fields(ordered, 0) == []
+    schema = ProfileSchema.model_validate({
+        "fields": [
+            {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+            {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},
+            {"key": "lone", "label": "מעמד חייל בודד", "type": "bool"},
+        ],
+        "derived": [{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since"}],
+    })
+    rule = RULE.model_copy(update={"when": [
+        RulePredicate(key="age", op="gte", values=["21"]), RulePredicate(key="kind", op="eq", values=["קבע"]), RulePredicate(key="lone", op="eq", values=["true"]),
+    ], "quote": "חייל בגיל 21 ומעלה בקבע וחייל בודד זכאי למענק"})
+    result = _build(FakeLLM(basic="מה הערך שלי?"), rule=rule, schema=schema, personas_per_rule=8, personal_basic=3)
+    basic = [q for q in result.questions if q.question_type == QuestionType.PERSONAL_BASIC]
+    assert len(basic) == 3 and sorted(q.profile_keys[0] for q in basic) == ["birth", "kind", "lone"]  # three fields, not one thrice
+
+
+def test_a_date_is_written_in_the_wordings_format_whether_the_profile_or_the_rule_gave_it():
+    """D111. Round 9: "תאריך כניסה לקבע שלך: 2004-01-01" read as a machine value."""
+    from chatbot_eval.profiles import shown_value
+    from chatbot_eval.wording import Wording
+    birth = SCHEMA.field("birth")
+    assert shown_value(birth, "28/04/2006", "%d.%m.%Y") == "28.04.2006"  # the profile's own format
+    assert shown_value(birth, "2004-01-01", "%d.%m.%Y") == "01.01.2004"  # a rule's ISO value
+    assert shown_value(birth, "28/04/2006") == "28/04/2006"  # no format given: as before
+    assert shown_value(birth, "not a date", "%d.%m.%Y") == "not a date" and shown_value(SCHEMA.field("kind"), "2004-01-01", "%d.%m.%Y") == "2004-01-01"
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="birth", op="lt", values=["2004-01-01"])]})
+    persona = _persona(birth="05/03/2010")
+    assert "לפני 01.01.2004" in own_reason(SCHEMA, rule, persona, AS_OF) and "שלך: 05.03.2010" in own_reason(SCHEMA, rule, persona, AS_OF)
+    assert "לפני 2004/01/01" in own_reason(SCHEMA, rule, persona, AS_OF, Wording(date_format="%Y/%m/%d"))
 
 
 def test_the_condition_words_come_from_the_wording_table_and_an_unknown_operator_still_shows():
@@ -634,6 +674,24 @@ def test_a_unit_does_not_change_the_schema_fingerprint_and_only_number_fields_ta
     assert schema_fingerprint(without) == schema_fingerprint(with_unit)
     bad = ProfileSchema.model_validate({"fields": [{"key": "k", "label": "סוג", "type": "enum", "values": ["a", "b"], "unit": "x"}]})
     assert any("unit applies only to number fields" in error for error in schema_errors(bad))
+
+
+def test_a_unit_written_singular_bar_plural_reads_one_year_and_two_years():
+    """D111. Round 10 schemas: "גיל הילד שלך: 1 שנים" read wrongly; a unit may be "שנה|שנים"."""
+    from chatbot_eval.profiles import schema_errors, shown_value
+    schema = ProfileSchema.model_validate({
+        "fields": [
+            {"key": "m", "label": "ותק", "type": "number", "unit": "חודש|חודשים"}, {"key": "p", "label": "אחוז", "type": "number", "unit": "%"},
+            {"key": "birth", "label": "תאריך לידה", "type": "date"},
+        ],
+        "derived": [{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since", "unit": "שנה|שנים"}],
+    })
+    month, age = schema.field("m"), schema.derived[0]
+    assert [shown_value(month, v) for v in (0, 1, "1", 2, 1.5)] == ["0 חודשים", "1 חודש", "1 חודש", "2 חודשים", "1.5 חודשים"]
+    assert shown_value(age, 1) == "1 שנה" and shown_value(schema.field("p"), 1) == "1%"  # a single form is used for every number
+    assert not schema_errors(schema)
+    broken = ProfileSchema.model_validate({"fields": [{"key": "m", "label": "ותק", "type": "number", "unit": "חודש|"}]})
+    assert any("a unit with | must be two forms" in error for error in schema_errors(broken))
 
 
 NETWORK_CHUNK = Chunk("a.md#chunk-1", "a.md", "document", "חייל בגיל 21 ומעלה זכאי למענק בקניות ברשת אלפא.")

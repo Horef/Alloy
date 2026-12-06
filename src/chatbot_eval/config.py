@@ -449,6 +449,8 @@ def _wording_errors(wording: Wording) -> list[str]:
         used = {field for _, field, _, _ in string.Formatter().parse(getattr(wording, name)) if field is not None}
         if used - allowed:
             errors.append(f"wording.{name} may use only {', '.join('{' + word + '}' for word in sorted(allowed))}")
+    if "%" not in wording.date_format or dt.date(2001, 2, 3).strftime(wording.date_format) == wording.date_format:
+        errors.append("wording.date_format must be a strftime format with at least one directive (for example %d.%m.%Y)")
     try:
         wording.persona_prefix.format(user_info="", question="")
     except (KeyError, IndexError, ValueError):

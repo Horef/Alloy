@@ -12,7 +12,7 @@ field, so a new field needs no loader change, only a README row and an example l
 The same table holds the words the code builds into reference answers: how each operator of a rule condition
 reads in a "does not apply" reason (D104: `cond_*`, `date_cond_*`, `list_joiner`, `own_value_reason`,
 `reason_prefix`, `alternatives_reason`, `as_of_text`, `no_record_text`) and how a yes/no profile flag is answered
-in a `personal_basic` question (D105: `flag_yes`, `flag_no`).
+in a `personal_basic` question (D105: `flag_yes`, `flag_no`), and how a date is written there (D111: `date_format`).
 
 A leaf module: it imports nothing from the package.
 """
@@ -45,8 +45,8 @@ class Wording:
     # the one value, {values} a list written "a, b or c". `date_cond_*` apply to date fields, the rest to everything else.
     cond_eq: str = "{label}: {value}"
     cond_ne: str = "{label}: לא {value}"
-    cond_in: str = "{label}: אחד מאלה: {values}"
-    cond_not_in: str = "{label}: לא אחד מאלה: {values}"
+    cond_in: str = "{label}: {values}"
+    cond_not_in: str = "{label}: כל ערך מלבד {values}"
     cond_lt: str = "{label} פחות מ-{value}"
     cond_lte: str = "{label} לכל היותר {value}"
     cond_gt: str = "{label} יותר מ-{value}"
@@ -61,6 +61,8 @@ class Wording:
     alternatives_reason: str = "אף אחד מהתנאים החלופיים אינו מתקיים: "
     as_of_text: str = "התאריך שבו נשאלת השאלה"
     no_record_text: str = "אין רשומה כזו"
+    # How a date reads in a reference answer (a strftime format, D111): the user's own date and the dates of a condition.
+    date_format: str = "%d.%m.%Y"
     # The reference answer of a `personal_basic` question about a yes/no flag; {label} is the field's name (D105).
     flag_yes: str = "כן, לפי הפרופיל שלך יש לך {label}"
     flag_no: str = "לא, לפי הפרופיל שלך אין לך {label}"

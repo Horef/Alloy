@@ -268,7 +268,7 @@ def own_reason(
 
     Built in code from the persona's profile, so a "does not apply" answer names the user's own value
     rather than listing the other bands or groups the rule's source describes. The condition is written in
-    words from `wording` ("פחות מ-12", "אחד מאלה: א, ב או ג"), never as a symbol or a prefix such as "אחד מ-" (D104).
+    words from `wording` ("פחות מ-12", "דת: א, ב או ג"), never as a symbol or a prefix such as "אחד מ-" (D104); dates in `wording.date_format` (D111).
     """
     derived = derive(schema, persona.profile, as_of)
 
@@ -277,9 +277,9 @@ def own_reason(
         item = schema.field(key) or next((d for d in schema.derived if d.key == key), None)
         label = user_label(item, key)
         actual = derived.get(key) if key in derived else profile_value(persona.profile, key)
-        shown = wording.no_record_text if no_record(schema, key, persona.profile) else shown_value(item, actual)  # D66, D78, D104
+        shown = wording.no_record_text if no_record(schema, key, persona.profile) else shown_value(item, actual, wording.date_format)  # D66, D78, D104, D111
         values = [
-            wording.as_of_text if v.strip() == AS_OF else shown_value(item, v.strip()) for v in predicate.values
+            wording.as_of_text if v.strip() == AS_OF else shown_value(item, v.strip(), wording.date_format) for v in predicate.values
         ]
         kind, _ = field_kind(schema, key)
         requirement = wording.condition(predicate.op, label, values, date=kind == "date")
@@ -347,7 +347,7 @@ def _display(value) -> str:
 def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona, wording: Wording = DEFAULT_WORDING) -> SilverQuestion:
     item = schema.field(key)
     raw = profile_value(persona.profile, key)
-    value = shown_value(item, raw)  # an enum in its Hebrew words (D78), a number with its unit (D105)
+    value = shown_value(item, raw, wording.date_format)  # an enum in its Hebrew words (D78), a number with its unit (D105), a date as the wording writes it (D111)
     label = user_label(item)
     claim = f"{label}: {value}"
     if item is not None and item.type == "bool":  # a flag is answered yes or no, not as "label: no" (D105)
@@ -362,6 +362,25 @@ def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona
         expected_behavior=ExpectedBehavior.ANSWER, reference_claims=[claim],
         persona_id=persona.id, profile_keys=[key], user_info=persona.user_info, persona_verdict="profile_lookup",
     )
+
+
+def _spread_over_fields(pairs: list[tuple[str, str]], limit: int) -> list[tuple[str, str]]:
+    """`limit` (persona, field) pairs from `pairs` (already in their seeded order): one per field first, then a second round (D112).
+
+    The fields come in the order their first pair has in `pairs`, so a run with enough fields asks `limit` different
+    ones, and a field is asked twice only when every field has been asked once.
+    """
+    by_field: dict[str, list[tuple[str, str]]] = {}
+    for pair in pairs:
+        by_field.setdefault(pair[1], []).append(pair)
+    picked: list[tuple[str, str]] = []
+    depth = 0
+    while len(picked) < limit and any(depth < len(group) for group in by_field.values()):
+        for group in by_field.values():
+            if depth < len(group) and len(picked) < limit:
+                picked.append(group[depth])
+        depth += 1
+    return picked
 
 
 @dataclass
@@ -519,11 +538,11 @@ def build_personal_questions(
     basic_calls = 0
     if personal_basic > 0 and used:
         keys = sorted({key for rule, _ in planned for key in decisive_fields(schema, rule)})
-        pairs = sorted(
+        pairs = _spread_over_fields(sorted(
             ((persona.id, key) for persona in used.values() for key in keys
              if profile_value(persona.profile, key) is not None),
             key=lambda pair: hashlib.sha256(f"{seed}:{pair[0]}:{pair[1]}".encode("utf-8")).hexdigest(),
-        )[:personal_basic]
+        ), personal_basic)
         texts: dict[str, str | None] = {}
         for _, key in pairs:
             if key in texts:

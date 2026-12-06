@@ -323,8 +323,8 @@ log_level = "INFO"
 | `wording.audience` | `משתמשי הארגון` | Default of `generate-prompt --audience` (not the same as `generation.audience`, which narrows question generation). |
 | `wording.cond_eq` | `{label}: {value}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "equals". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
 | `wording.cond_ne` | `{label}: לא {value}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "differs from". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
-| `wording.cond_in` | `{label}: אחד מאלה: {values}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "is one of a list". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
-| `wording.cond_not_in` | `{label}: לא אחד מאלה: {values}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "is none of a list". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
+| `wording.cond_in` | `{label}: {values}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "is one of a list". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
+| `wording.cond_not_in` | `{label}: כל ערך מלבד {values}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "is none of a list". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
 | `wording.cond_lt` | `{label} פחות מ-{value}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "number below". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
 | `wording.cond_lte` | `{label} לכל היותר {value}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "number up to". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
 | `wording.cond_gt` | `{label} יותר מ-{value}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "number above". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
@@ -333,7 +333,7 @@ log_level = "INFO"
 | `wording.date_cond_lte` | `{label} עד {value} (כולל)` | One condition in the "does not apply" reason of a personal question (D104), for the operator "date up to". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
 | `wording.date_cond_gt` | `{label} אחרי {value}` | One condition in the "does not apply" reason of a personal question (D104), for the operator "date after". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
 | `wording.date_cond_gte` | `{label} מ-{value} ואילך` | One condition in the "does not apply" reason of a personal question (D104), for the operator "date from". Placeholders: `{label}` (the field's name), `{value}`, `{values}` (a list written "a, b or c"); no other. |
-| `wording.list_joiner` | `או` | The word before the last item of a list in a condition (`אחד מאלה: א, ב או ג`). |
+| `wording.list_joiner` | `או` | The word before the last item of a list in a condition (`דת: א, ב או ג`). |
 | `wording.reason_prefix` | `הכלל אינו חל עליך: ` | Opens the "does not apply" reason that names the user's own values. |
 | `wording.own_value_reason` | `{label} שלך: {shown}, והכלל חל על {requirement}` | One failing condition: the user's own value and what the rule requires (`{requirement}` is the `cond_*` text). |
 | `wording.alternatives_reason` | `אף אחד מהתנאים החלופיים אינו מתקיים: ` | Opens the list of values for an `any_of` group none of whose alternatives holds. |
@@ -341,6 +341,7 @@ log_level = "INFO"
 | `wording.no_record_text` | `אין רשומה כזו` | The user's value of a field whose absence means "no such record" (`absent_means`, D66). |
 | `wording.flag_yes` | `כן, לפי הפרופיל שלך יש לך {label}` | The reference answer of a `personal_basic` question about a yes/no flag that is true (D105). |
 | `wording.flag_no` | `לא, לפי הפרופיל שלך אין לך {label}` | The same for a flag that is false. |
+| `wording.date_format` | `%d.%m.%Y` | How a date is written in a reference answer of a personal question (D111): the user's own date and the dates of a condition (`31.12.2026`, not `2026-12-31`). A `strftime` format with at least one `%` directive. |
 | `rule_merge.same_consequence` | `0.6` | Two rules from one profile-condition set whose consequences are at least this similar (token overlap) are one rule (D52). The `rule_merge.*` bars are the values tuned on the first two corpora in rounds 5 to 6b; each is in `(0, 1]` except `same_file_numbers`. See `rule_dedup.same_rule` for the full logic. |
 | `rule_merge.same_quote_consequence` | `0.3` | A lower bar when the two chunks quote the same sentence (overlapping chunks): one sentence can state several rights, so a shared quote alone never merges. |
 | `rule_merge.same_outcome` | `0.35` | Consequence plus the closing band's `otherwise`, when both copies state one (D56). |
