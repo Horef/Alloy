@@ -476,7 +476,8 @@ the same converter, without OCR.
 **`gemini` backend (low cost, best for complex layouts and scans).** Sends `pages_per_call` pages at a
 time as native PDF to `conversion.model`, together with the local text layer to pin exact spelling
 and numbers. Every returned page is compared with the text layer: it must contain at least
-`min_text_recall` of the text layer's words, and at least `min_text_precision` of its own words must
+`min_text_recall` of the text layer's words (not counting the lines and table cells that repeat at the top or
+bottom of many pages of the document, such as a running header, D102), and at least `min_text_precision` of its own words must
 appear there. A page that fails is retried alone, then replaced by the local result (`local_fallback`
 in the report), so an omission or invented sentence never passes silently, unless the text layer
 itself looks broken: Hebrew layers are often reversed, glued or have flipped numbers, and then the

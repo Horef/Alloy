@@ -79,7 +79,12 @@ therefore treats the model as a proposal, like every other model call in Alloy:
    text with whitespace removed (converter v2, 2026-12-02): on a 20-document corpus the old word-set
    check sent 121 of 357 correctly transcribed pages to the glued local text. The pages that still
    fail at recall 0.8-0.9 mostly omit running headers and footers and text-layer junk (digits fused to
-   words), with precision near 1.0; such a corpus can lower `min_text_recall` (0.8 there).
+   words), with precision near 1.0. Since converter v4 (D102) the running headers and footers are not held
+   against the model: `running_units` finds the lines and table cells that repeat among the first or last
+   8 lines of at least 30% (and at least 3) of a document's pages, digits all alike, with no word list, and
+   recall is the better of the whole reference and the reference without them (precision always sees all of
+   it; a reference with under 15 words left without them is measured whole). On corpus D this moved 79 of
+   171 strict fallbacks to verified model pages (171 to 92), none the other way.
 3. A page below `min_text_recall` or `min_text_precision` is retried alone, since smaller requests
    omit less, and is otherwise replaced by the local result and flagged `local_fallback`. Pages
    without a text layer are kept but reported as unverified.

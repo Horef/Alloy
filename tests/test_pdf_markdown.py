@@ -339,7 +339,7 @@ def test_auto_trust_keeps_the_model_page_over_a_broken_layer_and_the_layer_over_
     report = result.report()
     assert report["model_kept_despite_disagreement"] == [1] and report["page_details"][0]["choice"] == "model"
     assert report["page_details"][0]["layer_score"] >= 0.5 and report["page_details"][1]["reason"].startswith("model output disagreed")
-    assert f"v{pdf_markdown.CONVERTER_VERSION}" in result.markdown and pdf_markdown.CONVERTER_VERSION == 3
+    assert f"v{pdf_markdown.CONVERTER_VERSION}" in result.markdown and pdf_markdown.CONVERTER_VERSION == 4
 
 
 def test_model_trust_always_keeps_the_model_page_and_still_records_the_agreement(policy_pdf, monkeypatch):
@@ -383,3 +383,62 @@ def test_pages_that_agree_record_their_layer_score_and_feed_the_corpus_word_list
     assert [page.verified for page in result.pages] == [True, True] and all(page.choice == "model" for page in result.pages)
     assert all(page.layer_score == 0.0 and page.reason == "agrees with the text layer" for page in result.pages)
     assert len(known.counts) > 50  # the verified pages taught the word list
+
+
+# --- running headers and footers the model omits are not held against it (D102) -------------------------
+
+def _document_with_running_parts(pages=10):
+    """Invented pages: a header table and a title line on every page, a page-number footer, a body that differs."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_layer_reliability import _page
+
+    header = "| נוהל קבע מרכזי | תאריך פרסום: 12 | גרסה: 3 |\n| --- | --- | --- |\n| שם הפרק: ענייני כוח אדם | | שם הנוהל: טפסים ואישורים |"
+    return {n: f"{header}\n\n{_page(n, sentences=5)}\n\nעמוד {n} מתוך {pages} - מסמך פנימי לשימוש יחידתי" for n in range(1, pages + 1)}, header
+
+
+def test_running_units_are_the_lines_and_cells_that_repeat_at_the_edges_of_many_pages():
+    pages, _ = _document_with_running_parts()
+    running = pdf_markdown.running_units(pages)
+    assert "נוהל קבע מרכזי" in running and "שם הפרק ענייני כוח אדם" in running
+    assert "עמוד 0 מתוך 0 מסמך פנימי לשימוש יחידתי" in running  # digits are all alike: the page number does not hide the footer
+    assert not any("חייל" in key or "עובד" in key for key in running)  # body text is not running
+    assert pdf_markdown.running_units({n: pages[n] for n in (1, 2)}) == frozenset()  # two pages repeat nothing
+    # A line that opens a few pages only (below 30% of them) is not running.
+    sparse = {n: (f"סעיף מיוחד לכמה עמודים בלבד\n{pages[n]}" if n <= 2 else pages[n]) for n in pages}
+    assert "סעיף מיוחד לכמה עמודים בלבד" not in pdf_markdown.running_units(sparse)
+
+
+def test_a_model_page_without_the_running_parts_agrees_with_the_layer_that_has_them():
+    pages, header = _document_with_running_parts()
+    running = pdf_markdown.running_units(pages)
+    body = pages[4].split("\n\n")[1]
+    model = body  # the model leaves out the header and the footer
+    plain = pdf_markdown.text_agreement(pages[4], model)
+    aware = pdf_markdown.text_agreement(pages[4], model, running)
+    assert plain[0] < 0.9 <= aware[0] and aware[1] == plain[1] == 1.0
+    # What the model writes is still held to the page: a body missing from it is a real omission.
+    short = " ".join(body.split()[:15])
+    assert pdf_markdown.text_agreement(pages[4], short, running)[0] < 0.6
+    # Transcribing the header too costs no precision.
+    assert pdf_markdown.text_agreement(pages[4], pages[4], running) == (1.0, 1.0)
+    # A page that is only the running parts and a few words is measured whole, as before.
+    tiny = f"{header}\n\nשלום עולם\n\nעמוד 4 מתוך 10 - מסמך פנימי לשימוש יחידתי"
+    assert pdf_markdown.text_agreement(tiny, "שלום עולם", running) == pdf_markdown.text_agreement(tiny, "שלום עולם")
+
+
+def test_convert_gemini_verifies_a_page_whose_only_omission_is_the_running_header(policy_pdf, monkeypatch):
+    pages, _ = _document_with_running_parts(6)
+    from chatbot_eval.pdf_markdown import ConversionResult, PageResult
+
+    monkeypatch.setattr(
+        pdf_markdown, "convert_local",
+        lambda path, *, ocr="auto", ocr_languages="heb+eng", source=None: ConversionResult(
+            source or path.name, "t", [PageResult(n, text, "text") for n, text in pages.items()], "local"),
+    )
+    monkeypatch.setattr(pdf_markdown, "_page_slice", lambda path, numbers: b"%PDF")  # the fixture PDF has two pages, the invented layers six
+    llm = FakeGemini(lambda page: pages[page].split("\n\n")[1])
+    result = convert_gemini(policy_pdf, llm, "m", pages_per_call=6, trust="text_layer")
+    assert [page.method for page in result.pages] == ["gemini"] * 6 and all(page.verified for page in result.pages)

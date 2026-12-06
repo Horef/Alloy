@@ -45,8 +45,9 @@ from .layer_reliability import KnownWords, LayerAssessment, assess_layer
 logger = logging.getLogger(__name__)
 
 # Bump when the produced Markdown changes for the same input. 3: a model page that disagrees with a text layer
-# judged broken is kept instead of replaced by the layer (conversion.trust, D100, D101).
-CONVERTER_VERSION = 3
+# judged broken is kept instead of replaced by the layer (conversion.trust, D100, D101). 4: a model page is not
+# held to the running headers and footers of the layer it omits (D102).
+CONVERTER_VERSION = 4
 TRUST_MODES = ("auto", "model", "text_layer")
 PAGE_MARKER = re.compile(r"<!--\s*page:\s*(\d+)\s*-->")
 
@@ -610,18 +611,73 @@ def content_tokens(markdown: str) -> set[str]:
     return {token for token in normalize_entity(_MARKUP.sub(" ", markdown)).split() if len(token) > 1}
 
 
-def text_agreement(reference: str, candidate: str) -> tuple[float, float] | None:
+RUNNING_EDGE_LINES = 8  # a running header or footer is among the first or last lines of a page
+RUNNING_MIN_SHARE = 0.3  # ... and repeats on this share of the document's pages (at least RUNNING_MIN_PAGES of them)
+RUNNING_MIN_PAGES = 3
+_TABLE_SEPARATOR = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-*:?\s*$")
+
+
+def _unit_key(text: str) -> str:
+    """A line or table cell reduced to what repeats from page to page: no markup, digits all alike; "" for a bare number or mark."""
+    key = " ".join(re.sub(r"\d+", "0", normalize_entity(_MARKUP.sub(" ", text))).split())
+    return key if len(key) >= 3 and any(char.isalpha() for char in key) else ""
+
+
+def _edge_units(markdown: str) -> dict[int, list[tuple[str, str]]]:
+    """The first and last lines of a page as (cell text, key) units: each cell of a table row, else the whole line."""
+    lines = [(index, line) for index, line in enumerate(markdown.splitlines()) if line.strip() and not _TABLE_SEPARATOR.match(line)]
+    edge = lines[:RUNNING_EDGE_LINES] + [item for item in lines[RUNNING_EDGE_LINES:][-RUNNING_EDGE_LINES:]]
+    units: dict[int, list[tuple[str, str]]] = {}
+    for index, line in edge:
+        stripped = line.strip()
+        cells = stripped.strip("|").split("|") if stripped.startswith("|") else [stripped]
+        units[index] = [(cell, _unit_key(cell)) for cell in cells]
+    return units
+
+
+def running_units(pages: dict[int, str]) -> frozenset[str]:
+    """The keys of the lines and table cells that repeat at the top or bottom of a document's pages (running headers,
+    footers, letterhead): in the edge lines of at least RUNNING_MIN_SHARE of its pages and RUNNING_MIN_PAGES pages.
+    Found from the pages themselves, with no word list (D102)."""
+    needed = max(RUNNING_MIN_PAGES, math.ceil(RUNNING_MIN_SHARE * len(pages)))
+    counts: Counter = Counter()
+    for markdown in pages.values():
+        counts.update({key for cells in _edge_units(markdown).values() for _, key in cells if key})
+    return frozenset(key for key, count in counts.items() if count >= needed)
+
+
+def strip_running(markdown: str, running: frozenset[str]) -> str:
+    """``markdown`` without the running units among its edge lines (cells of a table row, or whole lines)."""
+    units = _edge_units(markdown)
+    lines = markdown.splitlines()
+    kept = []
+    for index, line in enumerate(lines):
+        cells = units.get(index)
+        if cells is None:
+            kept.append(line)
+        elif line.strip().startswith("|"):
+            kept.append(" ".join(cell for cell, key in cells if key not in running))
+        elif cells[0][1] not in running:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def text_agreement(reference: str, candidate: str, running: frozenset[str] = frozenset()) -> tuple[float, float] | None:
     """(recall, precision) of ``candidate`` words against ``reference``; None when the reference is too
-    short to judge. A word also matches its reversal, so a reversed text layer does not count against
+    short to judge. ``running`` (from `running_units`): a model page is not asked to repeat the running headers
+    and footers of the layer, so recall is the better of the whole reference and the reference without them
+    (a model that does transcribe them is not worse off; precision always sees the whole reference); a reference
+    that is too short without them is measured whole. A word also matches its reversal, so a reversed text layer does not count against
     a correctly ordered transcription.
 
     Many Hebrew text layers drop the spaces between words, so one reference "word" can be a whole
     phrase. A token of three or more letters therefore also matches when it occurs inside the other
     side's text with all whitespace removed: a glued text layer still confirms a correctly spaced
     transcription, and a correctly spaced word still confirms itself inside a glued one."""
-    expected, produced = content_tokens(reference), content_tokens(candidate)
-    if len(expected) < 15:
+    expected_all, produced = content_tokens(reference), content_tokens(candidate)
+    if len(expected_all) < 15:
         return None
+    without = content_tokens(strip_running(reference, running)) if running else set()
     if not produced:
         return 0.0, 0.0
     reference_stream = "".join(normalize_entity(_MARKUP.sub(" ", reference)).split())
@@ -632,8 +688,10 @@ def text_agreement(reference: str, candidate: str) -> tuple[float, float] | None
             return True
         return len(token) >= 3 and (token in stream or token[::-1] in stream)
 
-    recall = sum(found(token, produced, candidate_stream) for token in expected) / len(expected)
-    precision = sum(found(token, expected, reference_stream) for token in produced) / len(produced)
+    recall = sum(found(token, produced, candidate_stream) for token in expected_all) / len(expected_all)
+    if len(without) >= 15:  # the better of the two: a model that does transcribe the header is not worse off for it
+        recall = max(recall, sum(found(token, produced, candidate_stream) for token in without) / len(without))
+    precision = sum(found(token, expected_all, reference_stream) for token in produced) / len(produced)
     return recall, precision
 
 
@@ -667,6 +725,7 @@ def convert_gemini(
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     by_number = {page.number: page for page in local.pages}
     numbers = sorted(by_number)
+    running = running_units({number: page.markdown for number, page in by_number.items()})
     size = max(1, pages_per_call)
     batches = [numbers[start:start + size] for start in range(0, len(numbers), size)]
 
@@ -688,7 +747,7 @@ def convert_gemini(
         reference = by_number[number]
         if not markdown:
             return None
-        agreement = text_agreement(reference.markdown, markdown)
+        agreement = text_agreement(reference.markdown, markdown, running)
         if agreement is None:
             return PageResult(number, markdown, "gemini", verified=None, images=reference.images)
         recall, precision = agreement
