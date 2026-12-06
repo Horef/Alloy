@@ -1,4 +1,4 @@
-"""Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71).
+"""Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71); `document_context` and `section_headings` give the file name and the quote's section headings, which may name a population instead (D108, D117).
 """
 from __future__ import annotations
 
@@ -186,9 +186,32 @@ def _in_field_unit(
     return out
 
 
-def document_context(file: str) -> str:
-    """The words of a document's file name ("a-b_c.md" is "a b c"): where a population the whole document is written for is named (D108)."""
-    return re.sub(r"[-_\s]+", " ", PurePath(file).stem).strip()
+_HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$")
+
+
+def section_headings(text: str, quote: str) -> list[str]:
+    """The markdown headings of the section a quote sits in: the nearest heading above it and the ones that enclose it (D117).
+
+    `text` is the chunk, `quote` a verbatim part of it. A heading that is part of the quote counts too. Without a
+    quote that can be located, every heading of the chunk.
+    """
+    start = quote_normalized(text).find(quote_normalized(quote)) if quote.strip() else -1
+    stack: list[tuple[int, str]] = []
+    seen: list[str] = []
+    for line in text.splitlines():
+        if start >= 0 and len(quote_normalized(" ".join(seen))) > start:
+            break
+        if heading := _HEADING.match(line):
+            level = len(heading.group(1))
+            stack = [(other, words) for other, words in stack if other < level] + [(level, heading.group(2))]
+        seen.append(line)
+    return [words for _, words in stack]
+
+
+def document_context(file: str, text: str = "", quote: str = "") -> str:
+    """The words a document names its population in besides the quote: its file name ("a-b_c.md" is "a b c", D108) and the headings of the quote's section (D117)."""
+    name = re.sub(r"[-_\s]+", " ", PurePath(file).stem).strip()
+    return " ".join([name, *section_headings(text, quote)]).strip()
 
 
 def predicate_stated(

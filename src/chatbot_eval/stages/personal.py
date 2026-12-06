@@ -213,7 +213,7 @@ def run_generate_personal(
             output, command="generate-personal", settings=settings, inputs=[request.documents, schema_path],
             parameters={
                 "as_of": as_of.isoformat(), "schema_fingerprint": schema_fingerprint(schema), "max_rules": max_rules,
-                "personas_per_rule": per_rule, "personal_basic": basic, "rule_prefilter": prefilter, "seed": seed,
+                "personas_per_rule": per_rule, "personal_basic": basic, "rule_prefilter": prefilter, "rule_redraft": settings.personalization_rule_redraft, "seed": seed,
                 "question_context_max_share": settings.personalization_question_context_max_share,
                 "clarify_decision_max_copy": settings.personalization_clarify_decision_max_copy,
             },
@@ -224,7 +224,7 @@ def run_generate_personal(
             extraction = extract_rules(
                 chunks, schema, llm, settings.generation_target, cache=cache, transport=settings.gemini_transport,
                 prefilter=prefilter, max_rules=max_rules, max_concurrency=concurrency, seed=seed,
-                bars=settings.rule_merge,
+                bars=settings.rule_merge, redraft=settings.personalization_rule_redraft,
             )
             note("Building personal questions", f"{len(extraction.rules)} rules")
             base, _ = synthesize_personas(schema, as_of, seed=seed)

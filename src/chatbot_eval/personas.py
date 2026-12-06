@@ -32,7 +32,8 @@ from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field
 
-from .rules import AS_OF, ProfileRule, RulePredicate
+from .rules import AS_OF, ProfileRule, RulePredicate, field_kind
+from .rule_population import holds_value, population_fields, population_met, population_predicates
 from .rule_conflicts import band_edge_conflicts, band_gap_conflicts, decisive_fields, evaluate_any_of, evaluate_predicates, evaluate_rule, near_value_conflicts
 from .profiles import (
     ProfileField, ProfileSchema, SameAsConstraint, apply_constraints, derive, profile_errors, render_user_info,
@@ -70,7 +71,24 @@ def dimensions(schema: ProfileSchema) -> list[tuple[str, list[Any]]]:
         elif item.type == "date" and item.key in by_source:
             derived = by_source[item.key]
             dims.append((derived.key, list(derived.sample_values)))
-    return dims
+    return [(key, values) for key, values in ((key, _in_population(schema, key, values)) for key, values in dims) if values]
+
+
+def _in_population(schema: ProfileSchema, key: str, values: list[Any]) -> list[Any]:
+    """The values of one dimension that the schema's population allows (all of them when it does not constrain the field)."""
+    conditions = [condition for condition in population_predicates(schema) if condition.key == key]
+    if not conditions:
+        return values
+    kind, _ = field_kind(schema, key)
+    return [
+        value for value in values
+        if all(_population_holds(kind, condition, value) for condition in conditions)
+    ]
+
+
+def _population_holds(kind: str, condition, value: Any) -> bool:
+    text = str(value).lower() if kind == "bool" else str(value)
+    return holds_value(kind, condition.op, condition.values, text)
 
 
 def _add_months(day: dt.date, months: int) -> dt.date:
@@ -436,6 +454,8 @@ def rule_personas(
     for variable, predicates in groups.items():
         for update, edge in _candidate_updates(schema, variable, predicates, as_of):  # middle values come first
             profile = apply_constraints(schema, _apply(base, update), set(update), as_of)
+            if not population_met(schema, profile, as_of):
+                continue  # every user of the chatbot meets its population (D116): neither side of a rule may leave it
             verdict = evaluate_predicates(schema, predicates, profile, as_of)
             if verdict is None:
                 continue
@@ -476,7 +496,8 @@ def rule_personas(
         for plan, group in zip(plans, rule.any_of):  # every alternative fails: the group is violated
             if plan.violated is not None:
                 specs.append(("violates", decisive_fields(schema, rule.model_copy(update={"when": [], "any_of": [group]}))[0], {**all_sat, **plan.violated}))
-    askable = [variable for variable in variables if not _is_no_record_field(schema, variable)]  # D75
+    owned = population_fields(schema)
+    askable = [variable for variable in variables if not _is_no_record_field(schema, variable) and variable not in owned]  # D75, D116
     if variables:
         first, rest = variables[0], variables[1:]
         if first in viol and rule.exclusive:
@@ -511,6 +532,10 @@ def rule_personas(
         if len(out) >= limit:
             break
         profile = apply_constraints(schema, _apply(base, updates), set(updates), as_of)
+        if not population_met(schema, profile, as_of):
+            if role == "satisfies":  # no user of the chatbot meets the rule's conditions
+                return [], "rule_unsatisfiable"
+            continue
         if near_value_conflicts(schema, rule, profile):
             if role == "satisfies":
                 return [], "near_value_conflict"

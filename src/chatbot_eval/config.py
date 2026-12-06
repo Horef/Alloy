@@ -139,6 +139,7 @@ class Settings:
     personalization_personal_basic_questions: int = 0
     personalization_seed: int = 0
     personalization_rule_prefilter: bool = True
+    personalization_rule_redraft: bool = True
     personalization_question_context_max_share: float = 0.05
     personalization_clarify_decision_max_copy: int = 9
     judge_verify_false_claims: bool = True
@@ -675,6 +676,9 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         personalization_clarify_decision_max_copy=int(_get(data, "personalization", "clarify_decision_max_copy", 9)),
         personalization_rule_prefilter=_as_bool(
             _get(data, "personalization", "rule_prefilter", True), "personalization.rule_prefilter",
+        ),
+        personalization_rule_redraft=_as_bool(
+            _get(data, "personalization", "rule_redraft", True), "personalization.rule_redraft",
         ),
         judge_verify_false_claims=_as_bool(
             _get(data, "evaluation", "judge_verify_false_claims", True), "evaluation.judge_verify_false_claims",

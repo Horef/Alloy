@@ -215,6 +215,9 @@ personas_per_rule = 4               # at most this many personas per rule (satis
 personal_basic_questions = 0        # >0: also write N personal_basic questions answered from the persona alone
 seed = 0                            # orders personas and personal_basic picks; the same seed reproduces a run
 rule_prefilter = true               # skip chunks naming no profile field or value before any model call
+# A rule whose quote does not name one of its conditions is asked for once more (one call), and a condition still unnamed
+# moves to the rule's unexpressed conditions instead of the rule being dropped (D117). false: no second call.
+rule_redraft = true
 # A question may name only what its rule says (D106): a word of the passage that the rule does not state and that occurs in at
 # most this share of the corpus's chunks makes the draft be redrafted once, then rejected. 0 turns the check off.
 question_context_max_share = 0.05

@@ -15,7 +15,7 @@ names that will read badly in a question (D85).
 
 Contracts: no LLM and no I/O beyond reading the schema file. Keys are the chatbot platform's own keys;
 a dotted key (`service.type`) addresses a nested object. Identifier fields (names, ID numbers) can
-never be conditions. Optional `aliases` (enum value -> words the documents use) and `label_aliases`
+never be conditions. Optional `[[population]]` conditions say who the chatbot serves: every user meets them (D116). Optional `aliases` (enum value -> words the documents use) and `label_aliases`
 (other words for a field) feed rule extraction; `[[constraints]]` (`count_matches_entries`,
 `date_gap`, `date_order`, `date_state`, `min_age`, `absent_when`, `same_as`) keep synthetic personas believable (`apply_constraints`). Error messages name fields, never
 values, so a real profile checked locally does not leak into logs.
@@ -245,12 +245,34 @@ Constraint = Annotated[
 ]
 
 
+# The operators a condition on each kind of field may use (a rule predicate and a `[[population]]` entry alike).
+ALLOWED_OPERATORS = {
+    "enum": ("eq", "ne", "in", "not_in"),
+    "bool": ("eq", "ne"),
+    "number": ("eq", "ne", "lt", "lte", "gt", "gte"),
+    "date": ("eq", "ne", "lt", "lte", "gt", "gte"),
+}
+
+
+class PopulationCondition(BaseModel):
+    """One condition that every user of the chatbot already meets (D116): `key` (a condition field or a derived field), `op`, `values`.
+
+    Values are written as in a rule predicate: enum values as listed, `true`/`false` for a flag, a number as digits.
+    """
+    key: str
+    op: str = "eq"
+    values: list[str]
+
+
 class ProfileSchema(BaseModel):
     version: int = 1
     fields: list[ProfileField]
     derived: list[DerivedField] = Field(default_factory=list)
     # Relations between fields that make a synthetic persona believable; see `apply_constraints`.
     constraints: list[Constraint] = Field(default_factory=list)
+    # Who the chatbot serves: conditions every user meets (a bot for career soldiers: the service type is one of three
+    # values). Rule extraction is told so and drops a condition that only restates it, personas always meet it (D116).
+    population: list[PopulationCondition] = Field(default_factory=list)
 
     def field(self, key: str) -> ProfileField | None:
         return next((item for item in self.fields if item.key == key), None)
@@ -332,6 +354,7 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
         if item.derivation in {"years_since", "months_since"} and any(value < 0 for value in item.sample_values):
             errors.append(f"{item.key}: completed years/months sample_values cannot be negative")
     errors += _constraint_errors(schema)
+    errors += _population_errors(schema)
     if not schema.fields:
         errors.append("the schema has no fields")
     return errors
@@ -455,6 +478,50 @@ def _covered_by_errors(item: ProfileField) -> list[str]:
             elif other not in item.values:
                 errors.append(f"{item.key}: covered_by of {value!r} names {other!r}, which is not one of the values")
     return errors
+
+
+def _population_errors(schema: ProfileSchema) -> list[str]:
+    """Problems of the `[[population]]` conditions: each must be a valid condition on a condition field or a derived field (D116)."""
+    errors: list[str] = []
+    derived = {item.key for item in schema.derived}
+    for index, condition in enumerate(schema.population):
+        name = f"population[{index}] ({condition.key})"
+        item = schema.field(condition.key)
+        if condition.key in derived:
+            kind = "number"
+        elif item is None or item.use != "condition" or item.type in {"text", "id"}:
+            errors.append(f"{name}: key must be a condition field or a derived field")
+            continue
+        else:
+            kind = item.type
+        if kind == "date":
+            errors.append(f"{name}: a population condition applies to enum, yes/no and number fields (and derived fields), not dates")
+            continue
+        if condition.op not in ALLOWED_OPERATORS[kind]:
+            errors.append(f"{name}: operator {condition.op!r} does not fit a {kind} field")
+        values = [value.strip() for value in condition.values]
+        if not values or any(not value for value in values) or (condition.op not in {"in", "not_in"} and len(values) != 1):
+            errors.append(f"{name}: needs one value (several only for in and not_in)")
+        elif kind == "enum" and not item.open_values and any(value not in item.values for value in values):
+            errors.append(f"{name}: a value is not one of the field's values")
+        elif kind == "bool" and any(value not in {"true", "false"} for value in values):
+            errors.append(f"{name}: a yes/no value is true or false")
+        elif kind == "number" and any(not _is_number(value) for value in values):
+            errors.append(f"{name}: a number field takes numbers")
+        if kind == "number":
+            owner = next((d for d in schema.derived if d.key == condition.key), None)
+            sampled = (owner.sample_values or (schema.field(owner.source).sample_values if schema.field(owner.source) else [])) if owner else item.sample_values
+            if not sampled:
+                errors.append(f"{name}: personas need sample_values on a number field to keep to the population")
+    return errors
+
+
+def _is_number(value: str) -> bool:
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
 
 
 def _constraint_errors(schema: ProfileSchema) -> list[str]:
@@ -600,6 +667,8 @@ _VALIDATION_ONLY = {
 def schema_fingerprint(schema: ProfileSchema) -> str:
     """Stable identity of the schema, for the cache keys of stages that read it."""
     dump = schema.model_dump(mode="json", exclude=_VALIDATION_ONLY)
+    if not dump.get("population"):  # absent for a schema without one, so its cache keys do not change (D116)
+        dump.pop("population", None)
     canonical = json.dumps(dump, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

@@ -17,7 +17,7 @@ from .documents import Chunk
 from .hebrew_text import (
     quote_normalized,
 )
-from .profiles import ProfileField, ProfileSchema
+from .profiles import ALLOWED_OPERATORS, ProfileField, ProfileSchema
 
 logger = logging.getLogger(__name__)
 
@@ -25,13 +25,6 @@ logger = logging.getLogger(__name__)
 MAX_RULES_PER_CHUNK = 6
 OPERATORS = ("eq", "ne", "in", "not_in", "lt", "lte", "gt", "gte")
 ORDERED_OPERATORS = ("lt", "lte", "gt", "gte")
-_SINGLE = ("eq", "ne") + ORDERED_OPERATORS
-ALLOWED_OPERATORS = {
-    "enum": ("eq", "ne", "in", "not_in"),
-    "bool": ("eq", "ne"),
-    "number": _SINGLE,
-    "date": _SINGLE,
-}
 TRUE_VALUE, FALSE_VALUE = "true", "false"
 AS_OF = "as_of"  # a date predicate's value meaning the question set's pinned date (D60)
 
@@ -183,7 +176,7 @@ Write consequence and otherwise in clear Hebrew without referring to "the docume
 
 USER PROFILE FIELDS (one JSON object per line):
 {fields}
-
+{population}
 EVIDENCE:
 {evidence}
 """
@@ -225,10 +218,47 @@ def profile_field_lines(schema: ProfileSchema) -> list[str]:
     return lines
 
 
+def population_block(schema: ProfileSchema) -> str:
+    """The prompt block that names the population (empty when the schema has none), one JSON object per condition."""
+    lines = []
+    for condition in schema.population:
+        key = condition.key.strip()
+        item = schema.field(key) or derived_field(schema, key)
+        lines.append(json.dumps(
+            {"key": key, "label": item.label, "op": condition.op, "values": [value.strip() for value in condition.values]}, ensure_ascii=False,
+        ))
+    if not lines:
+        return ""
+    return (
+        "\nUSER POPULATION (every user of this chatbot already meets each line below, whatever the document says: it is no "
+        "condition of any rule. Never put a condition that only restates a line in `when` or `any_of`, and never list it in "
+        "unexpressed_conditions. A condition on the same field that picks fewer users and that the quote itself names stays "
+        "a condition):\n" + "\n".join(lines) + "\n"
+    )
+
+
 def build_prompt(schema: ProfileSchema, chunk: Chunk) -> str:
     return RULE_PROMPT.format(
-        max_rules=MAX_RULES_PER_CHUNK, fields="\n".join(profile_field_lines(schema)),
+        max_rules=MAX_RULES_PER_CHUNK, fields="\n".join(profile_field_lines(schema)), population=population_block(schema),
         evidence=f"[SOURCE_ID: {chunk.id}]\n{chunk.text}",
+    )
+
+
+REDRAFT_NOTE = """
+NOTE ON A PREVIOUS ATTEMPT: for this EVIDENCE you returned the rule below, but its quote does not name {unstated}.
+A quote must itself name every condition of the rule (the field's label or one of its also_called words, an enum value
+or one of its value_also_called words, the number, the date). Return the rule once more as ONE rule, in one of two ways:
+(a) with a quote, one verbatim sentence or clause of the EVIDENCE (a heading and its item together when the condition sits
+in the heading), that names those conditions, when the EVIDENCE states them; or (b) without them in `when`, listing each in
+unexpressed_conditions, when the EVIDENCE does not state them. Never keep a condition that the quote does not name.
+PREVIOUS RULE (JSON): {previous}
+"""
+
+
+def build_redraft_prompt(schema: ProfileSchema, chunk: Chunk, candidate: RuleCandidate, unstated: list[str]) -> str:
+    """The extraction prompt with the note that names the conditions the previous attempt's quote left out (D117)."""
+    return build_prompt(schema, chunk) + REDRAFT_NOTE.format(
+        unstated=", ".join(unstated), previous=json.dumps(candidate.model_dump(mode="json"), ensure_ascii=False),
     )
 
 

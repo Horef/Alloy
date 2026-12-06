@@ -8,7 +8,7 @@ from chatbot_eval.cache import CorpusAnalysisCache
 from chatbot_eval.rules import AnyOf, ProfileRule, RuleBatch, RuleCandidate, RulePredicate, build_prompt, rule_id, mentions_profile, profile_field_lines, profile_terms, prompt_fingerprint
 from chatbot_eval.rule_dedup import consequence_similarity, normalized_conditions
 from chatbot_eval.rule_conflicts import decisive_fields, band_edge_conflicts, band_gap_conflicts, evaluate_rule, near_value_conflicts
-from chatbot_eval.conditions import extract_rules, validate_candidate
+from chatbot_eval.conditions import check_candidate, extract_rules, validate_candidate
 from chatbot_eval.rule_quotes import predicate_stated
 from chatbot_eval.documents import Chunk
 from chatbot_eval.personas import rule_personas, synthesize_personas
@@ -1342,3 +1342,201 @@ def test_a_short_consequence_that_repeats_inside_its_own_closing_band_still_merg
     chunks = [_file_chunk("a.md", 1, "משרת קבע זכאי למענק."), _file_chunk("a.md", 2, "לקבע מגיע מענק חודשי.")]
     result = extract_rules(chunks, _schema(), _ByChunk({"a.md#chunk-1": [first], "a.md#chunk-2": [second]}), "m")
     assert len(result.rules) == 1
+
+
+# --- D116: the population the chatbot serves ---------------------------------------------------------------------
+
+CAREER_QUOTE = "חייל בגיל 21 ומעלה זכאי למענק"
+CAREER = [{"key": "kind", "op": "in", "values": ["קבע", "מילואים"]}]
+
+
+def _career_schema(**extra) -> ProfileSchema:
+    return _schema(population=CAREER, **extra)
+
+
+def _career_candidate(*predicates, quote=CAREER_QUOTE) -> RuleCandidate:
+    return RuleCandidate(
+        when=[RulePredicate(key=k, op=o, values=list(v)) for k, o, v in predicates], consequence="זכאי למענק",
+        otherwise="", otherwise_reason="r", unexpressed_conditions=[], quote=quote,
+    )
+
+
+def test_a_condition_that_restates_the_population_is_dropped_and_counted_not_a_reason_to_reject_the_rule():
+    """D116. Round 10 corpus B: the model added `service_type` = קבע for a corpus of career soldiers; the quote never says it."""
+    schema = _career_schema()
+    checked = check_candidate(
+        _career_candidate(("age", "gte", ["21"]), ("kind", "in", ["קבע", "מילואים"])), CHUNK, schema, "fp",
+    )
+    assert checked.reason is None and [p.key for p in checked.rule.when] == ["age"]
+    assert checked.population == [("kind", "restates")]
+    guess = check_candidate(_career_candidate(("age", "gte", ["21"]), ("kind", "eq", ["קבע"])), CHUNK, schema, "fp")
+    assert guess.reason is None and [p.key for p in guess.rule.when] == ["age"], "a guess at the document's population is not a condition"
+    assert guess.population == [("kind", "unstated")]
+    without = validate_candidate(_career_candidate(("age", "gte", ["21"]), ("kind", "eq", ["קבע"])), CHUNK, _schema(), "fp")
+    assert without[0] is None and without[1] == "condition_not_in_quote", "no population declared: the old rejection stands"
+
+
+def test_a_condition_on_a_population_field_that_the_quote_names_stays_a_condition():
+    schema = _career_schema()
+    text = "חייל בקבע בגיל 21 ומעלה זכאי למענק"
+    chunk = Chunk("a.md#chunk-1", "a.md", "document", text)
+    checked = check_candidate(_career_candidate(("age", "gte", ["21"]), ("kind", "eq", ["קבע"]), quote=text), chunk, schema, "fp")
+    assert checked.reason is None and [p.key for p in checked.rule.when] == ["age", "kind"] and checked.population == []
+
+
+def test_a_rule_whose_every_condition_restates_the_population_holds_for_everyone_and_is_rejected_by_name():
+    checked = check_candidate(_career_candidate(("kind", "in", ["קבע", "מילואים"])), CHUNK, _career_schema(), "fp")
+    assert checked.rule is None and checked.reason == "restates_population"
+    result = extract_rules([CHUNK], _career_schema(), _FakeLLM([_career_candidate(("kind", "in", ["קבע", "מילואים"]))]), "m")
+    assert result.rules == [] and result.diagnostics["rejected"] == {"restates_population": 1}
+    assert result.diagnostics["population_dropped"] == {"kind": {"restates": 1}}
+
+
+def test_the_prompt_tells_the_model_the_population_and_a_schema_without_one_keeps_its_prompt_and_fingerprint():
+    from chatbot_eval.profiles import schema_fingerprint
+    prompt = build_prompt(_career_schema(), CHUNK)
+    assert "USER POPULATION" in prompt and '"key": "kind", "label": "סוג שירות", "op": "in", "values": ["קבע", "מילואים"]' in prompt
+    assert "unexpressed_conditions" in prompt[prompt.index("USER POPULATION"):prompt.index("EVIDENCE:\n")]
+    plain = build_prompt(_schema(), CHUNK)
+    assert "USER POPULATION" not in plain and "\n\nEVIDENCE:\n" in plain
+    assert schema_fingerprint(_career_schema()) != schema_fingerprint(_schema())
+    assert "population" not in json.dumps(_schema().model_dump(mode="json", exclude={"population"}))
+    assert prompt_fingerprint(_career_schema()) != prompt_fingerprint(_schema())
+
+
+@pytest.mark.parametrize("op, values, restates", [
+    ("in", ["קבע", "מילואים"], True), ("in", ["קבע", "מילואים", "חובה"], True), ("eq", ["קבע"], False),
+    ("ne", ["חובה"], True), ("not_in", ["חובה"], True), ("ne", ["קבע"], False), ("in", ["חובה", "קבע"], False),
+])
+def test_a_predicate_restates_the_population_when_every_user_of_it_meets_the_predicate(op, values, restates):
+    from chatbot_eval.rule_population import restates_population
+    assert restates_population(_career_schema(), RulePredicate(key="kind", op=op, values=values)) is restates
+
+
+def test_a_population_on_a_number_and_a_flag_is_compared_by_value_and_a_bad_population_fails_to_load():
+    from chatbot_eval.rule_population import restates_population
+    adults = _schema(population=[{"key": "age", "op": "gte", "values": ["18"]}, {"key": "lone", "op": "eq", "values": ["true"]}])
+    assert restates_population(adults, RulePredicate(key="age", op="gte", values=["16"]))
+    assert restates_population(adults, RulePredicate(key="age", op="gt", values=["17.5"]))
+    assert not restates_population(adults, RulePredicate(key="age", op="gte", values=["21"]))
+    assert restates_population(adults, RulePredicate(key="lone", op="eq", values=["true"]))
+    assert not restates_population(adults, RulePredicate(key="lone", op="eq", values=["false"]))
+    assert not restates_population(adults, RulePredicate(key="kind", op="eq", values=["קבע"]))  # a field the population does not constrain
+    from chatbot_eval.profiles import schema_errors
+    bad = _schema(population=[
+        {"key": "nope", "op": "eq", "values": ["x"]}, {"key": "kind", "op": "gt", "values": ["קבע"]},
+        {"key": "kind", "op": "eq", "values": ["אחר"]}, {"key": "birth", "op": "lt", "values": ["2000-01-01"]},
+        {"key": "age", "op": "gte", "values": ["x"]},
+    ])
+    errors = " | ".join(schema_errors(bad))
+    for part in ("nope", "operator 'gt'", "not one of the field's values", "not dates", "takes numbers"):
+        assert part in errors
+
+
+def test_personas_always_meet_the_population_and_never_lack_its_field():
+    from chatbot_eval.rule_population import population_met
+    schema = _career_schema()
+    base, _ = synthesize_personas(schema, AS_OF, seed=1)
+    assert base and all(persona.profile["kind"] in {"קבע", "מילואים"} for persona in base)
+    rule = ProfileRule(
+        id="R-p", source_id="a#1", file="a.md", location="d", consequence="c", quote=CAREER_QUOTE, exclusive=True,
+        when=[RulePredicate(key="kind", op="eq", values=["קבע"]), RulePredicate(key="age", op="gte", values=["21"])],
+    )
+    chosen, skipped = rule_personas(schema, rule, AS_OF, base, seed=1, limit=8)
+    assert skipped is None and chosen
+    assert all(population_met(schema, item.persona.profile, AS_OF) for item in chosen)
+    violators = [item for item in chosen if item.role == "violates"]
+    assert any(item.persona.profile["kind"] == "מילואים" for item in violators), "the counterexample for kind is inside the population"
+    assert not any(item.role == "missing" and item.variable == "kind" for item in chosen), "the platform always sends the population's field"
+    assert any(item.role == "missing" and item.variable == "birth" for item in chosen)
+    outside = rule.model_copy(update={"when": [RulePredicate(key="kind", op="eq", values=["חובה"])]})
+    assert rule_personas(schema, outside, AS_OF, base, seed=1, limit=8)[1] == "rule_unsatisfiable"
+
+
+# --- D117: a condition the quote does not name ------------------------------------------------------------------
+
+UNNAMED_TEXT = "חייל בגיל 21 ומעלה זכאי למענק. חייל בודד זכאי לתוספת."
+
+
+class _Scripted:
+    """A model that returns the batch for the extraction prompt and `second` (or fails) for the redraft note."""
+
+    def __init__(self, first, second=None):
+        self.first, self.second, self.prompts = first, second, []
+
+    def generate(self, prompt, schema, model):
+        self.prompts.append((schema.__name__, prompt))
+        if schema is RuleBatch:
+            return RuleBatch(rules=[self.first])
+        if self.second is None:
+            raise RuntimeError("no redraft")
+        return self.second
+
+
+def _unnamed(**kw) -> RuleCandidate:
+    return RuleCandidate(
+        when=[RulePredicate(key="age", op="gte", values=["21"]), RulePredicate(key="kind", op="eq", values=["קבע"])],
+        consequence="זכאי למענק", otherwise="", otherwise_reason="r", unexpressed_conditions=kw.get("unexpressed", []),
+        quote=kw.get("quote", "חייל בגיל 21 ומעלה זכאי למענק"),
+    )
+
+
+def test_a_condition_the_quote_does_not_name_is_stated_by_the_heading_of_its_section():
+    """D117 (a): "### משרתי קבע" above the sentence names the condition; the quote itself need not."""
+    text = "# הטבות\n\n### משרתי קבע\n\nחייל בגיל 21 ומעלה זכאי למענק.\n\n### מילואים\n\nחייל בודד זכאי לתוספת."
+    chunk = Chunk("a.md#chunk-1", "a.md", "document", text)
+    checked = check_candidate(_unnamed(), chunk, _schema(), "fp")
+    assert checked.reason is None and checked.from_context == ["kind"]
+    elsewhere = Chunk("a.md#chunk-1", "a.md", "document", text.replace("### משרתי קבע", "### משרתי חובה"))
+    assert check_candidate(_unnamed(), elsewhere, _schema(), "fp").reason == "condition_not_in_quote"
+    other_section = _unnamed(quote="חייל בודד זכאי לתוספת")
+    assert check_candidate(other_section, chunk, _schema(), "fp").reason == "condition_not_in_quote", "a heading of another section states nothing"
+    result = extract_rules([chunk], _schema(), _Scripted(_unnamed()), "m")
+    assert len(result.rules) == 1 and result.diagnostics["unstated_predicates"] == {"kind": {"context": 1}}
+
+
+def test_an_unnamed_condition_is_redrafted_once_and_the_redraft_that_names_it_is_the_rule():
+    """D117 (b)."""
+    chunk = Chunk("a.md#chunk-1", "a.md", "document", "חייל בגיל 21 ומעלה זכאי למענק. חייל בקבע בגיל 21 ומעלה זכאי למענק.")
+    llm = _Scripted(_unnamed(), second=_unnamed(quote="חייל בקבע בגיל 21 ומעלה זכאי למענק"))
+    result = extract_rules([chunk], _schema(), llm, "m", redraft=True)
+    assert [p.key for p in result.rules[0].when] == ["age", "kind"] and result.rules[0].unexpressed_conditions == []
+    note = [prompt for name, prompt in llm.prompts if name == "RuleCandidate"]
+    assert len(note) == 1 and "NOTE ON A PREVIOUS ATTEMPT" in note[0] and "סוג שירות = קבע" in note[0] and "PREVIOUS RULE (JSON)" in note[0]
+    assert result.diagnostics["unstated_predicates"] == {"kind": {"redrafted": 1}}
+    assert result.diagnostics["redraft_calls"] == 1 and result.diagnostics["redraft_rules_kept"] == 1 and result.diagnostics["rejected"] == {}
+
+
+def test_a_condition_that_stays_unnamed_moves_to_the_unexpressed_conditions_and_the_rule_is_kept():
+    """D117 (c): the rule is counted and used for no question, instead of vanishing."""
+    chunk = CHUNK
+    for redraft in (True, False):
+        llm = _Scripted(_unnamed())  # the redraft call fails (or is off): the original candidate is demoted
+        result = extract_rules([chunk], _schema(), llm, "m", redraft=redraft)
+        [rule] = result.rules
+        assert [p.key for p in rule.when] == ["age"]
+        assert rule.unexpressed_conditions == ["לא מוזכר בציטוט: סוג שירות = קבע"]
+        assert result.diagnostics["rules_with_unexpressed_conditions"] == 1 and result.diagnostics["rejected"] == {}
+        assert result.diagnostics["unstated_predicates"] == {"kind": {"unexpressed": 1}}
+        assert result.diagnostics["redraft_calls"] == int(redraft)
+    # a redraft that still names nothing is demoted too, and a rule with nothing left is rejected by name
+    stubborn = extract_rules([chunk], _schema(), _Scripted(_unnamed(), second=_unnamed()), "m", redraft=True)
+    assert len(stubborn.rules) == 1 and stubborn.diagnostics["redraft_rules_kept"] == 0
+    only = RuleCandidate(
+        when=[RulePredicate(key="kind", op="eq", values=["קבע"])], consequence="זכאי למענק", otherwise="", otherwise_reason="r",
+        unexpressed_conditions=[], quote="חייל בגיל 21 ומעלה זכאי למענק",
+    )
+    gone = extract_rules([chunk], _schema(), _Scripted(only), "m", redraft=False)
+    assert gone.rules == [] and gone.diagnostics["rejected"] == {"condition_not_in_quote": 1}
+    assert gone.diagnostics["unstated_predicates"] == {"kind": {"rule_dropped": 1}}
+
+
+def test_an_any_of_group_with_an_unnamed_alternative_moves_whole_to_the_unexpressed_conditions():
+    group = AnyOf(predicates=[RulePredicate(key="lone", op="eq", values=["true"]), RulePredicate(key="kind", op="eq", values=["קבע"])])
+    candidate = RuleCandidate(
+        when=[RulePredicate(key="age", op="gte", values=["21"])], any_of=[group], consequence="זכאי למענק", otherwise="",
+        otherwise_reason="r", unexpressed_conditions=[], quote="חייל בגיל 21 ומעלה זכאי למענק",
+    )
+    result = extract_rules([CHUNK], _schema(), _Scripted(candidate), "m", redraft=False)
+    [rule] = result.rules
+    assert rule.any_of == [] and len(rule.unexpressed_conditions) == 1 and " או " in rule.unexpressed_conditions[0]

@@ -46,7 +46,7 @@ symbols of the repo).
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
     - `planning.py` — Heuristic sizing of a question set from what a knowledge base actually contains. · imported by 6
-    - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 13
+    - `profiles.py` — Profile schema: the personal-data fields a chatbot sees about its user, described as data. · imported by 14
     - `progress.py` — Progress events (`ProgressEvent`) and the consumers of them: the terminal bar (`TqdmProgress`) is one, a website's callback another. · imported by 17
     - `prompt_generator.py` — Drafts a reviewable Hebrew chatbot system prompt package from the corpus and prior results. · imported by 3
     - `prompt_policy.py` — Versioned, model-independent behavioral guidance assembled outside the LLM. · imported by 5
@@ -61,10 +61,11 @@ symbols of the repo).
     - `retrieval.py` — Corpus retrieval for question-targeted evidence and duplicate detection. · imported by 8
     - `review.py` — Human-readable review sidecar and lossless round-trip merge. · imported by 5
     - `rule_bars.py` — The similarity bars that decide when two extracted rules are one rule, as data with the values they were tuned to (D90). · imported by 6
-    - `rule_conflicts.py` — Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). · imported by 4
+    - `rule_conflicts.py` — Deciding a rule against a profile (`evaluate_rule`, `evaluate_predicate`, `evaluate_any_of`) and the edges, gaps and near values between rules that personas must avoid (D63, D70-D75). · imported by 5
     - `rule_dedup.py` — The same rule found in several chunks or files: similarity of consequences, the merge rules and `consolidate_duplicates` (D52, D56, D62, D77, D84). · imported by 2
-    - `rule_quotes.py` — Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71). · imported by 2
-    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 11
+    - `rule_population.py` — The population a chatbot serves, as the rule checks and personas use it: `schema.population` lists conditions every user already meets (D116). · imported by 3
+    - `rule_quotes.py` — Whether a rule's quote states its conditions: predicate validity (`predicate_errors`) and `predicate_stated`, the check that the quote itself names each field, value, number or date the predicate uses (D56, D60, D71); `document_context` and `section_headings` give the file name and the quote's section headings, which may name a population instead (D108, D117). · imported by 2
+    - `rules.py` — Profile rules: the models (`RulePredicate`, `AnyOf`, `RuleCandidate`, `ProfileRule`), the extraction prompt, the schema lookups the checks share, and rule ids. · imported by 12
     - `stats.py` — Small statistics in plain Python: Wilson intervals, Cohen's kappa, paired comparison and sampling-weight helpers. · imported by 5
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6

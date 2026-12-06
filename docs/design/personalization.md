@@ -1,4 +1,4 @@
-# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `question_context.py`, `persona_report.py`)
+# 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_population.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `question_context.py`, `persona_report.py`)
 
 Status: current (verified 2026-12-06)
 
@@ -45,6 +45,7 @@ named at once:
 - `aliases` (enum value to other words the documents use) that name a non-value, are empty, are
   themselves a value, or belong to two values, `aliases` on a non-enum field, and empty
   `label_aliases`;
+- `[[population]]` conditions (D116) on an unknown or non-condition field, a date, an operator or value that does not fit the field, or a number field with no `sample_values`;
 - `[[constraints]]` (below) that name unknown fields or the wrong types.
 
 **Descriptions (D59).** An optional `description` per field says what the field means in the
@@ -196,7 +197,7 @@ the constraints forbid (age 22 with a 12-year-old child) is thus not generated, 
 stays below 100% for it. Boundary values taken from document rules come from `rule_personas`
 (section 22.4); `PERSONA_VERSION` 4 marks this behavior in the cache keys (3 until the date constraints and repeated passes of D76).
 
-## 22.4 Applicability rules and personal questions (`conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `hebrew_text.py`)
+## 22.4 Applicability rules and personal questions (`conditions.py`, `rules.py`, `rule_quotes.py`, `rule_population.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `hebrew_text.py`)
 
 Where the code lives (D89): `rules.py` the models, the extraction prompt, the prefilter, the schema lookups and rule ids;
 `rule_quotes.py` the quote checks (`predicate_errors`, `predicate_stated`); `rule_conflicts.py` the evaluation of a rule against
@@ -262,6 +263,30 @@ decides it. A population named only by the file cannot be quoted, so `rule_quote
 `any_of` alternative. Live behaviour is unmeasured; offline, the cached round-9 rules show how many populations a field decides
 (D108 consequences). This changes the rule prompt, hence its fingerprint: **the next live run re-extracts every chunk** and needs the
 model; offline, replay the cached candidates under the old prompt (the replay script patches it) to compare.
+
+**The population the chatbot serves (D116).** Round 10 showed D108 pushing the model to add the document's population as a
+condition (corpus B: `service_type` = קבע on 33 candidates of a career-service corpus), which the quote never states, so
+`condition_not_in_quote` dropped the whole rule. A schema may declare `[[population]]` conditions every user already meets.
+`rules.population_block` shows them to the model after the field list ("every user already meets these: no condition, not an
+unexpressed one"); `conditions.check_candidate` drops a predicate that `rule_population.restates_population` finds implied by
+them (every user of the population meets it) and a predicate on a population field that the quote and its context do not name
+(the model's guess), counting both in `population_dropped` by key (`restates`, `unstated`); a rule left with no condition is
+rejected as `restates_population`. A predicate on a population field that the quote names ("career soldiers" for `קבע`) is a
+real, narrower condition and stays. Personas meet the population (`personas.dimensions` keeps only its values,
+`rule_personas` skips every candidate profile outside it, and the population's fields are never the "missing" persona's
+field), so a rule that cannot hold inside the population is `rule_unsatisfiable`. A schema without a population has the same
+prompt and cache keys as before (`schema_fingerprint` leaves an empty population out).
+
+**A condition the quote does not name (D117).** `check_candidate` no longer rejects the whole rule for one such predicate:
+(a) the file name or a heading of the quote's own section (`rule_quotes.section_headings`, the nearest heading above the quote and
+those enclosing it) names it, for an enum, a flag or a certificate still valid, as in D108; (b) otherwise, with
+`personalization.rule_redraft` on, one more call per candidate shows the model the previous rule and the unnamed conditions
+(`rules.REDRAFT_NOTE`) and asks for a quote that names them or for them to be listed as unexpressed; a redraft that passes is the rule;
+(c) otherwise the unnamed predicates (a whole `any_of` group when one alternative is unnamed) move to `unexpressed_conditions`
+("לא מוזכר בציטוט: ..."), so the rule is kept and counted in the unexpressed share and no question is written from it (D54); a
+rule with no condition left is rejected as `condition_not_in_quote`. The diagnostics break the predicates down:
+`unstated_predicates[key]` = counts of `context`, `redrafted`, `unexpressed`, `rule_dropped`; also `redraft_calls` and
+`redraft_rules_kept`. The redraft goes through the call cache like any other prompt, so a re-run costs nothing.
 
 `exclusive` separates a *sufficient* condition ("a lone soldier is entitled to a supplement", which
 says nothing about others) from an *exclusive* one ("only lone soldiers", or "otherwise X"). The
