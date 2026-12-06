@@ -4,6 +4,18 @@ Earlier history: `git log` (commit bodies explain each change) and `docs/archive
 
 Earlier months: `docs/worklog/YYYY-MM.md`.
 
+## 2026-12-06 - Corpus D new document, add-documents backend, forced transcription
+
+Changed: corpus D got a 77th source document (owner request): converted with the corpus settings and added with `generate --merge-into --incremental`. Backend round for adding documents, built by a helper on a branch and merged by the lead: the conversion report merges per source (D96); an `add-documents` stage and command chains copy, convert, incremental generate and review export (D97); a file-backed job runner for a web backend (D98); an incremental run refreshes broad questions only for topics with new chunks (D99; before, it asked for every topic's broad questions over the whole corpus); `conversion.trust` (`auto`, `model`, `text_layer`) with a per-page text-layer reliability score (D100, D101) and running headers and footers left out of the agreement check (D102); CONVERTER_VERSION 4.
+
+| Verification | Result |
+|---|---|
+| `python -m pytest -q`; `python tools/docmap.py check` | 959 passed, 4 deselected; 0 errors |
+| Corpus D new document | 36 pages (31 model, 5 local text); incremental run: 38 new chunks, 107 questions stored, 82 user-facing (50 of them broad questions from the D99 bug), 0 existing questions marked stale; ~3M tokens; set now 787 user-facing |
+| Layer reliability and header-aware agreement, replayed offline on corpus D (call cache, no model calls) | of 171 pages that had fallen back to the layer, 53 switch to the model at the 0.3 bar (model right in 29 of 32 read; the 3 others lose only a footer); the header-aware check verifies 79 more (10 read, all faithful); pages left on the layer under `auto` 118 to 58. All 24 OCR pages had no Hebrew letters: Tesseract has no Hebrew data on this machine |
+
+Decisions: D96-D102. Next: re-convert corpus D with converter v4 (changes chunk text: then `--incremental` and `reground`) if the owner wants; Hebrew OCR data; personal round 8 live.
+
 ## 2026-12-05 - Simplification and service layer, personal round 8, corpus D generation
 
 Changed: a read-only review of the module and three owner-approved simplification phases, built by a helper on a branch and merged by the lead: unknown config keys fail and chunk defaults follow D2 (D79); dead code and always-on flags removed (D80); duplicate helpers merged; domain wording in a `[wording]` table (D81); defaults equal to what every corpus config sets (D87); shared CLI parent parsers and `evaluate-file --column FIELD=HEADER` (D88); `report.py`, `evaluator.py` and `conditions.py` split (D89); rule-merge bars in `[rule_merge]` (D90); a service layer `stages/` with typed requests, JSON results, progress events and a registry (D91-D95). Personal round 8 (D84-D86): no cross-file merge of rules for different populations, profile-check warns about labels that read badly, flags shown as yes/no in built answers. AGENTS.md: corpus lessons become general pipeline features (owner). Owner confirmed corpus A's end-of-service constraints. Corpus D generation started with all checks on.
