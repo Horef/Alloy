@@ -651,7 +651,7 @@ def _page_slice(path: Path, numbers: list[int]) -> bytes:
 def convert_gemini(
     path: Path, llm, model: str, *, pages_per_call: int = 4, min_recall: float = 0.9,
     min_precision: float = 0.8, ocr: str = "auto", ocr_languages: str = "heb+eng",
-    max_concurrency: int = 1, source: str | None = None, trust: str = "auto", layer_threshold: float = 0.5,
+    max_concurrency: int = 1, source: str | None = None, trust: str = "auto", layer_threshold: float = 0.3,
     known_words: KnownWords | None = None,
 ) -> ConversionResult:
     """Convert a PDF with a Gemini model, verifying every page against the local text layer.
@@ -775,7 +775,7 @@ def convert_path(
     input_path: Path, output_dir: Path, *, backend: str = "local", llm=None, model: str = "",
     pages_per_call: int = 4, min_recall: float = 0.9, min_precision: float = 0.8, ocr: str = "auto",
     ocr_languages: str = "heb+eng", max_concurrency: int = 1, progress=None, root: Path | None = None,
-    only: list[Path] | None = None, trust: str = "auto", layer_threshold: float = 0.5,
+    only: list[Path] | None = None, trust: str = "auto", layer_threshold: float = 0.3,
 ) -> list[dict]:
     """Convert one PDF or every PDF under a folder, mirroring the folder layout as ``.md`` files.
 

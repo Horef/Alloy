@@ -432,7 +432,7 @@ def test_conversion_trust_defaults_to_auto_and_the_threshold_is_bounded(tmp_path
     path = tmp_path / "trust.toml"
     path.write_text("", encoding="utf-8")
     settings = load_settings(path, require_api_key=False)
-    assert (settings.conversion_trust, settings.conversion_layer_threshold) == ("auto", 0.5)
+    assert (settings.conversion_trust, settings.conversion_layer_threshold) == ("auto", 0.3)
     path.write_text('[conversion]\ntrust = "Model"\nlayer_distrust_threshold = 0.8\n', encoding="utf-8")
     settings = load_settings(path, require_api_key=False)
     assert (settings.conversion_trust, settings.conversion_layer_threshold) == ("model", 0.8)

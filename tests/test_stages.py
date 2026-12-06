@@ -451,7 +451,7 @@ def test_convert_pdf_trust_comes_from_the_request_or_the_settings_and_is_counted
     assert (auto.model_kept_despite_disagreement, auto.local_fallback_pages) == (1, 1) and auto.methods == {"gemini": 1, "local_fallback": 1}
     assert json.loads(auto.report_path.read_text(encoding="utf-8"))[0]["page_details"][0]["choice"] == "model"
     manifest = json.loads((auto.output / ".alloy" / "run_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["parameters"]["trust"] == "auto" and manifest["parameters"]["layer_distrust_threshold"] == 0.5
+    assert manifest["parameters"]["trust"] == "auto" and manifest["parameters"]["layer_distrust_threshold"] == 0.3
     strict = run(trust="text_layer")
     assert (strict.model_kept_despite_disagreement, strict.local_fallback_pages) == (0, 2)
     with pytest.raises(ValueError, match="--trust must be auto, model or text_layer"):

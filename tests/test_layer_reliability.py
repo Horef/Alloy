@@ -119,3 +119,31 @@ def test_too_little_text_is_not_judged_and_the_report_explains_a_score():
     assert assess_layer(CLEAN[0]).reason == "no sign of a broken layer"
     report = assess_layer(_reverse_words(CLEAN[0]), CLEAN[0]).report()
     assert report["score"] >= 0.5 and "reversed_finals" in report["signals"] and "final letters inside words" in report["reason"]
+
+
+LATIN_SOUP = "".join(random.Random(5).choice("abcdefghijklmnopqrstuvwxyz  ") for _ in range(400))
+
+
+def test_a_layer_in_latin_letters_where_the_model_reads_hebrew_is_broken():
+    """OCR run without the Hebrew language returns Latin letter soup; the model's page shows what the script should be."""
+    page = _page(3)
+    assessment = assess_layer(LATIN_SOUP, page)
+    assert assessment.signals["script_mismatch"] > 0.9 and assessment.score >= 0.9
+    assert "script_mismatch" not in assess_layer(LATIN_SOUP).signals  # without the model's page there is nothing to compare with
+    assert all(assess_layer(clean, clean).signals["script_mismatch"] == 0 for clean in CLEAN[:10])
+    assert "script_mismatch" not in assess_layer("12 34 56", page).signals  # a layer with (almost) no letters is not a script
+    assert assess_layer(page, "x".join("abc" for _ in range(30))).signals.get("script_mismatch", 0) == 0  # the model's page in Latin: not a mismatch to blame the layer for
+
+
+def test_numbers_that_differ_from_the_models_while_the_words_agree_break_the_layer():
+    """A font that maps digits to other digits leaves every word right and every number wrong."""
+    numbers = "\n".join(f"{n}. סעיף {n * 7 + 11} עד {n * 13 + 29} ובין {n * 3 + 101}" for n in range(1, 7))
+    page = _page(4) + "\n" + numbers
+    swapped = page.translate(str.maketrans("0123456789", "3948170562"))
+    assessment = assess_layer(swapped, page)
+    assert assessment.signals["digit_disagreement"] > 0.8 and assessment.score >= 0.5
+    assert "numbers that differ" in assessment.reason
+    assert assess_layer(page, page).signals["digit_disagreement"] == 0
+    # The model dropping half of the page is not the layer's digits being wrong: the words do not agree, so the signal is absent.
+    assert "digit_disagreement" not in assess_layer(swapped, "\n".join(page.splitlines()[:3]) + "\n" + _page(77)).signals
+    assert "digit_disagreement" not in assess_layer(swapped.replace("סעיף", "xx"), "טקסט אחר לגמרי " * 5 + numbers).signals

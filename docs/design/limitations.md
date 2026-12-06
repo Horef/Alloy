@@ -140,11 +140,12 @@ mitigate them.
    there next to a Hebrew question. There is no Hebrew reading aid for the line, because rendering it in Hebrew would
    deliver text the chatbot never receives. If the platform renders descriptions in Hebrew or booleans another way, recheck
    section 22.1 and `render_user_info`.
-21. **The text-layer score is tuned on invented text (D100, D101).** `conversion.trust = auto` keeps a model page over a
-   text layer that scores 0.5 or more, from six signals whose ramps and weights were set on synthetic Hebrew pages
-   (clean pages 0.00; reversed or glued words 1.00). No real corpus page has been scored offline, so the bar may trust
-   the model too often (a layer whose only fault is a signal real documents show) or too rarely (a layer broken in a way
-   no signal measures: reversed line order, lost letters alone, tables). A model omission on a page whose layer is judged
+21. **The text-layer score is tuned on one corpus (D100, D101).** `conversion.trust = auto` keeps a model page over a
+   text layer that scores 0.3 or more, from eight signals whose ramps and weights were set on synthetic Hebrew pages
+   and checked against the pages of one real corpus (D101: 53 of its 171 fallback pages switch at 0.3, every page of the
+   band between 0.3 and 0.5 read: 14 rightly, 3 harmlessly). Another corpus may break layers in ways none of the signals measures (reversed line order, lost letters
+   alone, tables with dropped glyphs: about one in ten of the pages the score leaves on the layer), or show a signal on
+   a sound layer. A model omission on a page whose layer is judged
    broken passes unchecked (it stays `verified: false`, listed under `model_kept_despite_disagreement`). Read the
    `layer_score` and `reason` of the disagreeing pages of the first real conversion and move
    `conversion.layer_distrust_threshold`, or use `trust = text_layer` for the strict rule.

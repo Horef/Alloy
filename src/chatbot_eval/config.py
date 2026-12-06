@@ -122,7 +122,7 @@ class Settings:
     conversion_ocr: str = "auto"
     conversion_ocr_languages: str = "heb+eng"
     conversion_trust: str = "auto"
-    conversion_layer_threshold: float = 0.5
+    conversion_layer_threshold: float = 0.3
     jobs_max_concurrent: int = 2
     openai_api_key: str = ""
     openai_base_url: str = ""
@@ -643,7 +643,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         conversion_ocr=str(_get(data, "conversion", "ocr", "auto")).strip().lower(),
         conversion_ocr_languages=str(_get(data, "conversion", "ocr_languages", "heb+eng")).strip(),
         conversion_trust=str(_get(data, "conversion", "trust", "auto")).strip().lower(),
-        conversion_layer_threshold=float(_get(data, "conversion", "layer_distrust_threshold", 0.5)),
+        conversion_layer_threshold=float(_get(data, "conversion", "layer_distrust_threshold", 0.3)),
         jobs_max_concurrent=int(_get(data, "jobs", "max_concurrent", 2)),
         openai_api_key=openai_api_key,
         openai_base_url=str(_get(data, "gemini", "openai_base_url", "")).strip().rstrip("/"),

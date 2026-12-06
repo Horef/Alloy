@@ -11,6 +11,8 @@ model's page and the words the corpus's own verified model pages have used):
 | `long_tokens` | Hebrew tokens of 16 letters or more | words glued together |
 | `digit_mixing` | digit-bearing tokens with letters stuck to the digits, or a number before its prefix (`18-ל`) | numbers and prefixes in visual order |
 | `digit_reversal` | the layer's digit runs that appear reversed in the model's page | numbers written backwards |
+| `digit_disagreement` | the layer's digit runs absent from the model's page (and the model's from the layer's) although the words agree | digits mapped to other digits by the font |
+| `script_mismatch` | the share of Hebrew among the letters of the model's page minus that of the layer | OCR run without the Hebrew language: Latin letter soup |
 | `brackets` | brackets with no partner in reading order | mirrored brackets (`)text(`) |
 | `unknown_words` | Hebrew letters in words no verified model page of the corpus has used | letter soup |
 
@@ -30,6 +32,8 @@ from dataclasses import dataclass, field
 from .hebrew_text import HEBREW_PREFIXES, NIQQUD
 
 _HEBREW_RUN = re.compile(r"[א-ת]+")
+_HEBREW_LETTER = re.compile(r"[א-ת]")
+_LATIN_LETTER = re.compile(r"[A-Za-z]")
 _MID_FINAL = re.compile(r"[ךםןףץ][א-ת]")
 _DIGIT_RUN = re.compile(r"\d{2,}")
 _LETTER_AND_DIGIT = re.compile(r"[א-ת]\d|\d[א-ת]")
@@ -42,6 +46,9 @@ _CLOSERS = {")": "(", "]": "["}
 LONG_TOKEN_LETTERS = 16
 MIN_HEBREW_WORDS = 12  # fewer Hebrew words than this and the word-level signals are absent
 MIN_DIGIT_TOKENS = 3
+MIN_DIGIT_RUNS = 4  # digit runs each page needs for `digit_disagreement`
+MIN_AGREEING_WORDS = 0.7  # share of the model's Hebrew letters that must be in words the layer has too, for `digit_disagreement`
+MIN_SCRIPT_LETTERS = 40  # Hebrew plus Latin letters each page needs for `script_mismatch`
 MIN_BRACKETS = 4
 MIN_VOCABULARY = 300  # distinct words the corpus's verified pages must have used before `unknown_words` counts
 
@@ -51,12 +58,15 @@ _RAMPS: dict[str, tuple[float, float, float]] = {
     "long_tokens": (0.02, 0.20, 0.8),
     "digit_mixing": (0.10, 0.50, 0.45),
     "digit_reversal": (0.15, 0.50, 0.8),
+    "digit_disagreement": (0.30, 0.70, 0.8),
+    "script_mismatch": (0.30, 0.70, 1.0),
     "brackets": (0.20, 0.60, 0.45),
     "unknown_words": (0.45, 0.85, 0.7),
 }
 _LABELS = {
     "reversed_finals": "final letters inside words", "long_tokens": "over-long tokens", "digit_mixing": "digits stuck to letters or before their prefix",
-    "digit_reversal": "numbers written backwards", "brackets": "unpaired brackets", "unknown_words": "words the corpus has not used",
+    "digit_reversal": "numbers written backwards", "digit_disagreement": "numbers that differ from the model's page",
+    "script_mismatch": "Latin letters where the model reads Hebrew", "brackets": "unpaired brackets", "unknown_words": "words the corpus has not used",
 }
 
 
@@ -143,6 +153,25 @@ def _bracket_share(text: str) -> float | None:
     return unmatched / total if total >= MIN_BRACKETS else None
 
 
+def _agreeing_word_share(layer: str, model: str) -> float | None:
+    """The share of the model's Hebrew letters that sit in words the layer has too; None when the model has too few."""
+    wanted = Counter(_hebrew_words(model))
+    have = Counter(_hebrew_words(layer))
+    total = sum(len(word) * count for word, count in wanted.items())
+    if total < 8 * 3:
+        return None
+    return sum(len(word) * min(count, have[word]) for word, count in wanted.items()) / total
+
+
+def _script_mismatch(layer: str, model: str) -> float | None:
+    def hebrew_share(text: str) -> float | None:
+        hebrew, latin = len(_HEBREW_LETTER.findall(text)), len(_LATIN_LETTER.findall(text))
+        return hebrew / (hebrew + latin) if hebrew + latin >= MIN_SCRIPT_LETTERS else None
+
+    layer_share, model_share = hebrew_share(layer), hebrew_share(model)
+    return None if layer_share is None or model_share is None else max(0.0, model_share - layer_share)
+
+
 def _digit_signals(layer: str, model: str | None) -> dict[str, float]:
     tokens = [token for token in layer.split() if any(ch.isdigit() for ch in token)]
     signals: dict[str, float] = {}
@@ -154,6 +183,15 @@ def _digit_signals(layer: str, model: str | None) -> dict[str, float]:
         runs = [run for run in _DIGIT_RUN.findall(layer) if run != run[::-1]]
         if len(runs) >= MIN_DIGIT_TOKENS:
             signals["digit_reversal"] = sum(run not in produced and run[::-1] in produced for run in runs) / len(runs)
+        all_layer, all_model = _DIGIT_RUN.findall(layer), _DIGIT_RUN.findall(model)
+        if len(all_layer) >= MIN_DIGIT_RUNS and len(all_model) >= MIN_DIGIT_RUNS:
+            agreement = _agreeing_word_share(layer, model)  # numbers only differ meaningfully where the words show it is the same page
+            if agreement is not None and agreement >= MIN_AGREEING_WORDS:
+                in_layer, in_model = set(all_layer), set(all_model)
+                signals["digit_disagreement"] = min(
+                    sum(run not in produced for run in all_layer) / len(all_layer),
+                    sum(run not in in_layer for run in all_model) / len(all_model),
+                )
     return signals
 
 
@@ -167,6 +205,10 @@ def assess_layer(layer: str, model: str | None = None, known: KnownWords | None 
         signals["reversed_finals"] = sum(bool(_MID_FINAL.search(word)) for word in words) / len(words)
         signals["long_tokens"] = sum(len(word) >= LONG_TOKEN_LETTERS for word in words) / len(words)
     signals.update(_digit_signals(text, model))
+    if model:
+        mismatch = _script_mismatch(text, NIQQUD.sub("", _MARKUP.sub(" ", model)))
+        if mismatch is not None:
+            signals["script_mismatch"] = mismatch
     brackets = _bracket_share(text)
     if brackets is not None:
         signals["brackets"] = brackets
