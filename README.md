@@ -434,6 +434,12 @@ The input folder layout is mirrored as `.md` files with front matter (`id`, `tit
 per page) are written to `<output>/.alloy/`; hidden folders are never read as corpus, so the output
 folder can be passed directly to `--documents`. Keep the PDFs out of that folder.
 
+Converting one file, or a subset, into an existing output folder keeps the report entries of the other
+files: `conversion_report.json` has one entry per `source`, replaced when that PDF is converted again;
+an entry whose original PDF no longer exists is marked `"source_missing": true` (and listed in the
+command's output), not kept as if current. Each entry records the `original` path. To put one file of a
+corpus into the corpus layout, pass the corpus folder as `--root`.
+
 **`local` backend (default, free, offline).** Rebuilds each line from character positions
 (`pdfplumber`), converts right-to-left lines to logical order while keeping numbers, dates, URLs,
 and English words intact, turns ruled tables into Markdown tables (right-to-left tables keep their
@@ -463,6 +469,7 @@ costs nothing.
 | `--backend NAME` | `conversion.backend` | `local` or `gemini`. The local backend needs no API key. |
 | `--pages-per-call N` | `conversion.pages_per_call` | Pages per Gemini call. |
 | `--ocr MODE` | `conversion.ocr` | `auto` or `off`. |
+| `--root DIR` | `--input` (a file's own folder) | Folder the source names and the output layout are relative to; the input must be inside it. |
 | `--max-concurrency N` | config value | Concurrent Gemini calls per document. |
 | `--cache-dir DIR` / `--refresh-cache` / `--no-cache` / `--keep-stale-cache` | config value | Call-cache controls for the `gemini` backend. |
 

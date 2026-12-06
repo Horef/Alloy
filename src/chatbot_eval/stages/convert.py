@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from ..artifacts import RunManifest, atomic_write_text, input_inventory
 from ..config import Settings
-from ..pdf_markdown import convert_path
+from ..pdf_markdown import convert_path, merge_conversion_reports
 from ..progress import ProgressCallback, reporting, track
 from .base import CachedRequest, Stage, StageResult
 from .common import open_llm
@@ -25,6 +25,9 @@ class ConvertPdfRequest(CachedRequest):
     pages_per_call: int | None = None
     ocr: str | None = None  # "auto" or "off"; default settings.conversion_ocr
     max_concurrency: int | None = None
+    # The folder the source names and the output layout are relative to (default: --input for a folder, the
+    # file's own folder for one file). Convert one file of a corpus into its existing layout by passing the corpus folder.
+    root: Path | None = None
 
 
 class ConversionFailure(BaseModel):
@@ -42,6 +45,8 @@ class ConvertPdfResult(StageResult):
     pages_needing_ocr: int  # pages with no text layer that no OCR read
     report_path: Path
     output: Path
+    report_entries: int  # files the merged report lists (this run's and the earlier ones kept)
+    missing_sources: list[str]  # report entries whose original PDF no longer exists
 
 
 def uses_model(backend: str | None, settings: Settings) -> bool:
@@ -76,12 +81,17 @@ def run_convert_pdf(
                 min_precision=settings.conversion_min_precision, ocr=ocr,
                 ocr_languages=settings.conversion_ocr_languages, max_concurrency=concurrency,
                 progress=lambda files: track(files, enabled=True, description="Converting PDFs", total=len(files)),
+                root=request.root,
             )
+            # One file or a subset converted into an existing folder keeps the report entries of the rest.
             report_path = report_dir / "conversion_report.json"
-            atomic_write_text(report_path, json.dumps(reports, ensure_ascii=False, indent=2) + "\n")
+            earlier = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else []
+            root = request.root or (request.input if request.input.is_dir() else request.input.parent)
+            merged = merge_conversion_reports(earlier, reports, root)
+            atomic_write_text(report_path, json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
             converted = [report for report in reports if "error" not in report]
             manifest.complete(
-                converted=len(converted), failed=len(reports) - len(converted),
+                converted=len(converted), failed=len(reports) - len(converted), report_entries=len(merged),
                 pages_needing_ocr={r["source"]: r["pages_needing_ocr"] for r in converted if r["pages_needing_ocr"]},
                 llm_call_cache=call_cache.summary() if call_cache is not None else {"enabled": False},
                 outputs=input_inventory([path for path in request.output.rglob("*.md") if ".alloy" not in path.parts]),
@@ -93,7 +103,8 @@ def run_convert_pdf(
             backend=backend, total=len(reports), converted=len(converted), failed=len(reports) - len(converted),
             failures=[ConversionFailure(source=str(r.get("source", "")), error=str(r["error"])) for r in reports if "error" in r],
             methods=dict(methods), pages_needing_ocr=sum(len(report["pages_needing_ocr"]) for report in converted),
-            report_path=report_path, output=request.output,
+            report_path=report_path, output=request.output, report_entries=len(merged),
+            missing_sources=[str(entry["source"]) for entry in merged if entry.get("source_missing")],
         )
 
 

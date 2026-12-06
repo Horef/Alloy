@@ -272,3 +272,27 @@ def test_convert_pdf_command_writes_markdown_and_hidden_reports_without_an_api_k
     # The Markdown is a ready corpus: page provenance survives and the hidden reports are not read.
     assert {chunk.file for chunk in chunks} == {"nested/policy.md"}
     assert [chunk.location.split(",")[0] for chunk in chunks] == ["page 1", "page 2"]
+
+
+def test_conversion_report_merge_keeps_other_files_and_marks_vanished_originals(tmp_path):
+    from chatbot_eval.pdf_markdown import merge_conversion_reports
+
+    kept, gone = tmp_path / "kept.pdf", tmp_path / "gone.pdf"
+    kept.write_bytes(b"x")
+    previous = [
+        {"source": "kept.pdf", "original": str(kept), "methods": {"text": 1}},
+        {"source": "gone.pdf", "original": str(gone), "methods": {"text": 2}},
+        {"source": "again.pdf", "original": str(tmp_path / "again.pdf"), "methods": {"text": 3}},
+        {"source": "old.pdf", "methods": {"text": 4}},  # written before `original` existed: found by the root
+        {"source": "unknown.pdf", "methods": {}},  # with no root either there is no way to find it: left unmarked
+    ]
+    current = [{"source": "again.pdf", "original": str(tmp_path / "again.pdf"), "methods": {"text": 9}}]
+    merged = {entry["source"]: entry for entry in merge_conversion_reports(previous, current, tmp_path)}
+    assert merged["again.pdf"]["methods"] == {"text": 9}
+    assert "source_missing" not in merged["kept.pdf"]
+    assert merged["gone.pdf"]["source_missing"] is True and merged["gone.pdf"]["methods"] == {"text": 2}
+    assert merged["old.pdf"]["source_missing"] is True  # tmp_path / "old.pdf" does not exist
+    unmarked = {e["source"]: e for e in merge_conversion_reports(previous, current)}
+    assert "source_missing" not in unmarked["unknown.pdf"] and "source_missing" not in unmarked["old.pdf"]
+    gone.write_bytes(b"x")  # the original is back: the mark goes
+    assert "source_missing" not in {e["source"]: e for e in merge_conversion_reports(list(merged.values()), [], tmp_path)}["gone.pdf"]

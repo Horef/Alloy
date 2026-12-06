@@ -15,8 +15,10 @@ def _convert(args, settings) -> int:
     result = run_convert_pdf(request_from_args(ConvertPdfRequest, args), settings, cli_progress(args, settings))
     print(
         f"Converted {result.converted} of {result.total} PDFs to Markdown in {result.output} ({result.backend}); "
-        f"pages by method: {result.methods}.\nReport: {result.report_path}"
+        f"pages by method: {result.methods}.\nReport: {result.report_path} ({result.report_entries} files)"
     )
+    if result.missing_sources:
+        print(f"{len(result.missing_sources)} file(s) in the report no longer have an original PDF (marked source_missing): {', '.join(result.missing_sources[:5])}")
     if result.pages_needing_ocr:
         print(f"{result.pages_needing_ocr} page(s) had no text layer and need OCR (install Tesseract with Hebrew data, or use --backend gemini).")
     if result.converted < result.total:

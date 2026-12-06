@@ -297,6 +297,7 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
     convert.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
     convert.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
+    convert.add_argument("--root", type=Path, help="Folder the source names and the output layout are relative to (default: --input, or the file's folder); use it to convert one file of a corpus into the corpus layout")
 
     report = commands.add_parser(
         "report", help="Regenerate a report from completed Alloy evaluation JSONL", parents=[_comparison_parent()],

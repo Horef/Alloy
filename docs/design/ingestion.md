@@ -84,6 +84,11 @@ therefore treats the model as a proposal, like every other model call in Alloy:
    omit less, and is otherwise replaced by the local result and flagged `local_fallback`. Pages
    without a text layer are kept but reported as unverified.
 
+**The report of a folder (D96).** `<output>/.alloy/conversion_report.json` has one entry per source. Converting
+one file or a subset into an existing folder replaces the entries of those files and keeps the rest; an entry whose
+original PDF is gone is marked `source_missing`, never kept as if current. `--root` (`root` in the request) is the
+folder the source names and the output layout are relative to, so one file of a corpus lands where the rest are.
+
 Calls carry the PDF's SHA-256 in the prompt and the attachment's hash in the call-cache key, so
 re-running is free and two documents never share a cached answer.
 

@@ -91,6 +91,7 @@ D1-D10 were reconstructed on 2026-10-13 from the commit messages cited in each e
 | D93 | Progress is a stream of events, and the terminal bars are one consumer (2026-12-05; status: accepted; extends D91) |
 | D94 | Stages import no argparse; commands stay thin (2026-12-05; status: accepted; extends D91, D37) |
 | D95 | The model setup the stages share moved to `stages/common.py` and takes request-like objects (2026-12-05; status: accepted; extends D91, D37) |
+| D96 | The conversion report is merged into the output folder's, one entry per source (2026-12-06; status: accepted; extends D91; owner-approved) |
 <!-- docmap:end -->
 
 ## D1. Question generation on a corpus knowledge graph (2026-09-20; status: accepted)
@@ -678,3 +679,10 @@ The 29 module-level constants of `conditions.py` (the rule prompt among them, 29
 - **Alternatives:** convert the helpers to take a `CacheOptions` object - every remaining command would have to build one; keep them in `commands` and import them from the stages - stages would depend on the command layer, which the import rules forbid.
 - **Consequences:** tests that patched `commands.common.build_llm` or `generate_cmd.build_graph_bundle` patch `stages.common` / `stages.generate` (updated).
 - **Evidence / source:** `tests/test_cli.py`, `tests/test_planning.py`, `tests/test_personal_questions.py`.
+
+## D96. The conversion report is merged into the output folder's, one entry per source (2026-12-06; status: accepted; extends D91; owner-approved)
+- **Context:** Converting one file (or a subset) into an existing output folder replaced `<output>/.alloy/conversion_report.json` with a one-file list (seen on a live corpus): the report of the other 70 files was lost and a vanished original looked like nothing. Adding documents to a corpus (D97) converts one file at a time, so this is the normal case.
+- **Decision:** `convert_path` records each entry's `original` (resolved path of the PDF) and takes a `root` (request field and CLI `--root`: the folder source names and the output layout are relative to; default the input folder, or a file's own folder), so one file of a corpus lands in the corpus layout. `pdf_markdown.merge_conversion_reports(previous, current, root)` replaces the entries of the files converted in this run (a failure replaces too: it is this run's truth), keeps the others, marks an entry whose original no longer exists `"source_missing": true` (found by `original`, or by `root / source` for older entries; unmarked when neither is known) and drops the mark when the file is back. The result gains `report_entries` and `missing_sources`; the CLI prints the missing ones. The run manifest stays a record of one run (`converted`, `failed`, `inputs` are this run's); its `outputs` already listed every Markdown file of the folder, and it gains `report_entries`.
+- **Alternatives:** key by the output path - the same thing, since the output follows source; delete entries of missing originals - the Markdown is still in the corpus, so the report should say it is orphaned, not forget it; make the manifest cumulative too - it is a per-run record by design (`started_at`, `run_id`).
+- **Consequences:** a convert run into an existing folder never shrinks the report; entries from before this change have no `original` and are found through `--root` or the input folder.
+- **Evidence / source:** `tests/test_pdf_markdown.py::test_conversion_report_merge_keeps_other_files_and_marks_vanished_originals`, `tests/test_stages.py::test_convert_pdf_into_an_existing_folder_merges_the_report`.

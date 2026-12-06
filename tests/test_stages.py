@@ -237,6 +237,28 @@ def test_convert_pdf_reports_methods_and_failures(world, tmp_path):
         run_convert_pdf(ConvertPdfRequest(input=tmp_path / "nope", output=tmp_path / "md2"), world.settings)
 
 
+def test_convert_pdf_into_an_existing_folder_merges_the_report(world, tmp_path):
+    import test_pdf_markdown as pdfs
+
+    corpus = tmp_path / "corpus"
+    (corpus / "sub").mkdir(parents=True)
+    page = [[pdfs._text(72, 80, 18, "Leave Policy", bold=True), pdfs._text(72, 120, 11, "Reservists receive two extra days.")]]
+    for name in ("a.pdf", "sub/b.pdf", "c.pdf"):
+        (corpus / name).write_bytes(pdfs._pdf(page))
+    output = tmp_path / "md"
+    run_convert_pdf(ConvertPdfRequest(input=corpus, output=output, ocr="off"), world.settings)
+    (corpus / "c.pdf").unlink()  # an original that disappears after its conversion
+    # One file of the corpus converted again, into the corpus layout (root), then a new one.
+    result = run_convert_pdf(ConvertPdfRequest(input=corpus / "sub" / "b.pdf", output=output, ocr="off", root=corpus), world.settings)
+    assert result.total == 1 and result.report_entries == 3 and result.missing_sources == ["c.pdf"]
+    report = {entry["source"]: entry for entry in json.loads(result.report_path.read_text(encoding="utf-8"))}
+    assert set(report) == {"a.pdf", "sub/b.pdf", "c.pdf"}
+    assert report["c.pdf"]["source_missing"] is True and "source_missing" not in report["a.pdf"]
+    assert (output / "sub" / "b.md").exists() and not (output / "b.md").exists()
+    with pytest.raises(ValueError, match="not inside the root"):
+        run_convert_pdf(ConvertPdfRequest(input=corpus / "a.pdf", output=output, root=tmp_path / "elsewhere"), world.settings)
+
+
 def test_the_registry_lists_every_stage_with_json_schemas_and_the_model_flag():
     assert set(STAGES) == {
         "profile-check", "personas", "generate-personal", "plan", "generate", "evaluate-file", "review-export", "convert-pdf",

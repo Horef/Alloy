@@ -718,12 +718,18 @@ def pdf_files(input_path: Path) -> list[Path]:
 def convert_path(
     input_path: Path, output_dir: Path, *, backend: str = "local", llm=None, model: str = "",
     pages_per_call: int = 4, min_recall: float = 0.9, min_precision: float = 0.8, ocr: str = "auto",
-    ocr_languages: str = "heb+eng", max_concurrency: int = 1, progress=None,
+    ocr_languages: str = "heb+eng", max_concurrency: int = 1, progress=None, root: Path | None = None,
 ) -> list[dict]:
-    """Convert one PDF or every PDF under a folder, mirroring the folder layout as ``.md`` files."""
+    """Convert one PDF or every PDF under a folder, mirroring the folder layout as ``.md`` files.
+
+    ``root`` is the folder the source names and the output layout are relative to: the input folder, or
+    the file's own folder for one file. Pass the corpus folder to convert one file of it into the
+    layout the rest already has."""
     from .artifacts import atomic_write_text
 
-    root = input_path if input_path.is_dir() else input_path.parent
+    root = root or (input_path if input_path.is_dir() else input_path.parent)
+    if not input_path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"{input_path} is not inside the root folder {root}")
     files = pdf_files(input_path)
     if not files:
         raise ValueError(f"No PDF files found under {input_path}")
@@ -745,5 +751,26 @@ def convert_path(
             reports.append({"source": str(relative), "error": f"{type(exc).__name__}: {exc}"[:300]})
             continue
         atomic_write_text(target, result.markdown)
-        reports.append({**result.report(), "output": str(target)})
+        reports.append({**result.report(), "output": str(target), "original": str(path.resolve())})
     return reports
+
+
+def merge_conversion_reports(previous: list[dict], current: list[dict], root: Path | None = None) -> list[dict]:
+    """The folder's conversion report after a run: this run's entries replace the earlier entries of the
+    same ``source``, every other earlier entry is kept, and an entry whose original PDF is gone is marked
+    ``source_missing`` instead of passing as current (a PDF that is back loses the mark).
+
+    Converting one file, or a subset, into an existing output folder must not erase what the report knew
+    about the rest. The original is found by the ``original`` path of the entry, or by ``root / source``
+    for entries written before that field existed; an entry that gives neither is left unmarked."""
+    done = {entry.get("source") for entry in current}
+    merged = [dict(entry) for entry in previous if entry.get("source") not in done]
+    for entry in merged:
+        original = Path(entry["original"]) if entry.get("original") else (root / entry["source"] if root and entry.get("source") else None)
+        if original is None:
+            continue
+        if original.exists():
+            entry.pop("source_missing", None)
+        else:
+            entry["source_missing"] = True
+    return sorted(merged + [dict(entry) for entry in current], key=lambda entry: str(entry.get("source", "")))
