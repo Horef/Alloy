@@ -14,11 +14,30 @@ reads in a "does not apply" reason (D104: `cond_*`, `date_cond_*`, `list_joiner`
 `reason_prefix`, `alternatives_reason`, `as_of_text`, `no_record_text`) and how a yes/no profile flag is answered
 in a `personal_basic` question (D105: `flag_yes`, `flag_no`), and how a date is written there (D111: `date_format`).
 
-A leaf module: it imports nothing from the package.
+A leaf module: it imports nothing from the package. `join_prefixes` writes a Hebrew prefix and the word after it as one word (D114).
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+_HEBREW_LETTER = "\u05d0-\u05ea"
+_HYPHENATED_PREFIX = re.compile(rf"(?<![{_HEBREW_LETTER}])([ובכלמש])-(?=[{_HEBREW_LETTER}])")
+
+
+def join_prefixes(text: str) -> str:
+    """A one-letter prefix written with a hyphen before a Hebrew word is joined to it: "מ-התאריך" is "מהתאריך" (D114).
+
+    The hyphen belongs before a number or a Latin word ("מ-12"), never before a Hebrew word. The article after ב, כ or ל
+    merges with the prefix ("בתאריך", not "בהתאריך") but a word that merely starts with ה in its root looks the same, so
+    that case keeps its hyphen rather than guess; מ keeps the article ("מהתאריך").
+    """
+    def join(match: re.Match) -> str:
+        if match.group(1) in "בכל" and match.string[match.end()] == "ה":
+            return match.group(0)
+        return match.group(1)
+    return _HYPHENATED_PREFIX.sub(join, text)
+
 
 # The chatbot's own message when answer generation failed behind a successful search: not an answer.
 _SUMMARY_FAILURE = "לא הצלחנו ליצור סיכום לשאילתת החיפוש שלך, אבל כן מצאנו כמה תוצאות."
@@ -75,7 +94,7 @@ class Wording:
         """
         template = getattr(self, f"date_cond_{op}", "") if date else ""
         template = template or getattr(self, f"cond_{op}", "") or "{label} {op} {values}"
-        return template.format(label=label, value=values[0] if values else "", values=self.join_list(values), op=op)
+        return join_prefixes(template.format(label=label, value=values[0] if values else "", values=self.join_list(values), op=op))
 
     def join_list(self, values: list[str]) -> str:
         if len(values) < 2:

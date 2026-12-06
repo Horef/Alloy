@@ -188,3 +188,14 @@ def test_condition_templates_take_only_their_placeholders_and_can_be_replaced(tm
     assert settings.wording.condition("not_in", "kind", ["a", "b"]) == "kind: כל ערך מלבד a or b"  # one colon, never "kind: ...: ..." (D111)
     with pytest.raises(ValueError, match=r"wording.date_format must be a strftime format"):
         _settings(tmp_path, '[wording]\ndate_format = "DD.MM.YYYY"\n')
+
+
+def test_a_hebrew_prefix_is_joined_to_the_hebrew_word_after_it_and_keeps_its_hyphen_before_a_number():
+    """D114. Round 10: "מ-התאריך שבו נשאלת השאלה ואילך" in 4 answers; a number or a Latin word keeps the hyphen."""
+    from chatbot_eval.wording import join_prefixes
+    assert DEFAULT_WORDING.condition("gte", "תוקף התעודה", [DEFAULT_WORDING.as_of_text], date=True) == "תוקף התעודה מהתאריך שבו נשאלת השאלה ואילך"
+    assert DEFAULT_WORDING.condition("lt", "ותק", ["12 חודשים"]) == "ותק פחות מ-12 חודשים"
+    assert DEFAULT_WORDING.condition("gte", "תאריך", ["01.01.2004"], date=True) == "תאריך מ-01.01.2004 ואילך"
+    assert join_prefixes("ל-קבע, מ-קבע, ב-A1, ו-12, כל-אחד") == "לקבע, מקבע, ב-A1, ו-12, כל-אחד"
+    assert join_prefixes("ב-התאריך") == "ב-התאריך", "an article after ב, כ, ל merges with it; a root ה looks the same, so the hyphen stays"
+    assert join_prefixes("אי-ודאות, סמי-נגד") == "אי-ודאות, סמי-נגד", "a hyphen inside a compound is not a prefix"

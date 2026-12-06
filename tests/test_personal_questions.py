@@ -606,6 +606,8 @@ def test_the_does_not_apply_reason_is_in_hebrew_words_never_symbols_or_nested_br
     assert "לפני 01.01.2004" in date and "2010" in date and "2010-01-01" not in date  # dates read DD.MM.YYYY (D111)
     for text in (lt, ge, among, three, none_of, date):
         assert not any(symbol in text for symbol in "<>≤≥=≠") and "((" not in text and "(הכלל" not in text
+    valid = reason([RulePredicate(key="joined", op="gte", values=["as_of"])], joined="2010-01-01")
+    assert "מהתאריך שבו נשאלת השאלה ואילך" in valid and "מ-התאריך" not in valid  # D114: the prefix joins the Hebrew word
 
 
 def test_personal_basic_questions_ask_different_fields_before_a_field_twice():

@@ -432,6 +432,8 @@ operator shows instead of vanishing. The drafting prompt keeps its symbols (the 
 re-drafts every rule). A number with a `unit` in the schema carries it in the reason and in the `personal_basic` answer
 (D105; a unit may be `singular|plural`, "שנה|שנים", D111, and the live schemas set one for ages, months, days and percentages),
 and a date is written with `wording.date_format` (default `%d.%m.%Y`, D111), never as the ISO `2004-01-01` of the rule.
+A hyphenated one-letter prefix before a Hebrew word is joined to it ("מהתאריך שבו נשאלת השאלה", never "מ-התאריך", `wording.join_prefixes`, D114);
+before a number or a Latin word it keeps the hyphen ("מ-12").
 
 **Questions.** One call per rule (`PersonalDraft`): the question, the answer if the rule applies,
 for an exclusive rule the answer if not, claims for each, and one general-rule claim. A draft is
