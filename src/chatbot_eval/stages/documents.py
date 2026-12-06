@@ -47,6 +47,7 @@ class AddDocumentsRequest(CachedRequest):
     backend: str | None = None  # conversion backend, "local" or "gemini"; default settings.conversion_backend
     pages_per_call: int | None = None
     ocr: str | None = None
+    trust: str | None = None  # conversion trust mode (auto, model, text_layer); default settings.conversion_trust
     max_concurrency: int | None = None
     incremental_refresh: bool | None = None  # broad question per topic with new chunks and consistent topic names; None: the setting
     hebrew_columns: bool = False  # Hebrew column headers in the review file
@@ -173,7 +174,7 @@ def run_add_documents(
                 convert_result = run_convert_pdf(
                     ConvertPdfRequest(
                         input=request.originals, only=pdfs, root=request.originals, output=request.markdown,
-                        backend=request.backend, pages_per_call=request.pages_per_call, ocr=request.ocr,
+                        backend=request.backend, pages_per_call=request.pages_per_call, ocr=request.ocr, trust=request.trust,
                         max_concurrency=request.max_concurrency, config_dir=request.config_dir, cache_dir=request.cache_dir,
                         refresh_cache=request.refresh_cache, no_cache=request.no_cache, keep_stale_cache=request.keep_stale_cache,
                     ),

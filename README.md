@@ -343,6 +343,8 @@ log_level = "INFO"
 | `conversion.min_text_precision` | `0.8` | Share of a Gemini page's words that must appear in the text layer (guards against invented text). |
 | `conversion.ocr` | `auto` | `auto` OCRs pages without a usable text layer with Tesseract when it is installed; `off` never runs OCR. |
 | `conversion.ocr_languages` | `heb+eng` | Tesseract language packs used for OCR. |
+| `conversion.trust` | `auto` | Who wins when a `gemini` page disagrees with the PDF's text layer (many Hebrew layers are broken): `auto` keeps the model's page when the layer looks broken (score at least `layer_distrust_threshold`) and otherwise the layer; `model` always keeps the model's page (the agreement scores are still recorded); `text_layer` always the layer (the strict check). `--trust` overrides it. D100. |
+| `conversion.layer_distrust_threshold` | `0.5` | The score in `(0, 1]` at which a text layer counts as broken in `auto` (D101): the noisy-or of signals such as final letters inside words, over-long tokens, flipped numbers, unpaired brackets and words the corpus's verified pages have not used. A page's score and its signals are in the conversion report. |
 | `personalization.profile_schema` | empty | `generate-personal`: profile schema TOML/JSON (see `profile_schema.example.toml`). Relative paths are resolved next to the selected config file. `--profile-schema` overrides it. |
 | `personalization.as_of` | empty | Date (`YYYY-MM-DD`) the personas' derived values (age, tenure) hold at; empty means today. Pin it: expected answers depend on it. `--as-of` overrides it. |
 | `personalization.max_rules` | `0` | Keep at most N extracted rules, taken round-robin across files with the run seed (cost cap); `0` keeps all. |
@@ -476,7 +478,14 @@ time as native PDF to `conversion.model`, together with the local text layer to 
 and numbers. Every returned page is compared with the text layer: it must contain at least
 `min_text_recall` of the text layer's words, and at least `min_text_precision` of its own words must
 appear there. A page that fails is retried alone, then replaced by the local result (`local_fallback`
-in the report), so an omission or invented sentence never passes silently. Pages without a text
+in the report), so an omission or invented sentence never passes silently, unless the text layer
+itself looks broken: Hebrew layers are often reversed, glued or have flipped numbers, and then the
+model may be the one that is right. `conversion.trust` (`--trust`) decides: `auto` (default) scores
+each layer (`layer_distrust_threshold`) and keeps the model's page, unretried, when the layer looks
+broken; `model` always keeps it; `text_layer` is the strict rule above. Every page of the report
+records `layer_score`, `signals`, `choice` (`model` or `text_layer`) and `reason`, and a page the
+model kept although it disagrees stays `verified: false` and is listed under
+`model_kept_despite_disagreement`. Pages without a text
 layer cannot be checked and are reported as unverified. A page costs roughly 258 image tokens plus
 the text layer in and about as many tokens out, on the order of a dollar per thousand pages with a
 Flash-Lite model at 2026 prices; calls are seeded and cached like every other call, so re-running
@@ -489,6 +498,7 @@ costs nothing.
 | `--backend NAME` | `conversion.backend` | `local` or `gemini`. The local backend needs no API key. |
 | `--pages-per-call N` | `conversion.pages_per_call` | Pages per Gemini call. |
 | `--ocr MODE` | `conversion.ocr` | `auto` or `off`. |
+| `--trust MODE` | `conversion.trust` | `auto`, `model` or `text_layer`: who wins when a Gemini page disagrees with the text layer. |
 | `--only FILE...` | every PDF under `--input` | Convert just these PDFs (each inside `--input`); the report keeps the other files' entries. |
 | `--root DIR` | `--input` (a file's own folder) | Folder the source names and the output layout are relative to; the input must be inside it. |
 | `--max-concurrency N` | config value | Concurrent Gemini calls per document. |
@@ -530,7 +540,7 @@ chatbot-eval --config config.toml add-documents --files new1.pdf new2.md \
 | `--max-questions N` | required | The question budget for the new documents. |
 | `--subfolder NAME` | none | Put the files in this subfolder of the originals and Markdown folders. |
 | `--overwrite` | off | Replace a different file of the same name instead of refusing. |
-| `--backend NAME` / `--pages-per-call N` / `--ocr MODE` | `conversion.*` | As for `convert-pdf`. |
+| `--backend NAME` / `--pages-per-call N` / `--ocr MODE` / `--trust MODE` | `conversion.*` | As for `convert-pdf`. |
 | `--incremental-refresh` / `--no-incremental-refresh` | `generation.incremental_refresh` | As for `generate --incremental` (D99): a broad question per topic with new chunks, and the set's topic names for the new questions. |
 | `--hebrew-columns` | off | Hebrew column headers in the review file. |
 | `--max-concurrency N` | config value | Concurrent conversion and generation calls. |
@@ -1861,6 +1871,7 @@ only a hash of the live chatbot URL.
 | `cache.py` | Content-addressed corpus caches (chunks, node signals, themes, graph, topics, insights, prompt packages), invalidation, and pruning. |
 | `documents.py` | File discovery (hidden files and folders are skipped), extraction, chunking, provenance. |
 | `pdf_markdown.py` | PDF-to-Markdown conversion: local layout reconstruction with Hebrew bidi handling, and the verified Gemini backend. |
+| `layer_reliability.py` | A score for how broken a PDF text layer looks (reversed or glued Hebrew words, flipped numbers, unpaired brackets, words the corpus has not used); decides the model-versus-layer choice of `pdf_markdown` (D101). |
 | `graph_build.py` | LLM signal extraction, theme vocabulary and tagging, topic labeling. |
 | `graph.py` | Deterministic edges, entity normalization, topic clustering, evidence walks. |
 | `retrieval.py` | Hebrew-aware BM25, optional embedding fusion, embedding cache. |

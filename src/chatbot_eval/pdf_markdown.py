@@ -13,7 +13,10 @@ column, and pages without a usable text layer are OCR'd with Tesseract when it i
 ``gemini`` sends small page batches as native PDF to a cost-efficient Gemini model together with
 the local text layer, which pins exact spelling and numbers. Every page the model returns is checked
 against that text layer (token recall and precision); a page that fails is retried alone and then
-falls back to the local result, so a model omission or invention never passes silently.
+falls back to the local result, so a model omission or invention never passes silently. Many Hebrew text
+layers are themselves broken (reversed or glued words, flipped numbers), so `layer_reliability` scores each
+layer and `trust` decides who wins a disagreement: "auto" keeps the model's page when the layer looks broken,
+"model" always, "text_layer" never (the strict check above). Each page records the score, the choice and why.
 """
 
 from __future__ import annotations
@@ -37,11 +40,14 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from .hebrew_text import normalize_entity
+from .layer_reliability import KnownWords, LayerAssessment, assess_layer
 
 logger = logging.getLogger(__name__)
 
-# Bump when the produced Markdown changes for the same input.
-CONVERTER_VERSION = 2
+# Bump when the produced Markdown changes for the same input. 3: a model page that disagrees with a text layer
+# judged broken is kept instead of replaced by the layer (conversion.trust, D100, D101).
+CONVERTER_VERSION = 3
+TRUST_MODES = ("auto", "model", "text_layer")
 PAGE_MARKER = re.compile(r"<!--\s*page:\s*(\d+)\s*-->")
 
 _HEBREW = re.compile(r"[֐-׿יִ-ﭏ]")
@@ -164,6 +170,12 @@ class PageResult:
     precision: float | None = None
     images: int = 0
     warnings: list[str] = field(default_factory=list)
+    # The gemini backend's choice between the model's page and the text layer: how unreliable the layer looks
+    # (layer_reliability, 0 to 1), the signals behind it, which one was kept ("model" or "text_layer") and why.
+    layer_score: float | None = None
+    signals: dict = field(default_factory=dict)
+    choice: str = ""
+    reason: str = ""
 
     def report(self) -> dict:
         return {
@@ -171,6 +183,9 @@ class PageResult:
             "recall": None if self.recall is None else round(self.recall, 3),
             "precision": None if self.precision is None else round(self.precision, 3),
             "images": self.images, "warnings": self.warnings,
+            "layer_score": None if self.layer_score is None else round(self.layer_score, 3),
+            "signals": {name: round(value, 3) for name, value in self.signals.items()},
+            "choice": self.choice or None, "reason": self.reason or None,
         }
 
 
@@ -202,6 +217,7 @@ class ConversionResult:
             "methods": dict(methods),
             "pages_needing_ocr": [page.number for page in self.pages if page.method == "empty"],
             "unverified_pages": [page.number for page in self.pages if page.method == "gemini" and page.verified is None],
+            "model_kept_despite_disagreement": [page.number for page in self.pages if page.method == "gemini" and page.verified is False],
             "page_details": [page.report() for page in self.pages],
         }
 
@@ -635,9 +651,18 @@ def _page_slice(path: Path, numbers: list[int]) -> bytes:
 def convert_gemini(
     path: Path, llm, model: str, *, pages_per_call: int = 4, min_recall: float = 0.9,
     min_precision: float = 0.8, ocr: str = "auto", ocr_languages: str = "heb+eng",
-    max_concurrency: int = 1, source: str | None = None,
+    max_concurrency: int = 1, source: str | None = None, trust: str = "auto", layer_threshold: float = 0.5,
+    known_words: KnownWords | None = None,
 ) -> ConversionResult:
-    """Convert a PDF with a Gemini model, verifying every page against the local text layer."""
+    """Convert a PDF with a Gemini model, verifying every page against the local text layer.
+
+    A page whose transcription disagrees with the layer is kept or replaced by the layer according to ``trust``:
+    ``text_layer`` replaces it (after one retry), ``model`` keeps it (the agreement scores are still recorded), and
+    ``auto`` keeps it when `layer_reliability` scores the layer at ``layer_threshold`` or more (a broken layer is
+    no reference) and otherwise replaces it. ``known_words`` is the corpus's word list from verified pages, shared
+    between documents; each page records the layer's score, the choice and the reason."""
+    if trust not in TRUST_MODES:
+        raise ValueError(f"trust must be one of {', '.join(TRUST_MODES)}, not {trust!r}")
     local = convert_local(path, ocr=ocr, ocr_languages=ocr_languages, source=source)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     by_number = {page.number: page for page in local.pages}
@@ -677,25 +702,56 @@ def convert_gemini(
         for answer in pool.map(call, batches):
             responses.update(answer)
 
+    first = {number: judge(number, responses.get(number)) for number in numbers}
+    known = known_words if known_words is not None else KnownWords()
+    own = {number: known.add(page.markdown) for number, page in first.items() if page is not None and page.verified}
+    assessed: dict[int, LayerAssessment] = {}  # the latest assessment of each page's layer
+
+    def keep(number: int, candidate: PageResult | None) -> PageResult | None:
+        """The model's page when it is kept (recording why), None when the text layer should replace it."""
+        if candidate is None:
+            return None
+        assessment = assessed[number] = assess_layer(by_number[number].markdown, candidate.markdown, known, own.get(number))
+        candidate.layer_score, candidate.signals = assessment.score, assessment.signals
+        if candidate.verified is not False:
+            candidate.choice = "model"
+            candidate.reason = "agrees with the text layer" if candidate.verified else "the text layer is too short to compare"
+            return candidate
+        detail = f"recall {candidate.recall:.2f}, precision {candidate.precision:.2f}"
+        broken = f"the text layer looks broken (score {assessment.score:.2f}: {assessment.reason})"
+        if trust == "model" or (trust == "auto" and assessment.score >= layer_threshold):
+            candidate.choice = "model"
+            candidate.reason = f"trust = model; the page disagrees with the text layer ({detail})" if trust == "model" else f"{broken}; the page disagrees with it ({detail})"
+            candidate.warnings = candidate.warnings + [f"model page kept although it disagrees with the text layer: {candidate.reason}"]
+            return candidate
+        return None
+
     pages: list[PageResult] = []
     for number in numbers:
-        result = judge(number, responses.get(number))
-        if result is None or result.verified is False:
+        result = keep(number, first[number])
+        attempt = first[number]
+        if result is None:
             # Retry the page alone once: a smaller request is the usual cure for omissions.
             retry = judge(number, call([number]).get(number))
-            if retry is not None and retry.verified is not False:
-                result = retry
+            result = keep(number, retry)
+            attempt = retry or attempt
+        if result is None:
+            fallback = by_number[number]
+            if attempt is None:
+                warning, reason = "model output missing", "the model returned nothing for the page, also when asked alone"
             else:
-                failed = retry or result
-                fallback = by_number[number]
-                warning = "model output missing" if failed is None else (
-                    f"model output disagreed with the text layer (recall {failed.recall:.2f}, precision {failed.precision:.2f})"
+                warning = f"model output disagreed with the text layer (recall {attempt.recall:.2f}, precision {attempt.precision:.2f})"
+                reason = (
+                    f"trust = text_layer; {warning}" if trust == "text_layer"
+                    else f"{warning}, and the text layer looks sound (score {attempt.layer_score:.2f}: {assessed[number].reason})"
                 )
-                result = PageResult(
-                    number, fallback.markdown, "local_fallback" if fallback.method != "empty" else "empty",
-                    False, None if failed is None else failed.recall, None if failed is None else failed.precision,
-                    fallback.images, fallback.warnings + [warning],
-                )
+            result = PageResult(
+                number, fallback.markdown, "local_fallback" if fallback.method != "empty" else "empty",
+                False, None if attempt is None else attempt.recall, None if attempt is None else attempt.precision,
+                fallback.images, fallback.warnings + [warning],
+                None if attempt is None else attempt.layer_score, {} if attempt is None else attempt.signals,
+                "text_layer", reason,
+            )
         pages.append(result)
     title = local.title
     return ConversionResult(source=source or path.name, title=title, pages=pages, backend="gemini")
@@ -719,7 +775,7 @@ def convert_path(
     input_path: Path, output_dir: Path, *, backend: str = "local", llm=None, model: str = "",
     pages_per_call: int = 4, min_recall: float = 0.9, min_precision: float = 0.8, ocr: str = "auto",
     ocr_languages: str = "heb+eng", max_concurrency: int = 1, progress=None, root: Path | None = None,
-    only: list[Path] | None = None,
+    only: list[Path] | None = None, trust: str = "auto", layer_threshold: float = 0.5,
 ) -> list[dict]:
     """Convert one PDF or every PDF under a folder, mirroring the folder layout as ``.md`` files.
 
@@ -745,6 +801,7 @@ def convert_path(
     if not files:
         raise ValueError(f"No PDF files found under {input_path}")
     reports = []
+    known_words = KnownWords()  # the corpus's own words from verified model pages, shared by every document
     for path in progress(files) if progress else files:
         relative = path.relative_to(root)
         target = output_dir / relative.with_suffix(".md")
@@ -753,7 +810,8 @@ def convert_path(
                 result = convert_gemini(
                     path, llm, model, pages_per_call=pages_per_call, min_recall=min_recall,
                     min_precision=min_precision, ocr=ocr, ocr_languages=ocr_languages,
-                    max_concurrency=max_concurrency, source=str(relative),
+                    max_concurrency=max_concurrency, source=str(relative), trust=trust,
+                    layer_threshold=layer_threshold, known_words=known_words,
                 )
             else:
                 result = convert_local(path, ocr=ocr, ocr_languages=ocr_languages, source=str(relative))

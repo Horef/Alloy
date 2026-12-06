@@ -305,6 +305,7 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
     convert.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
     convert.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
+    convert.add_argument("--trust", choices=["auto", "model", "text_layer"], help="Who wins when a Gemini page disagrees with the PDF's text layer: auto (the model when the layer looks broken), model, or text_layer; default is config conversion.trust")
     convert.add_argument("--only", type=Path, nargs="+", help="Convert just these PDFs (each inside --input) instead of every PDF under it")
     convert.add_argument("--root", type=Path, help="Folder the source names and the output layout are relative to (default: --input, or the file's folder); use it to convert one file of a corpus into the corpus layout")
 
@@ -324,6 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_documents.add_argument("--backend", choices=["local", "gemini"], help="Conversion backend; default is config conversion.backend")
     add_documents.add_argument("--pages-per-call", type=int, help="Pages sent per Gemini call; default is config value")
     add_documents.add_argument("--ocr", choices=["auto", "off"], help="OCR pages without a usable text layer with Tesseract when installed")
+    add_documents.add_argument("--trust", choices=["auto", "model", "text_layer"], help="Who wins when a Gemini page disagrees with the PDF's text layer; default is config conversion.trust")
     add_documents.add_argument(
         "--incremental-refresh", dest="incremental_refresh", action="store_true", default=None,
         help="Broad question per topic that received new chunks, and topic names kept consistent (default is config generation.incremental_refresh)",

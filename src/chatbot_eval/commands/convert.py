@@ -20,6 +20,11 @@ def _convert(args, settings) -> int:
     )
     if result.missing_sources:
         print(f"{len(result.missing_sources)} file(s) in the report no longer have an original PDF (marked source_missing): {', '.join(result.missing_sources[:5])}")
+    if result.model_kept_despite_disagreement or result.local_fallback_pages:
+        print(
+            f"{result.model_kept_despite_disagreement} page(s) kept the model's transcription although it disagrees with the text layer, "
+            f"{result.local_fallback_pages} page(s) fell back to the text layer; see page_details (layer_score, choice, reason) in the report."
+        )
     if result.pages_needing_ocr:
         print(f"{result.pages_needing_ocr} page(s) had no text layer and need OCR (install Tesseract with Hebrew data, or use --backend gemini).")
     if result.converted < result.total:

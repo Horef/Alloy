@@ -1,5 +1,5 @@
-# 6. Ingestion and chunking (`documents.py`)
-Status: current (verified 2026-12-02)
+# 6. Ingestion and chunking (`documents.py`, `pdf_markdown.py`, `layer_reliability.py`)
+Status: current (verified 2026-12-06)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md). Citations such as [R1] are listed in [references.md](references.md).
 
@@ -88,6 +88,45 @@ therefore treats the model as a proposal, like every other model call in Alloy:
 one file or a subset into an existing folder replaces the entries of those files and keeps the rest; an entry whose
 original PDF is gone is marked `source_missing`, never kept as if current. `--root` (`root` in the request) is the
 folder the source names and the output layout are relative to, so one file of a corpus lands where the rest are.
+
+**Who wins a disagreement (`conversion.trust`, D100, D101).** The check above treats the text layer as the
+reference, but Hebrew layers are often wrong themselves, and then replacing a correct transcription with the
+layer is the worse error (on corpus D, converter v2 still left 166 of 1,556 pages on the local text, some with glued words). `conversion.trust`
+chooses: `text_layer` is the rule above; `model` always keeps the model's page (still recording recall and
+precision, and skipping the retry of a page that is kept anyway); `auto` (default) asks `layer_reliability` first.
+
+`assess_layer` scores the layer from `0` (sound) to `1` (broken) from six signals, each ramped to `[0, 1]` between a
+"harmless" and a "certain" value and weighted; the score is `1 - prod(1 - weight * ramp)`, so one strong signal or
+several moderate ones decide, and a signal with too little text is absent, not zero:
+
+| signal | harmless to certain | weight | broken text shows |
+|---|---|---|---|
+| `reversed_finals`: Hebrew words with a final-form letter (ך ם ן ף ץ) before the last letter | 3% to 15% | 1.0 | words written backwards put the final letter first (about 30% of words) |
+| `long_tokens`: Hebrew words of 16 letters or more | 2% to 20% | 0.8 | glued words |
+| `digit_reversal`: the layer's digit runs that occur reversed in the model's page | 15% to 50% | 0.8 | numbers written backwards |
+| `unknown_words`: Hebrew letters in words (or prefix stems) no verified model page of the corpus used | 45% to 85% | 0.7 | letter soup; needs 300 distinct words of the corpus first |
+| `digit_mixing`: digit-bearing tokens with letters stuck to the digits, or a number before its prefix (`18-ל`) | 10% to 50% | 0.45 | numbers and prefixes in visual order |
+| `brackets`: brackets with no partner in reading order (list markers `1)`, `א)` excepted) | 20% to 60% | 0.45 | mirrored brackets |
+
+The two weakest weigh under the bar alone because real documents show them without being broken (a list marker, a
+number next to its unit). The bar is `conversion.layer_distrust_threshold` (0.5). The word list is the corpus's own
+model output: every page that agreed with its layer adds its words (`KnownWords`, shared by the documents of one
+`convert-pdf` run), and a page is scored with its own words left out, so a layer is never vouched for by its own
+transcription. Only a page that *disagrees* needs the decision, but every page with a model transcription records
+`layer_score`, `signals`, `choice` and `reason` in the report (so the threshold can be tuned on agreeing pages too).
+A kept page that disagrees stays `verified: false`, carries a warning and is listed under
+`model_kept_despite_disagreement`; a page with no model output falls back as before (`model output missing`).
+A layer that is only reversed word by word still *agrees* (a word matches its reversal, above), so the score matters
+for layers that are broken in ways the agreement check does not forgive: lost letters, fused digits, flipped numbers.
+
+*Verified on synthetic text only.* The ramps and weights were set on invented Hebrew pages broken the ways above
+(`tests/test_layer_reliability.py`, 60 pages). Clean pages: every signal 0 and score 0.00. Words reversed: 25% to 45%
+of the words have a final letter inside (score 1.00 on every page). Glued words: 29% to 71% over-long words and a
+final letter inside 23% to 59% of the words (1.00). Mirrored brackets alone: half to all brackets unpaired, score at
+most 0.45, below the bar. Numbers reversed alone: median 75% of the digit runs (median score 0.83; pages with fewer
+than three digit runs do not count the signal). Real corpora will differ: read the report's `layer_score` and `reason`
+of the pages that disagreed before relying on `auto`, and move `layer_distrust_threshold` if clean layers are being
+distrusted or broken ones trusted.
 
 Calls carry the PDF's SHA-256 in the prompt and the attachment's hash in the call-cache key, so
 re-running is free and two documents never share a cached answer.

@@ -431,6 +431,40 @@ def test_add_documents_refuses_conflicts_and_bad_requests_before_writing_anythin
     assert replaced.stale_marked is not None
 
 
+def test_convert_pdf_trust_comes_from_the_request_or_the_settings_and_is_counted_in_the_result(world, monkeypatch, tmp_path):
+    import test_pdf_markdown as pdfs
+    from chatbot_eval import pdf_markdown
+
+    truth, layers, llm = pdfs._broken_layer_world(monkeypatch, None)
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: llm)
+    folder = tmp_path / "pdfs"
+    folder.mkdir()
+    (folder / "doc.pdf").write_bytes(pdfs._pdf([[pdfs._text(72, 80, 12, "x")], [pdfs._text(72, 80, 12, "y")]]))
+
+    def run(**fields):
+        return run_convert_pdf(
+            ConvertPdfRequest(input=folder, output=tmp_path / f"md-{len(llm.calls)}", backend="gemini", pages_per_call=2, ocr="off", no_cache=True, **fields),
+            world.settings,
+        )
+
+    auto = run()
+    assert (auto.model_kept_despite_disagreement, auto.local_fallback_pages) == (1, 1) and auto.methods == {"gemini": 1, "local_fallback": 1}
+    assert json.loads(auto.report_path.read_text(encoding="utf-8"))[0]["page_details"][0]["choice"] == "model"
+    manifest = json.loads((auto.output / ".alloy" / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["parameters"]["trust"] == "auto" and manifest["parameters"]["layer_distrust_threshold"] == 0.5
+    strict = run(trust="text_layer")
+    assert (strict.model_kept_despite_disagreement, strict.local_fallback_pages) == (0, 2)
+    with pytest.raises(ValueError, match="--trust must be auto, model or text_layer"):
+        run(trust="sometimes")
+    configured = world.tmp / "trust.toml"
+    configured.write_text('[conversion]\ntrust = "model"\nlayer_distrust_threshold = 0.9\n', encoding="utf-8")
+    from_config = run_convert_pdf(
+        ConvertPdfRequest(input=folder, output=tmp_path / "md-config", backend="gemini", pages_per_call=2, ocr="off", no_cache=True),
+        load_settings(configured, require_api_key=False),
+    )
+    assert from_config.local_fallback_pages == 0 and from_config.model_kept_despite_disagreement == 2
+
+
 def test_the_registry_lists_every_stage_with_json_schemas_and_the_model_flag():
     assert set(STAGES) == {
         "profile-check", "personas", "generate-personal", "plan", "generate", "evaluate-file", "review-export", "convert-pdf",

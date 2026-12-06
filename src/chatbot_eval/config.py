@@ -121,6 +121,8 @@ class Settings:
     conversion_min_precision: float = 0.8
     conversion_ocr: str = "auto"
     conversion_ocr_languages: str = "heb+eng"
+    conversion_trust: str = "auto"
+    conversion_layer_threshold: float = 0.5
     jobs_max_concurrent: int = 2
     openai_api_key: str = ""
     openai_base_url: str = ""
@@ -365,6 +367,10 @@ class Settings:
             errors.append("conversion.min_text_recall and conversion.min_text_precision must be in (0, 1]")
         if self.conversion_ocr not in {"auto", "off"}:
             errors.append("conversion.ocr must be auto or off")
+        if self.conversion_trust not in {"auto", "model", "text_layer"}:
+            errors.append("conversion.trust must be auto, model or text_layer")
+        if not 0 < self.conversion_layer_threshold <= 1:
+            errors.append("conversion.layer_distrust_threshold must be in (0, 1]")
         if self.jobs_max_concurrent < 1:
             errors.append("jobs.max_concurrent must be positive")
         if self.max_concurrency < 1:
@@ -636,6 +642,8 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         conversion_min_precision=float(_get(data, "conversion", "min_text_precision", 0.8)),
         conversion_ocr=str(_get(data, "conversion", "ocr", "auto")).strip().lower(),
         conversion_ocr_languages=str(_get(data, "conversion", "ocr_languages", "heb+eng")).strip(),
+        conversion_trust=str(_get(data, "conversion", "trust", "auto")).strip().lower(),
+        conversion_layer_threshold=float(_get(data, "conversion", "layer_distrust_threshold", 0.5)),
         jobs_max_concurrent=int(_get(data, "jobs", "max_concurrent", 2)),
         openai_api_key=openai_api_key,
         openai_base_url=str(_get(data, "gemini", "openai_base_url", "")).strip().rstrip("/"),

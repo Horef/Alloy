@@ -49,19 +49,20 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `evidence`, `generator` (+12) |
 | `graph_build.py` | Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. | `common`, `test_contracts`, `test_generator`, `test_graph_build` (+1) |
 | `grounding.py` | Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. | `generator`, `reground`, `test_generator` |
-| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+17) |
+| `hebrew_text.py` | Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. | `conditions`, `evaluator`, `evidence`, `graph` (+18) |
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `calibration`, `evaluate`, `generate`, `evaluate` (+1) |
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `documents`, `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `review` (+14) |
 | `judge_prompts.py` | The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. | `evaluator` |
 | `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `insights`, `io`, `metrics` (+5) |
+| `layer_reliability.py` | How far a PDF's text layer can be trusted: a score from signals of broken Hebrew extraction (D101). | `pdf_markdown`, `test_layer_reliability`, `test_pdf_markdown` |
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `conditions`, `contracts`, `evaluator`, `generator` (+15) |
 | `llm_providers.py` | Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. | `common`, `test_live_transports`, `test_llm_providers` |
 | `logging_utils.py` | Logging setup: console plus optional file handler, with SDK transport chatter quieted. | `cli` |
 | `metrics.py` | Evaluation metrics and run comparison: what a set of judged records says, and what changed since another run. | `calibration`, `insights`, `prompt_generator`, `report` (+3) |
 | `models.py` | Pydantic data contracts shared by every component. | `adapters`, `artifacts`, `broad`, `cache` (+59) |
-| `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `documents`, `convert`, `test_llm`, `test_pdf_markdown` |
+| `pdf_markdown.py` | PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. | `documents`, `convert`, `test_llm`, `test_pdf_markdown` (+1) |
 | `persona_report.py` | Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. | `evaluator`, `io`, `metrics`, `test_persona_report` |
 | `personal_questions.py` | Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. | `personal`, `test_personal_questions` |
 | `personas.py` | Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. | `personal_questions`, `personal`, `test_conditions`, `test_personal_questions` (+1) |

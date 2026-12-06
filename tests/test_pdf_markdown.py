@@ -296,3 +296,90 @@ def test_conversion_report_merge_keeps_other_files_and_marks_vanished_originals(
     assert "source_missing" not in unmarked["unknown.pdf"] and "source_missing" not in unmarked["old.pdf"]
     gone.write_bytes(b"x")  # the original is back: the mark goes
     assert "source_missing" not in {e["source"]: e for e in merge_conversion_reports(list(merged.values()), [], tmp_path)}["gone.pdf"]
+
+
+# --- who wins a disagreement between the model and the text layer (D100, D101) -------------------
+
+def _broken_layer_world(monkeypatch, policy_pdf):
+    """Two pages of invented Hebrew: page 1's text layer is reversed word by word and loses every fourth letter
+    (broken; a layer that is only reversed still agrees, because a word matches its reversal), page 2's is sound.
+
+    The model transcribes page 1 correctly; for page 2 it drops most of the text. `convert_local` is replaced so
+    the layers are the Hebrew ones (the PDFs the tests can build hold only Helvetica)."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_layer_reliability import _page, _reverse_words
+
+    from chatbot_eval.pdf_markdown import ConversionResult, PageResult
+
+    truth = {1: _page(1), 2: _page(2)}
+    lossy = "".join(ch for i, ch in enumerate(_reverse_words(truth[1])) if not ("א" <= ch <= "ת" and i % 4 == 3))
+    layers = {1: lossy, 2: truth[2]}
+    model = {1: truth[1], 2: " ".join(truth[2].split()[:12])}
+
+    def fake_local(path, *, ocr="auto", ocr_languages="heb+eng", source=None):
+        return ConversionResult(source or path.name, "t", [PageResult(n, layers[n], "text") for n in (1, 2)], "local")
+
+    monkeypatch.setattr(pdf_markdown, "convert_local", fake_local)
+    return truth, layers, FakeGemini(lambda page: model[page])
+
+
+def test_auto_trust_keeps_the_model_page_over_a_broken_layer_and_the_layer_over_a_model_omission(policy_pdf, monkeypatch):
+    truth, layers, llm = _broken_layer_world(monkeypatch, policy_pdf)
+    result = convert_gemini(policy_pdf, llm, "m", pages_per_call=2)  # trust="auto" is the default
+    broken, sound = result.pages
+    assert broken.method == "gemini" and broken.markdown == truth[1] and broken.verified is False  # kept, and still marked as disagreeing
+    assert broken.choice == "model" and broken.layer_score >= 0.5 and "looks broken" in broken.reason and "reversed_finals" in broken.signals
+    assert "kept although it disagrees" in broken.warnings[-1]
+    assert sound.method == "local_fallback" and sound.markdown == layers[2] and sound.choice == "text_layer"
+    assert sound.layer_score < 0.5 and "looks sound" in sound.reason
+    assert len(llm.calls) == 2  # the batch, and one retry of the page with the sound layer only: a broken layer gets no retry
+    report = result.report()
+    assert report["model_kept_despite_disagreement"] == [1] and report["page_details"][0]["choice"] == "model"
+    assert report["page_details"][0]["layer_score"] >= 0.5 and report["page_details"][1]["reason"].startswith("model output disagreed")
+    assert f"v{pdf_markdown.CONVERTER_VERSION}" in result.markdown and pdf_markdown.CONVERTER_VERSION == 3
+
+
+def test_model_trust_always_keeps_the_model_page_and_still_records_the_agreement(policy_pdf, monkeypatch):
+    truth, layers, llm = _broken_layer_world(monkeypatch, policy_pdf)
+    result = convert_gemini(policy_pdf, llm, "m", pages_per_call=2, trust="model")
+    first, second = result.pages
+    assert [page.method for page in result.pages] == ["gemini", "gemini"] and first.markdown == truth[1]
+    assert second.markdown == " ".join(truth[2].split()[:12]) and second.verified is False and second.recall < 0.5  # scores recorded
+    assert "trust = model" in second.reason and len(llm.calls) == 1  # no retry of a page that is kept anyway
+    # A missing page still falls back: there is nothing of the model's to keep.
+    empty = FakeGemini(lambda page: "" if page == 2 else truth[1])
+    result = convert_gemini(policy_pdf, empty, "m", pages_per_call=2, trust="model")
+    assert result.pages[1].method == "local_fallback" and "model output missing" in result.pages[1].warnings[-1]
+    assert result.pages[1].choice == "text_layer" and len(empty.calls) == 2
+
+
+def test_text_layer_trust_is_the_strict_check_and_a_bad_mode_is_refused(policy_pdf, monkeypatch):
+    truth, layers, llm = _broken_layer_world(monkeypatch, policy_pdf)
+    result = convert_gemini(policy_pdf, llm, "m", pages_per_call=2, trust="text_layer")
+    assert [page.method for page in result.pages] == ["local_fallback", "local_fallback"]
+    assert result.pages[0].markdown == layers[1] and result.pages[0].reason.startswith("trust = text_layer")
+    assert len(llm.calls) == 3  # the batch and each failing page alone, as before D100
+    with pytest.raises(ValueError, match="trust must be one of auto, model, text_layer"):
+        convert_gemini(policy_pdf, llm, "m", trust="sometimes")
+
+
+def test_pages_that_agree_record_their_layer_score_and_feed_the_corpus_word_list(policy_pdf, monkeypatch):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_layer_reliability import _page
+
+    from chatbot_eval.layer_reliability import KnownWords
+    from chatbot_eval.pdf_markdown import ConversionResult, PageResult
+
+    pages = {n: _page(n) for n in (1, 2)}
+    monkeypatch.setattr(pdf_markdown, "convert_local", lambda path, **kw: ConversionResult("s", "t", [PageResult(n, pages[n], "text") for n in (1, 2)], "local"))
+    known = KnownWords()
+    result = convert_gemini(policy_pdf, FakeGemini(lambda page: pages[page]), "m", pages_per_call=2, known_words=known)
+    assert [page.verified for page in result.pages] == [True, True] and all(page.choice == "model" for page in result.pages)
+    assert all(page.layer_score == 0.0 and page.reason == "agrees with the text layer" for page in result.pages)
+    assert len(known.counts) > 50  # the verified pages taught the word list

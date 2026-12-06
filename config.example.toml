@@ -198,6 +198,11 @@ min_text_precision = 0.8
 # "auto" OCRs pages without a text layer when Tesseract is installed (with Hebrew data); "off" never does.
 ocr = "auto"
 ocr_languages = "heb+eng"
+# Who wins when a model page disagrees with the PDF's text layer (many Hebrew layers are broken: reversed or glued
+# words, flipped numbers). "auto": the model's page when the layer looks broken (score >= layer_distrust_threshold),
+# otherwise the layer; "model": always the model's page (agreement scores are still recorded); "text_layer": always the layer.
+trust = "auto"
+layer_distrust_threshold = 0.5
 
 [personalization]
 # generate-personal: profile-conditioned rules from the documents become questions asked as synthetic personas.

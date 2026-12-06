@@ -68,7 +68,7 @@ By convention (reviewed, not tested):
 3. [Design principles that cut across every component](design/overview.md#3-design-principles-that-cut-across-every-component)
 4. [Configuration and entry points](design/configuration.md)
 5. [The model layer (`llm.py`, `llm_providers.py`)](design/model-layer.md)
-6. [Ingestion and chunking (`documents.py`, `pdf_markdown.py`)](design/ingestion.md)
+6. [Ingestion and chunking (`documents.py`, `pdf_markdown.py`, `layer_reliability.py`)](design/ingestion.md)
 7. [The corpus knowledge graph (`graph_build.py`, `graph.py`)](design/graph.md)
 8. [Retrieval and Hebrew text rules (`retrieval.py`, `hebrew_text.py`)](design/retrieval.md)
 9. [Caching, identity, and invalidation (`cache.py`, `contracts.py`)](design/caching.md)

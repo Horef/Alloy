@@ -28,19 +28,20 @@ symbols of the repo).
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 16
     - `graph_build.py` — Build a corpus knowledge graph from chunks: LLM signal extraction + deterministic assembly. · imported by 5
     - `grounding.py` — Candidate validation: verbatim quotes in cited chunks, complete provenance, type rules. · imported by 3
-    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 21
+    - `hebrew_text.py` — Hebrew text handling in one place: normalization, tokens, prefix stems, number words and quote checks. · imported by 22
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 5
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 4
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 18
     - `judge_prompts.py` — The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. · imported by 1
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 9
+    - `layer_reliability.py` — How far a PDF's text layer can be trusted: a score from signals of broken Hebrew extraction (D101). · imported by 3
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19
     - `llm_providers.py` — Model providers beyond the Google GenAI SDK, and the factory that builds the client for a transport. · imported by 3
     - `logging_utils.py` — Logging setup: console plus optional file handler, with SDK transport chatter quieted. · imported by 1
     - `metrics.py` — Evaluation metrics and run comparison: what a set of judged records says, and what changed since another run. · imported by 7
     - `models.py` — Pydantic data contracts shared by every component. · imported by 63
-    - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 4
+    - `pdf_markdown.py` — PDF to Markdown conversion for LLM processing, with Hebrew (right-to-left) support. · imported by 5
     - `persona_report.py` — Personalization metrics for questions asked as a persona (D44): accuracy by verdict class and delivery, plus a paired comparison. · imported by 4
     - `personal_questions.py` — Personal questions: (rule, persona) pairs turned into `personal_integration` and `personal_basic` questions. · imported by 2
     - `personas.py` — Synthetic personas: deterministic, obviously fake profiles covering the schema's condition values. · imported by 5
@@ -109,6 +110,7 @@ symbols of the repo).
   - `test_incremental.py` — Tests for incremental regeneration: stale-question detection, new-chunk detection and focused windows.
   - `test_insights.py` — Tests for insights: evidence validation, the prompt budget, and embedding insights in the report.
   - `test_io.py` — Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing.
+  - `test_layer_reliability.py` — Tests for layer_reliability: signals of a broken Hebrew text layer, the score, and the corpus word list. · imported by 1
   - `test_live_transports.py` — Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`).
   - `test_llm.py` — Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media.
   - `test_llm_providers.py` — Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory.
@@ -151,7 +153,7 @@ symbols of the repo).
 - `chatbot_eval.models` — imported by 63
 - `chatbot_eval.documents` — imported by 28
 - `chatbot_eval.artifacts` — imported by 23
-- `chatbot_eval.hebrew_text` — imported by 21
+- `chatbot_eval.hebrew_text` — imported by 22
 - `chatbot_eval.config` — imported by 21
 - `chatbot_eval.llm` — imported by 19
 - `chatbot_eval.io` — imported by 18

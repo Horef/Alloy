@@ -426,3 +426,18 @@ def test_jobs_max_concurrent_defaults_to_two_and_must_be_positive(tmp_path):
     path.write_text("[jobs]\nmax_concurrent = 0\n", encoding="utf-8")
     with pytest.raises(ValueError, match="jobs.max_concurrent must be positive"):
         load_settings(path, require_api_key=False)
+
+
+def test_conversion_trust_defaults_to_auto_and_the_threshold_is_bounded(tmp_path):
+    path = tmp_path / "trust.toml"
+    path.write_text("", encoding="utf-8")
+    settings = load_settings(path, require_api_key=False)
+    assert (settings.conversion_trust, settings.conversion_layer_threshold) == ("auto", 0.5)
+    path.write_text('[conversion]\ntrust = "Model"\nlayer_distrust_threshold = 0.8\n', encoding="utf-8")
+    settings = load_settings(path, require_api_key=False)
+    assert (settings.conversion_trust, settings.conversion_layer_threshold) == ("model", 0.8)
+    for body, message in [('trust = "sometimes"', "conversion.trust must be"), ("layer_distrust_threshold = 0", "layer_distrust_threshold must be in"),
+                          ("layer_distrust_threshold = 1.5", "layer_distrust_threshold must be in")]:
+        path.write_text(f"[conversion]\n{body}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            load_settings(path, require_api_key=False)

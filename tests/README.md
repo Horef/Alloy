@@ -36,6 +36,7 @@ The offline pytest suite: one `test_<module>.py` per module in `src/chatbot_eval
 | `test_incremental.py` | Tests for incremental regeneration: stale-question detection, new-chunk detection and focused windows. |  |
 | `test_insights.py` | Tests for insights: evidence validation, the prompt budget, and embedding insights in the report. |  |
 | `test_io.py` | Tests for io: lossless CSV/JSONL round trips, formula escaping, provenance checks, safe publishing. |  |
+| `test_layer_reliability.py` | Tests for layer_reliability: signals of a broken Hebrew text layer, the score, and the corpus word list. | `test_pdf_markdown` |
 | `test_live_transports.py` | Opt-in live smoke tests: one tiny structured call per model transport (`pytest -m live`). |  |
 | `test_llm.py` | Tests for llm: Gemini client configuration, retries, the seeded call cache, embeddings, media. |  |
 | `test_llm_providers.py` | Tests for llm_providers: the OpenAI-compatible and Bedrock clients, retries, and the transport factory. |  |

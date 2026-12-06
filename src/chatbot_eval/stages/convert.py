@@ -24,6 +24,7 @@ class ConvertPdfRequest(CachedRequest):
     backend: str | None = None  # "local" or "gemini"; default settings.conversion_backend
     pages_per_call: int | None = None
     ocr: str | None = None  # "auto" or "off"; default settings.conversion_ocr
+    trust: str | None = None  # "auto", "model" or "text_layer": who wins a model/text-layer disagreement; default settings.conversion_trust
     max_concurrency: int | None = None
     # The folder the source names and the output layout are relative to (default: --input for a folder, the
     # file's own folder for one file). Convert one file of a corpus into its existing layout by passing the corpus folder.
@@ -44,6 +45,8 @@ class ConvertPdfResult(StageResult):
     failures: list[ConversionFailure]  # the PDFs that did not convert, with the reason
     methods: dict[str, int]  # converted pages by method (text, ocr, model, empty)
     pages_needing_ocr: int  # pages with no text layer that no OCR read
+    model_kept_despite_disagreement: int = 0  # pages whose model transcription was kept although it disagrees with the text layer (trust)
+    local_fallback_pages: int = 0  # pages where the text layer replaced the model's transcription
     report_path: Path
     output: Path
     report_entries: int  # files the merged report lists (this run's and the earlier ones kept)
@@ -70,11 +73,17 @@ def run_convert_pdf(
         if request.input.is_dir() and request.output.resolve().is_relative_to(request.input.resolve()):
             raise ValueError("The output folder must be outside --input, or the PDFs and their Markdown would both be read as corpus")
         ocr = request.ocr or settings.conversion_ocr
+        trust = request.trust or settings.conversion_trust
+        if trust not in ("auto", "model", "text_layer"):
+            raise ValueError("--trust must be auto, model or text_layer")
         # Reports live in a hidden folder so the output can be used directly as --documents.
         report_dir = request.output / ".alloy"
         with RunManifest(
             report_dir, command="convert-pdf", settings=settings, inputs=[request.input],
-            parameters={"backend": backend, "pages_per_call": pages_per_call, "ocr": ocr, "max_concurrency": concurrency},
+            parameters={
+                "backend": backend, "pages_per_call": pages_per_call, "ocr": ocr, "max_concurrency": concurrency,
+                "trust": trust, "layer_distrust_threshold": settings.conversion_layer_threshold,
+            },
         ) as manifest:
             reports = convert_path(
                 request.input, request.output, backend=backend, llm=llm, model=settings.conversion_target,
@@ -82,7 +91,7 @@ def run_convert_pdf(
                 min_precision=settings.conversion_min_precision, ocr=ocr,
                 ocr_languages=settings.conversion_ocr_languages, max_concurrency=concurrency,
                 progress=lambda files: track(files, enabled=True, description="Converting PDFs", total=len(files)),
-                root=request.root, only=request.only,
+                root=request.root, only=request.only, trust=trust, layer_threshold=settings.conversion_layer_threshold,
             )
             # One file or a subset converted into an existing folder keeps the report entries of the rest.
             report_path = report_dir / "conversion_report.json"
@@ -104,6 +113,8 @@ def run_convert_pdf(
             backend=backend, total=len(reports), converted=len(converted), failed=len(reports) - len(converted),
             failures=[ConversionFailure(source=str(r.get("source", "")), error=str(r["error"])) for r in reports if "error" in r],
             methods=dict(methods), pages_needing_ocr=sum(len(report["pages_needing_ocr"]) for report in converted),
+            model_kept_despite_disagreement=sum(len(report.get("model_kept_despite_disagreement", [])) for report in converted),
+            local_fallback_pages=sum(report["methods"].get("local_fallback", 0) for report in converted),
             report_path=report_path, output=request.output, report_entries=len(merged),
             missing_sources=[str(entry["source"]) for entry in merged if entry.get("source_missing")],
         )
