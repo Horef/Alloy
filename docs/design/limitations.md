@@ -166,3 +166,6 @@ mitigate them.
    rather than the passage's.
    D108 makes the model look for a deciding field first; a population that only suggests a field (a place name for a
    region) may be put in `when` from the file name with nothing in the text to confirm it.
+26. **The clarification copy check is a floor (D110).** It drops a decision phrase that copies nine or more consecutive words
+   of the rule's outcome; a shorter copy, or the outcome restated in other words, still reaches the clarification. The
+   fallback sentence is generic.

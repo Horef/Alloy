@@ -218,6 +218,9 @@ rule_prefilter = true               # skip chunks naming no profile field or val
 # A question may name only what its rule says (D106): a word of the passage that the rule does not state and that occurs in at
 # most this share of the corpus's chunks makes the draft be redrafted once, then rejected. 0 turns the check off.
 question_context_max_share = 0.05
+# A clarification names the decision only (D110): a draft phrase that copies this many consecutive words from the rule's
+# consequence states the outcome, so it is dropped and the sentence stays generic. 0 turns the check off.
+clarify_decision_max_copy = 9
 
 # The domain words of the prompts and checks (D81). The values below are the defaults, so removing this table
 # changes nothing; set them for another corpus, platform or language of examples. Line breaks are kept as written.

@@ -140,6 +140,7 @@ class Settings:
     personalization_seed: int = 0
     personalization_rule_prefilter: bool = True
     personalization_question_context_max_share: float = 0.05
+    personalization_clarify_decision_max_copy: int = 9
     judge_verify_false_claims: bool = True
     judge_verify_evidence_chars: int = 4000
     judge_claim_passages: int = 4
@@ -257,6 +258,8 @@ class Settings:
             errors.append("personalization.max_rules and personalization.personal_basic_questions must be non-negative")
         if self.personalization_personas_per_rule < 1:
             errors.append("personalization.personas_per_rule must be positive")
+        if self.personalization_clarify_decision_max_copy < 0:
+            errors.append("personalization.clarify_decision_max_copy must be 0 (check off) or a positive number of words")
         if not 0 <= self.personalization_question_context_max_share <= 1:
             errors.append("personalization.question_context_max_share must be between 0 (check off) and 1")
         if not self.openai_auth_header.strip():
@@ -667,6 +670,7 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         personalization_personal_basic_questions=int(_get(data, "personalization", "personal_basic_questions", 0)),
         personalization_seed=int(_get(data, "personalization", "seed", 0)),
         personalization_question_context_max_share=float(_get(data, "personalization", "question_context_max_share", 0.05)),
+        personalization_clarify_decision_max_copy=int(_get(data, "personalization", "clarify_decision_max_copy", 9)),
         personalization_rule_prefilter=_as_bool(
             _get(data, "personalization", "rule_prefilter", True), "personalization.rule_prefilter",
         ),

@@ -445,6 +445,12 @@ holds, and it names what those fields settle: the draft's `clarify_decision` ("�
 "כדי לקבוע ..." (D55). Round 3 clarify questions were a third of the integration questions and read as
 generic ("to answer you I need to know: ..."). A draft without a decision falls back to the generic sentence and is
 counted (`clarify_without_decision`); the one-clarification-per-rule cap for non-exclusive rules is unchanged.
+**A clarification names the decision only (D110).** Round 9 sample 52: the decision phrase was the rule's consequence
+("if you receive X from Y and not from Z"), so the clarification gave the answer away. The prompt now says the phrase names
+what is decided and never states the consequence, amounts, requirements or outcome, and `question_context.copied_run`
+drops a phrase that copies at least `personalization.clarify_decision_max_copy` (default 9) consecutive words from the
+consequence or otherwise-text; the sentence then falls back to the generic "כדי לענות לך אני צריך לדעת: ..."
+(`clarify_decision_dropped`). On the cached round-9 drafts the check drops 4 of 96 decisions.
 **A question names only what its rule says (D106).** The draft sees the whole passage and sometimes puts a detail of it
 into the question (round 8, corpus A: "... ברשת אלפא" where neither the quote nor the consequence names the network), so
 the reference answer does not cover what was asked. `question_context.absent_context_words` finds such words without a

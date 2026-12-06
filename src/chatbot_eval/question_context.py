@@ -9,6 +9,7 @@ a common word), and (4) is not one the model uses in a quarter of the run's ques
 "האם", "אני"). Words are compared by `hebrew_text.rough_stem`, so a prefix or an ending does not hide a match.
 
 Pure functions over text; `personal_questions.build_personal_questions` calls them and redrafts a flagged question once.
+`copied_run` measures how much of a clarification's decision phrase is copied from the rule's outcome (D110).
 """
 from __future__ import annotations
 
@@ -65,3 +66,22 @@ def absent_context_words(
                 and frequency[stem] <= max_frequency and len(stem) >= 3 and word not in found):
             found.append(word)
     return found
+
+
+def copied_run(text: str, sources: list[str]) -> int:
+    """The longest run of consecutive words (stems, three letters or more) that `text` shares with any of `sources` (D110).
+
+    A short phrase that names a right shares a few words with the rule's consequence; one that shares a long run states
+    the consequence itself.
+    """
+    mine = [rough_stem(word) for word in quote_words(text)]
+    best = 0
+    for source in sources:
+        theirs = [rough_stem(word) for word in quote_words(source)]
+        for start in range(len(mine)):
+            for other in range(len(theirs)):
+                length = 0
+                while start + length < len(mine) and other + length < len(theirs) and mine[start + length] == theirs[other + length]:
+                    length += 1
+                best = max(best, length)
+    return best
