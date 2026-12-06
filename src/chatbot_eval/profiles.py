@@ -89,6 +89,10 @@ class ProfileField(BaseModel):
     # when there is no such record (no valid certificate, no date of death), so absence is a known answer:
     # a condition on it fails, apart from `ne`/`not_in`, which hold (D66).
     absent_means: Literal["unknown", "none"] = "unknown"
+    # Number fields: the unit a value is read in ("%", "חודשים"), appended where the value is shown in a reference
+    # answer ("אחוז הנכות: 100%"), never in the profile line the platform renders; left out of the schema
+    # fingerprint like `value_labels` (D105).
+    unit: str = ""
 
 
 class DerivedField(BaseModel):
@@ -100,6 +104,7 @@ class DerivedField(BaseModel):
     sample_values: list[int] = Field(default_factory=list)
     label_aliases: list[str] = Field(default_factory=list, description="Other words for the field itself")
     user_label: str = ""  # as on ProfileField (D64)
+    unit: str = ""  # as on ProfileField (D105)
 
 
 def display_value(item: ProfileField | None, value: Any) -> str:
@@ -111,6 +116,20 @@ def display_value(item: ProfileField | None, value: Any) -> str:
     if item is not None and item.type == "bool" and isinstance(value, str) and value.strip().lower() in {"true", "false"}:
         return "כן" if value.strip().lower() == "true" else "לא"  # a rule's predicate value for a flag (D86)
     return str(value)
+
+
+def shown_value(item: ProfileField | DerivedField | None, value: Any) -> str:
+    """`display_value` with the field's unit after a number ("100%", "12 חודשים"): the text of a reference answer (D105).
+
+    A unit that starts with a letter or digit is set off by a space, one that starts with a sign ("%") is not. The
+    drafting prompt keeps the bare `display_value`, so a unit never re-drafts a question.
+    """
+    shown = display_value(item if isinstance(item, ProfileField) else None, value)
+    unit = (item.unit if item is not None else "").strip()
+    numeric = isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().lstrip("-").replace(".", "", 1).isdigit())
+    if not unit or isinstance(value, bool) or not numeric:
+        return shown
+    return f"{shown} {unit}" if unit[0].isalnum() else f"{shown}{unit}"
 
 
 def no_record(schema: ProfileSchema, key: str, profile: dict) -> bool:
@@ -243,6 +262,8 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
         if any(not word.strip() for word in item.positive_aliases):
             errors.append(f"{name}: positive_aliases must be nonempty words")
         errors += _value_label_errors(item)
+        if item.unit and (item.type != "number" or item.unit != item.unit.strip()):
+            errors.append(f"{name}: unit applies only to number fields and must be text without surrounding spaces")
         if item.absent_means == "none" and item.use != "condition":
             errors.append(f"{name}: absent_means applies only to condition fields")
         if item.type == "enum":
@@ -277,6 +298,8 @@ def schema_errors(schema: ProfileSchema) -> list[str]:
         errors += _alias_errors(item)
         errors += _covered_by_errors(item)
     for item in schema.derived:
+        if item.unit != item.unit.strip():
+            errors.append(f"{item.key}: unit must be text without surrounding spaces")
         source = schema.field(item.source)
         if not item.label.strip():
             errors.append(f"{item.key}: label is empty")
@@ -550,7 +573,10 @@ def load_profile_schema(path: Path) -> ProfileSchema:
 
 # Keys that only the quote check reads (it runs on every load), or only the display text of questions and answers
 # (`value_labels`, D78): editing them re-extracts nothing.
-_VALIDATION_ONLY = {"fields": {"__all__": {"positive_aliases", "value_labels"}}, "constraints": {"__all__": {"margin_days"}}}
+_VALIDATION_ONLY = {
+    "fields": {"__all__": {"positive_aliases", "value_labels", "unit"}}, "derived": {"__all__": {"unit"}},
+    "constraints": {"__all__": {"margin_days"}},
+}
 
 
 def schema_fingerprint(schema: ProfileSchema) -> str:

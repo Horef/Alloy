@@ -9,6 +9,11 @@ text the first corpus ran with, so a config without a `[wording]` table renders 
 before (D81); another domain sets the keys in `config.toml`. `config.load_settings` reads one config key per
 field, so a new field needs no loader change, only a README row and an example line (a test checks).
 
+The same table holds the words the code builds into reference answers: how each operator of a rule condition
+reads in a "does not apply" reason (D104: `cond_*`, `date_cond_*`, `list_joiner`, `own_value_reason`,
+`reason_prefix`, `alternatives_reason`, `as_of_text`, `no_record_text`) and how a yes/no profile flag is answered
+in a `personal_basic` question (D105: `flag_yes`, `flag_no`).
+
 A leaf module: it imports nothing from the package.
 """
 from __future__ import annotations
@@ -36,6 +41,44 @@ class Wording:
     persona_prefix: str = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {question}"
     assistant_name: str = "העוזר הדיגיטלי"
     audience: str = "משתמשי הארגון"
+    # How a rule condition reads in a "does not apply" reason (D104). Placeholders: {label} the field's name, {value}
+    # the one value, {values} a list written "a, b or c". `date_cond_*` apply to date fields, the rest to everything else.
+    cond_eq: str = "{label}: {value}"
+    cond_ne: str = "{label} שאינו {value}"
+    cond_in: str = "{label}: אחד מאלה: {values}"
+    cond_not_in: str = "{label} שאינו אחד מאלה: {values}"
+    cond_lt: str = "{label} פחות מ-{value}"
+    cond_lte: str = "{label} לכל היותר {value}"
+    cond_gt: str = "{label} יותר מ-{value}"
+    cond_gte: str = "{label} לפחות {value}"
+    date_cond_lt: str = "{label} לפני {value}"
+    date_cond_lte: str = "{label} עד {value} (כולל)"
+    date_cond_gt: str = "{label} אחרי {value}"
+    date_cond_gte: str = "{label} מ-{value} ואילך"
+    list_joiner: str = "או"
+    reason_prefix: str = "הכלל אינו חל עליך: "
+    own_value_reason: str = "{label} שלך: {shown}, והכלל חל על {requirement}"
+    alternatives_reason: str = "אף אחד מהתנאים החלופיים אינו מתקיים: "
+    as_of_text: str = "התאריך שבו נשאלת השאלה"
+    no_record_text: str = "אין רשומה כזו"
+    # The reference answer of a `personal_basic` question about a yes/no flag; {label} is the field's name (D105).
+    flag_yes: str = "כן, לפי הפרופיל שלך יש לך {label}"
+    flag_no: str = "לא, לפי הפרופיל שלך אין לך {label}"
+
+    def condition(self, op: str, label: str, values: list[str], *, date: bool = False) -> str:
+        """One rule condition as words, for a "does not apply" reason: "ותק בקבע (חודשים) פחות מ-12", never "< 12" (D104).
+
+        A list is written "a, b or c" with `list_joiner`; an operator without a template (a future one) keeps its
+        own name, so it shows instead of vanishing.
+        """
+        template = getattr(self, f"date_cond_{op}", "") if date else ""
+        template = template or getattr(self, f"cond_{op}", "") or "{label} {op} {values}"
+        return template.format(label=label, value=values[0] if values else "", values=self.join_list(values), op=op)
+
+    def join_list(self, values: list[str]) -> str:
+        if len(values) < 2:
+            return "".join(values)
+        return f"{', '.join(values[:-1])} {self.list_joiner} {values[-1]}"
 
     def broad_examples(self) -> str:
         """The example questions as the broad prompt shows them: `"a" or "b"`."""
@@ -43,3 +86,14 @@ class Wording:
 
 
 DEFAULT_WORDING = Wording()
+
+# The placeholders each template field may use (`config` rejects others, so a typo fails at load, not mid-run).
+_CONDITION_PLACEHOLDERS = frozenset({"label", "value", "values", "op"})
+TEMPLATE_PLACEHOLDERS: dict[str, frozenset[str]] = {
+    **{f"{prefix}cond_{op}": _CONDITION_PLACEHOLDERS
+       for prefix in ("", "date_") for op in ("eq", "ne", "in", "not_in", "lt", "lte", "gt", "gte")
+       if (prefix, op) not in {("date_", "eq"), ("date_", "ne"), ("date_", "in"), ("date_", "not_in")}},
+    "own_value_reason": frozenset({"label", "shown", "requirement"}),
+    "flag_yes": frozenset({"label"}),
+    "flag_no": frozenset({"label"}),
+}

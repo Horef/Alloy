@@ -89,5 +89,5 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `topics.py` | Topic inference for saved questions without topics (`evaluate-file --infer-topics`). | `evaluate`, `test_contracts`, `test_topics` |
 | `validation.py` | Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). | `evaluator`, `io`, `results_io`, `review` (+2) |
 | `variations.py` | User-style variants of silver questions: generation, regeneration, grounding checks. | `generator` |
-| `wording.py` | The domain wording of the prompts and checks, as data: who asks, which examples to show, what the chatbot says when it fails. | `adapters`, `broad`, `config`, `evaluator` (+9) |
+| `wording.py` | The domain wording of the prompts and checks, as data: who asks, which examples to show, what the chatbot says when it fails. | `adapters`, `broad`, `config`, `evaluator` (+11) |
 <!-- docmap:end -->

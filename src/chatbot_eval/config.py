@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import math
+import string
 import datetime as dt
 import tomllib
 from dataclasses import dataclass, fields
@@ -19,7 +20,7 @@ from dotenv import load_dotenv
 
 from .models import CANONICAL_SCORING, GENERATION_MODES, THINKING_LEVELS, with_thinking
 from .rule_bars import DEFAULT_BARS, RuleMatchBars
-from .wording import DEFAULT_WORDING, Wording
+from .wording import DEFAULT_WORDING, TEMPLATE_PLACEHOLDERS, Wording
 
 
 # `direct`: Google Gemini API; `apigee`: Gemini through an API gateway; `openai`: any OpenAI-compatible
@@ -438,6 +439,10 @@ def _wording_errors(wording: Wording) -> list[str]:
             errors.append(f"wording.{item.name} must not be empty")
     if not wording.broad_example_questions:
         errors.append("wording.broad_example_questions needs at least one question")
+    for name, allowed in TEMPLATE_PLACEHOLDERS.items():  # a misspelt placeholder would otherwise fail in the middle of a run (D104)
+        used = {field for _, field, _, _ in string.Formatter().parse(getattr(wording, name)) if field is not None}
+        if used - allowed:
+            errors.append(f"wording.{name} may use only {', '.join('{' + word + '}' for word in sorted(allowed))}")
     try:
         wording.persona_prefix.format(user_info="", question="")
     except (KeyError, IndexError, ValueError):

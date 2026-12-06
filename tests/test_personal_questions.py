@@ -11,6 +11,7 @@ from chatbot_eval.personal_questions import BasicDraft, PersonalDraft, build_per
 from chatbot_eval.personas import synthesize_personas
 from chatbot_eval.profiles import ProfileSchema
 from chatbot_eval.review import write_review_file
+from chatbot_eval.wording import DEFAULT_WORDING
 from chatbot_eval.validation import validate_question_set
 
 AS_OF = dt.date(2026, 10, 27)
@@ -362,7 +363,7 @@ def test_a_does_not_apply_answer_shows_an_enum_in_hebrew_while_the_profile_line_
     refused = [q for q in result.questions if q.persona_verdict == "does_not_apply"]
     assert refused
     for question in refused:
-        assert "הכלל חל על דת = מוסלמי" in question.expected_answer
+        assert "הכלל חל על דת: מוסלמי" in question.expected_answer
         assert not any(word in question.expected_answer for word in ("Jewish", "Islamic", "Other"))
         assert any(f"דת שלך: {hebrew}" in question.expected_answer for hebrew in ("יהודי", "אחר"))
         assert any(word in question.user_info for word in ("Jewish", "Other"))  # the platform line is the platform's own text
@@ -393,8 +394,118 @@ def test_a_flag_shows_as_yes_or_no_in_the_answer_while_the_profile_line_and_the_
     refused = [q for q in result.questions if q.persona_verdict == "does_not_apply"]
     assert refused
     for question in refused:
-        assert "מעמד חייל בודד שלך: לא (הכלל חל על מעמד חייל בודד = כן)" in question.expected_answer
+        assert "מעמד חייל בודד שלך: לא, והכלל חל על מעמד חייל בודד: כן" in question.expected_answer
         assert "true" not in question.expected_answer and "false" not in question.expected_answer
         assert "אינדיקציית חייל בודד: false" in question.user_info  # what the platform would put in the prompt
     assert any("דת: Jewish" in q.user_info or "דת: Islamic" in q.user_info for q in result.questions)
     assert "מעמד חייל בודד (lone) = true" in build_prompt(FLAG, rule, CHUNK)  # unchanged: a changed prompt re-drafts every flag rule
+
+
+def _twin_rule(rule_id, op, value, file="a.md", key="age"):
+    return RULE.model_copy(update={"id": rule_id, "file": file, "when": [RulePredicate(key=key, op=op, values=[value])]})
+
+
+TWIN_SCHEMA = ProfileSchema.model_validate({
+    "fields": [
+        {"key": "name", "label": "שם פרטי", "type": "text", "sensitivity": "identifier", "use": "identifier_only"},
+        {"key": "birth", "label": "תאריך לידה", "type": "date", "date_format": "%d/%m/%Y"},
+    ],
+    "derived": [{"key": "age", "label": "גיל", "source": "birth", "derivation": "years_since"}],
+})
+
+
+def test_twin_rules_of_one_file_ask_a_persona_for_the_same_fields_once():
+    """D103. Round 8 corpus B: the before/after-2004 pension rules put the same clarification to a persona twice."""
+    under, over = _twin_rule("R-under", "lt", "21"), _twin_rule("R-over", "gte", "21")
+    other_file = _twin_rule("R-elsewhere", "gte", "30", file="b.md")
+    base, _ = synthesize_personas(TWIN_SCHEMA, AS_OF, seed=1)
+    rules = [under, over, other_file]
+    result = build_personal_questions(rules, [CHUNK], TWIN_SCHEMA, FakeLLM(), "m", AS_OF, base, seed=1, personas_per_rule=8)
+    clarify = [(q.persona_id, q.rationale.split()[1].rstrip(":")) for q in result.questions if q.persona_verdict == "clarify"]
+    by_rule = {rule.id: {persona for persona, r in clarify if r == rule.id} for rule in rules}
+    assert by_rule["R-under"] and not by_rule["R-over"], "the second twin must not ask the same persona again"
+    assert by_rule["R-elsewhere"] == by_rule["R-under"], "a rule of another file still asks"
+    assert result.diagnostics["rejected"]["clarify_twin_rule_already_asked"] == 1
+    assert any(q.persona_verdict == "applies" and "R-over" in q.rationale for q in result.questions)  # answered questions are untouched
+    # the same two rules read other field sets: nothing is a twin
+    wide = over.model_copy(update={"when": [*over.when, RulePredicate(key="name", op="eq", values=["x"])]})
+    again = build_personal_questions([under, wide], [CHUNK], TWIN_SCHEMA, FakeLLM(), "m", AS_OF, base, seed=1, personas_per_rule=8)
+    assert "clarify_twin_rule_already_asked" not in again.diagnostics["rejected"]
+
+
+WORDS = ProfileSchema.model_validate({"fields": [
+    {"key": "level", "label": "רמת ההשכלה", "type": "enum", "values": ["a", "b", "c", "d"], "value_labels": {"a": "תואר ראשון", "b": "תואר שני", "c": "תואר שלישי", "d": "ללא"}},
+    {"key": "kind", "label": "סוג שירות", "type": "enum", "values": ["חובה", "קבע"]},
+    {"key": "months", "label": "ותק בקבע (חודשים)", "type": "number", "sample_values": [1, 5, 30, 60], "unit": "חודשים"},
+    {"key": "sick", "label": "אחוז הנכות", "type": "number", "unit": "%", "sample_values": [0, 100]},
+    {"key": "joined", "label": "תאריך כניסה לקבע", "type": "date", "date_format": "%Y-%m-%d", "sample_values": ["2000-01-01", "2010-01-01"]},
+    {"key": "lone", "label": "מעמד חייל בודד", "type": "bool"},
+]})
+
+
+def _persona(**profile):
+    from chatbot_eval.personas import Persona
+    return Persona(id="P-1", as_of=AS_OF.isoformat(), profile=profile, user_info="")
+
+
+def test_the_does_not_apply_reason_is_in_hebrew_words_never_symbols_or_nested_brackets():
+    """D104. Round 8: "(הכלל חל על ותק בקבע (חודשים) < 12)" and "רמת ההשכלה אחד מ- תואר שני, תואר שלישי"."""
+    def reason(when, **profile):
+        rule = RULE.model_copy(update={"when": when})
+        return own_reason(WORDS, rule, _persona(**profile), AS_OF)
+    lt = reason([RulePredicate(key="months", op="lt", values=["12"])], months=30)
+    assert lt == "הכלל אינו חל עליך: ותק בקבע (חודשים) שלך: 30 חודשים, והכלל חל על ותק בקבע (חודשים) פחות מ-12 חודשים."
+    ge = reason([RulePredicate(key="months", op="gte", values=["48"])], months=30)
+    assert "לפחות 48 חודשים" in ge and "≥" not in ge
+    among = reason([RulePredicate(key="level", op="in", values=["b", "c"])], level="d")
+    assert "רמת ההשכלה: אחד מאלה: תואר שני או תואר שלישי" in among and "אחד מ-" not in among
+    three = reason([RulePredicate(key="level", op="in", values=["a", "b", "c"])], level="d")
+    assert "אחד מאלה: תואר ראשון, תואר שני או תואר שלישי" in three
+    none_of = reason([RulePredicate(key="level", op="not_in", values=["d", "a"])], level="d")
+    assert "שאינו אחד מאלה: ללא או תואר ראשון" in none_of
+    date = reason([RulePredicate(key="joined", op="lt", values=["2004-01-01"])], joined="2010-01-01")
+    assert "לפני 2004-01-01" in date
+    for text in (lt, ge, among, three, none_of, date):
+        assert not any(symbol in text for symbol in "<>≤≥=≠") and "((" not in text and "(הכלל" not in text
+
+
+def test_the_condition_words_come_from_the_wording_table_and_an_unknown_operator_still_shows():
+    from chatbot_eval.wording import Wording
+    custom = Wording(cond_lt="{label} below {value}", own_value_reason="{label}: {shown} / {requirement}", reason_prefix="No: ")
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="months", op="lt", values=["12"])]})
+    assert own_reason(WORDS, rule, _persona(months=30), AS_OF, custom) == "No: ותק בקבע (חודשים): 30 חודשים / ותק בקבע (חודשים) below 12 חודשים."
+    assert DEFAULT_WORDING.condition("between", "x", ["1", "2"]) == "x between 1 או 2"  # no template: the operator keeps its name
+
+
+def test_a_basic_answer_gives_a_number_its_unit_and_a_flag_in_yes_no_words():
+    """D105. Round 8: "אחוז הנכות של הילד: 100" lacked the percent sign and "מעמד אסיר: לא" read badly."""
+    from chatbot_eval.personal_questions import _basic_question
+    percent = _basic_question(WORDS, "sick", "מה אחוז הנכות שלי?", _persona(sick=100))
+    assert percent.expected_answer == "לפי הפרופיל שלך, אחוז הנכות: 100%" and percent.reference_claims == ["אחוז הנכות: 100%"]
+    months = _basic_question(WORDS, "months", "מה הוותק שלי?", _persona(months=30))
+    assert months.expected_answer == "לפי הפרופיל שלך, ותק בקבע (חודשים): 30 חודשים"
+    no, yes = (_basic_question(WORDS, "lone", "האם אני חייל בודד?", _persona(lone=value)) for value in (False, True))
+    assert no.expected_answer == "לא, לפי הפרופיל שלך אין לך מעמד חייל בודד" and yes.expected_answer == "כן, לפי הפרופיל שלך יש לך מעמד חייל בודד"
+    assert yes.reference_claims == ["מעמד חייל בודד: כן"]  # the checkable claim keeps the field and the answer
+
+
+def test_a_flag_is_asked_as_a_yes_no_question_and_other_fields_keep_the_value_prompt():
+    seen = []
+
+    class Spy(FakeLLM):
+        def generate(self, prompt, schema, model):
+            seen.append(prompt)
+            return super().generate(prompt, schema, model)
+
+    rule = RULE.model_copy(update={"when": [RulePredicate(key="lone", op="eq", values=["true"]), RulePredicate(key="months", op="gte", values=["6"])]})
+    _build(Spy(basic="האם אני חייל בודד?"), rule=rule, schema=WORDS, personas_per_rule=8, personal_basic=20)
+    assert any("yes/no question" in prompt for prompt in seen) and any("asks the\nchatbot for the value" in prompt for prompt in seen)
+
+
+def test_a_unit_does_not_change_the_schema_fingerprint_and_only_number_fields_take_one():
+    from chatbot_eval.profiles import schema_errors, schema_fingerprint
+    without = ProfileSchema.model_validate({"fields": [{"key": "m", "label": "ותק", "type": "number"}]})
+    with_unit = ProfileSchema.model_validate({"fields": [{"key": "m", "label": "ותק", "type": "number", "unit": "חודשים"}]})
+    assert schema_fingerprint(without) == schema_fingerprint(with_unit)
+    bad = ProfileSchema.model_validate({"fields": [{"key": "k", "label": "סוג", "type": "enum", "values": ["a", "b"], "unit": "x"}]})
+    assert any("unit applies only to number fields" in error for error in schema_errors(bad))

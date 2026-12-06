@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from .rules import AS_OF, ProfileRule
+from .rules import AS_OF, ProfileRule, field_kind
 from .rule_conflicts import all_predicates, decisive_fields, evaluate_any_of, evaluate_predicate, evaluate_rule
 from .documents import Chunk
 from .question_sets import assign_stable_ids
@@ -43,16 +43,19 @@ from .hebrew_text import quote_normalized
 from .llm import StructuredLLM
 from .models import EvidenceQuote, ExpectedBehavior, QuestionForm, QuestionType, SilverQuestion, SourceRef
 from .personas import Persona, rule_personas
-from .profiles import ProfileSchema, derive, display_value, no_record, profile_value, user_label
+from .wording import DEFAULT_WORDING, Wording
+from .profiles import ProfileSchema, derive, display_value, no_record, profile_value, shown_value, user_label
 
 logger = logging.getLogger(__name__)
 
+# The drafting prompt keeps its symbols: the model reads them, and changing them would re-draft every rule. Text a
+# person reads (the "does not apply" reason) is built from `Wording.condition` instead (D104).
 _OPERATOR_TEXT = {
     "eq": "=", "ne": "≠", "in": "אחד מ-", "not_in": "אף אחד מ-", "lt": "<", "lte": "≤", "gt": ">", "gte": "≥",
 }
 
 
-_AS_OF_TEXT = "התאריך שבו נשאלת השאלה"
+_AS_OF_PROMPT_TEXT = "התאריך שבו נשאלת השאלה"  # what the drafting prompt shows for the as-of day (a cache key: keep)
 
 
 class PersonalDraft(BaseModel):
@@ -126,11 +129,16 @@ chatbot for the value of this profile field of their own: {label}. Do not includ
 question. Examples of the form: "מה מצבי המשפחתי?", "מתי נולדתי?".
 """
 
+BASIC_FLAG_PROMPT = """Write ONE natural, short, first-person Hebrew yes/no question in which a user asks the
+chatbot whether this applies to them according to their own profile: {label}. Do not include the answer in
+the question. Examples of the form: "האם אני רשום כאסיר?", "האם יש לי מעמד כזה?".
+"""
+
 
 def describe_predicate(schema: ProfileSchema, predicate) -> str:
     key = predicate.key.strip()
     label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
-    values = ", ".join(_AS_OF_TEXT if value.strip() == AS_OF else _named_value(schema, key, value) for value in predicate.values)
+    values = ", ".join(_AS_OF_PROMPT_TEXT if value.strip() == AS_OF else _named_value(schema, key, value) for value in predicate.values)
     return f"{label} ({key}) {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {values}"
 
 
@@ -224,22 +232,29 @@ def clarification_for(schema: ProfileSchema, rule: ProfileRule, persona: Persona
     return f"כדי {purpose} אני צריך לדעת: {', '.join(labels)}."
 
 
-def own_reason(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of: dt.date) -> str:
+def own_reason(
+    schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of: dt.date, wording: Wording = DEFAULT_WORDING,
+) -> str:
     """Why THIS persona is outside the rule: its own value of each failing condition (D61).
 
     Built in code from the persona's profile, so a "does not apply" answer names the user's own value
-    rather than listing the other bands or groups the rule's source describes.
+    rather than listing the other bands or groups the rule's source describes. The condition is written in
+    words from `wording` ("פחות מ-12", "אחד מאלה: א, ב או ג"), never as a symbol or a prefix such as "אחד מ-" (D104).
     """
     derived = derive(schema, persona.profile, as_of)
 
     def part(predicate) -> str:
         key = predicate.key.strip()
-        label = user_label(schema.field(key) or next((d for d in schema.derived if d.key == key), None), key)
+        item = schema.field(key) or next((d for d in schema.derived if d.key == key), None)
+        label = user_label(item, key)
         actual = derived.get(key) if key in derived else profile_value(persona.profile, key)
-        item = schema.field(key)
-        shown = "אין רשומה כזו" if no_record(schema, key, persona.profile) else display_value(item, actual)  # D66, D78
-        values = ", ".join(_AS_OF_TEXT if v.strip() == AS_OF else display_value(item, v.strip()) for v in predicate.values)
-        return f"{label} שלך: {shown} (הכלל חל על {label} {_OPERATOR_TEXT.get(predicate.op, predicate.op)} {values})"
+        shown = wording.no_record_text if no_record(schema, key, persona.profile) else shown_value(item, actual)  # D66, D78, D104
+        values = [
+            wording.as_of_text if v.strip() == AS_OF else shown_value(item, v.strip()) for v in predicate.values
+        ]
+        kind, _ = field_kind(schema, key)
+        requirement = wording.condition(predicate.op, label, values, date=kind == "date")
+        return wording.own_value_reason.format(label=label, shown=shown, requirement=requirement)
 
     parts = [
         part(predicate) for predicate in rule.when
@@ -247,12 +262,13 @@ def own_reason(schema: ProfileSchema, rule: ProfileRule, persona: Persona, as_of
     ]
     for group in rule.any_of:  # a group fails only when every alternative does: name each of the user's values
         if evaluate_any_of(schema, [group], persona.profile, as_of) is False:
-            parts.append("אף אחד מהתנאים החלופיים אינו מתקיים: " + "; ".join(part(p) for p in group.predicates))
-    return "הכלל אינו חל עליך: " + "; ".join(parts) + "." if parts else ""
+            parts.append(wording.alternatives_reason + "; ".join(part(p) for p in group.predicates))
+    return wording.reason_prefix + "; ".join(parts) + "." if parts else ""
 
 
 def _integration_question(
     schema: ProfileSchema, rule: ProfileRule, chunk: Chunk, draft: PersonalDraft, persona: Persona, as_of: dt.date,
+    wording: Wording = DEFAULT_WORDING,
 ) -> tuple[SilverQuestion | None, str]:
     """The question for one persona, or None with the reason's side when it is skipped.
 
@@ -283,7 +299,7 @@ def _integration_question(
         ), side
     answer = draft.answer_if_applies if verdict else draft.answer_if_not
     claims = _claims(draft.claims_if_applies if verdict else draft.claims_if_not)
-    if not verdict and (reason := own_reason(schema, rule, persona, as_of)):
+    if not verdict and (reason := own_reason(schema, rule, persona, as_of, wording)):
         answer, claims = f"{reason} {answer}", [reason, *claims]
     return SilverQuestion(
         id="Q0000", expected_answer=" ".join(answer.split()), answerable=True,
@@ -299,14 +315,19 @@ def _display(value) -> str:
     return str(value)
 
 
-def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona) -> SilverQuestion:
+def _basic_question(schema: ProfileSchema, key: str, text: str, persona: Persona, wording: Wording = DEFAULT_WORDING) -> SilverQuestion:
     item = schema.field(key)
-    value = display_value(item, profile_value(persona.profile, key))  # an enum in its Hebrew words (D78)
+    raw = profile_value(persona.profile, key)
+    value = shown_value(item, raw)  # an enum in its Hebrew words (D78), a number with its unit (D105)
     label = user_label(item)
     claim = f"{label}: {value}"
+    if item is not None and item.type == "bool":  # a flag is answered yes or no, not as "label: no" (D105)
+        answer = (wording.flag_yes if raw is True or str(raw).strip().lower() == "true" else wording.flag_no).format(label=label)
+    else:
+        answer = f"לפי הפרופיל שלך, {claim}"
     return SilverQuestion(
         id="Q0000", topic="פרופיל: " + label, question=" ".join(text.split()),
-        expected_answer=f"לפי הפרופיל שלך, {claim}", answerable=True, difficulty="easy",
+        expected_answer=answer, answerable=True, difficulty="easy",
         rationale="Answered from the user's own profile; no document is involved.",
         question_type=QuestionType.PERSONAL_BASIC, question_form=QuestionForm.CANONICAL,
         expected_behavior=ExpectedBehavior.ANSWER, reference_claims=[claim],
@@ -324,7 +345,7 @@ class PersonalResult:
 def build_personal_questions(
     rules: list[ProfileRule], chunks: list[Chunk], schema: ProfileSchema, llm: StructuredLLM, model: str,
     as_of: dt.date, base_personas: list[Persona], *, seed: int = 0, personas_per_rule: int = 4,
-    personal_basic: int = 0, max_concurrency: int = 1,
+    personal_basic: int = 0, max_concurrency: int = 1, wording: Wording = DEFAULT_WORDING,
 ) -> PersonalResult:
     """Questions for `rules`: one model call per rule (and one per distinct field for `personal_basic`)."""
     by_id = {chunk.id: chunk for chunk in chunks}
@@ -364,6 +385,7 @@ def build_personal_questions(
     used: dict[str, Persona] = {}
     rules_used = 0
     clarify_without_decision = 0
+    asked: set[tuple[str, str, frozenset[str]]] = set()  # (persona, file, field set) already asked about (D103)
     for (rule, chosen), result in zip(planned, drafts):
         if result is None:
             rejected["llm_error"] += 1
@@ -373,10 +395,16 @@ def build_personal_questions(
             continue
         rules_used += 1
         for item in chosen:
-            question, side = _integration_question(schema, rule, by_id[rule.source_id], result, item.persona, as_of)
+            question, side = _integration_question(schema, rule, by_id[rule.source_id], result, item.persona, as_of, wording)
             if question is None:
                 rejected["non_exclusive_rule_persona_outside" if side == "does_not_apply" else "clarify_skipped_generic_consequence"] += 1
                 continue
+            if question.expected_behavior == ExpectedBehavior.CLARIFY:
+                twin = (item.persona.id, rule.file, frozenset(decisive_fields(schema, rule)))
+                if twin in asked:  # the twin rule of the same table already asks this persona for these fields (D103)
+                    rejected["clarify_twin_rule_already_asked"] += 1
+                    continue
+                asked.add(twin)
             questions.append(question)
             clarify_without_decision += question.expected_behavior == ExpectedBehavior.CLARIFY and not result.clarify_decision.strip()
             used[item.persona.id] = item.persona
@@ -397,7 +425,9 @@ def build_personal_questions(
                 continue
             basic_calls += 1
             try:
-                texts[key] = llm.generate(BASIC_PROMPT.format(label=user_label(schema.field(key))), BasicDraft, model).question
+                item = schema.field(key)
+                prompt = BASIC_FLAG_PROMPT if item is not None and item.type == "bool" else BASIC_PROMPT  # a flag is a yes/no question (D105)
+                texts[key] = llm.generate(prompt.format(label=user_label(item)), BasicDraft, model).question
             except Exception as exc:
                 logger.warning("personal_basic_draft_failed field=%s error=%s", key, type(exc).__name__)
                 texts[key] = None
@@ -411,7 +441,7 @@ def build_personal_questions(
             if not isinstance(raw, bool) and any(quote_normalized(value) in quote_normalized(text) for value in shown):
                 rejected["basic_question_restates_value"] += 1
                 continue
-            questions.append(_basic_question(schema, key, text, used[persona_id]))
+            questions.append(_basic_question(schema, key, text, used[persona_id], wording))
 
     assign_stable_ids(questions)
     personas = sorted(used.values(), key=lambda persona: persona.id)

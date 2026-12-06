@@ -229,6 +229,7 @@ def run_generate_personal(
             result = build_personal_questions(
                 extraction.rules, chunks, schema, llm, settings.generation_target, as_of, base,
                 seed=seed, personas_per_rule=per_rule, personal_basic=basic, max_concurrency=concurrency,
+                wording=settings.wording,
             )
             csv_path, jsonl_path = write_questions(result.questions, output)
             rules_path = write_rules(extraction.rules, output / "profile_rules.jsonl")

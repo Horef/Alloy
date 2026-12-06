@@ -1,6 +1,6 @@
 # 22. Personalization (`profiles.py`, `personas.py`, `conditions.py`, `rules.py`, `rule_quotes.py`, `rule_conflicts.py`, `rule_dedup.py`, `rule_bars.py`, `personal_questions.py`, `persona_report.py`)
 
-Status: current (verified 2026-12-05)
+Status: current (verified 2026-12-06)
 
 Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md](../ARCHITECTURE.md).
 The full plan, with research and the stages still to build, is
@@ -405,8 +405,14 @@ and a rule with no other value is skipped as `near_value_conflict`.
 persona outside the rule, and in round 5 it often described the rule's other bands rather than the
 user's own situation. The draft prompt now forbids listing other bands or groups and the user's own
 value, and `own_reason` adds, in code, a first sentence and claim for each persona: "הכלל אינו חל עליך:
-<label> שלך: <own value> (הכלל חל על <label> <operator> <values>)", from the persona's profile and
-the predicates that fail.
+<label> שלך: <own value>, והכלל חל על <requirement>", from the persona's profile and
+the predicates that fail. The requirement is words, never a symbol or a prefix (D104): "ותק בקבע (חודשים) פחות מ-12
+חודשים", "רמת ההשכלה: אחד מאלה: תואר שני או תואר שלישי". `Wording.condition` builds it from one template per
+operator (`wording.cond_*`, and `date_cond_*` for date fields), and the other phrases of the reason come from the same
+`[wording]` table, so another domain or language sets its own; an operator without a template keeps its name, so a new
+operator shows instead of vanishing. The drafting prompt keeps its symbols (the model reads them, and a changed prompt
+re-drafts every rule). A number with a `unit` in the schema carries it in the reason and in the `personal_basic` answer
+(D105).
 
 **Questions.** One call per rule (`PersonalDraft`): the question, the answer if the rule applies,
 for an exclusive rule the answer if not, claims for each, and one general-rule claim. A draft is
@@ -419,13 +425,21 @@ the decisive fields the persona lacks, so it asks for exactly those and never fo
 holds, and it names what those fields settle: the draft's `clarify_decision` ("אם מגיע לך מענק דיור") completes
 "כדי לקבוע ..." (D55). Round 3 clarify questions were a third of the integration questions and read as
 generic ("to answer you I need to know: ..."). A draft without a decision falls back to the generic sentence and is
-counted (`clarify_without_decision`); the one-clarification-per-rule cap for non-exclusive rules is unchanged. The draft also says whether the answer `depends_on_profile` (default true); when it is false
+counted (`clarify_without_decision`); the one-clarification-per-rule cap for non-exclusive rules is unchanged.
+**Twin rules ask once (D103).** Rules that split one table by band (before / from 2004; one child, two, three or more;
+loan ceilings by seniority) each have a missing-field persona, and the base personas are shared, so the same persona was
+asked for the same fields once per band. A clarification is now keyed by (persona, source file, set of fields the rule
+reads); the first rule in rule order asks, a later rule of that file on the same field set skips the persona
+(`clarify_twin_rule_already_asked` in the diagnostics) and its answered questions stay. Rules on other field sets or of
+another file are not twins, even when the persona lacks the same field. The draft also says whether the answer `depends_on_profile` (default true); when it is false
 (a phone number, a procedure anyone gets) and the rule is non-exclusive, the missing-field persona is
 skipped (`clarify_skipped_generic_consequence`), because asking the user for a field the answer does
 not need is a wrong expectation. The flag only removes questions; exclusive rules are unaffected. Claims are the branch claims plus the general-rule claim, so
 a judge can tell a correct conclusion from a lucky one. The quote and chunk are the question's
 evidence. `personal_basic` questions need one call per distinct profile field for the question text;
-the answer ("לפי הפרופיל שלך, label: value") is built from the persona and cites no document.
+the answer ("לפי הפרופיל שלך, label: value", a number with its `unit`: "אחוז הנכות: 100%") is built from the persona and cites no document.
+A yes/no flag is asked as a yes/no question (its own prompt) and answered "כן, לפי הפרופיל שלך יש לך <label>" or
+"לא, ... אין לך <label>" (`wording.flag_yes`, `wording.flag_no`, D105); its claim stays "<label>: כן/לא".
 
 `SilverQuestion` gains `persona_id`, `profile_keys` (source fields the rule depends on) and
 `user_info`; they join the stable-id identity only when `persona_id` is set, so existing ids do not

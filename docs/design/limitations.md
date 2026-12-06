@@ -149,3 +149,10 @@ mitigate them.
    broken passes unchecked (it stays `verified: false`, listed under `model_kept_despite_disagreement`). Read the
    `layer_score` and `reason` of the disagreeing pages of the first real conversion and move
    `conversion.layer_distrust_threshold`, or use `trust = text_layer` for the strict rule.
+22. **Twin rules are found by file and field set (D103).** Two rules of one file that read the same fields share one
+   clarification per persona, even when they are not complementary bands (two different rights both decided by the
+   birth date): the later one's clarification is skipped and its answered questions stay. A pair split across two
+   files, or on slightly different field sets (one rule also reads the service type), still asks twice.
+23. **A flag's wording is one sentence for all flags (D105).** "יש לך <label>" reads right for a status ("מעמד אסיר")
+   and oddly for a label that is not a noun phrase; `wording.flag_yes` and `wording.flag_no` change it for all flags at
+   once, a `unit` is one text per field, and a unit's grammar (plural, a space) is not handled.

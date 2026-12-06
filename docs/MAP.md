@@ -68,7 +68,7 @@ symbols of the repo).
     - `topics.py` — Topic inference for saved questions without topics (`evaluate-file --infer-topics`). · imported by 3
     - `validation.py` — Validation of question sets where they enter the system (CSV, JSONL, saved-answer import). · imported by 6
     - `variations.py` — User-style variants of silver questions: generation, regeneration, grounding checks. · imported by 1
-    - `wording.py` — The domain wording of the prompts and checks, as data: who asks, which examples to show, what the chatbot says when it fails. · imported by 13
+    - `wording.py` — The domain wording of the prompts and checks, as data: who asks, which examples to show, what the chatbot says when it fails. · imported by 15
     - **`src/chatbot_eval/commands/`** — The command modules of the `chatbot-eval` CLI, one per command group: `generate.py` (generate, plan, generate-prompt, revary, reground, add-broad), `evaluate.py` (evaluate, evaluate-file, report), `review.py` (review-export, review-merge), `personal.py` (profile-check, personas, generate-personal) and `convert.py` (convert-pdf, add-documents).
       - `__init__.py` — Command modules of the `chatbot-eval` CLI, one per command group, and the dispatch table. · imported by 2
       - `calibration.py` — Judge-calibration commands: `calibration-export` draws the sample reviewers fill, `calibration-merge` scores the judge. · imported by 1

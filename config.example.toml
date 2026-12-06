@@ -230,6 +230,29 @@ persona_prefix = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {
 # Defaults of generate-prompt's --assistant-name and --audience.
 assistant_name = "העוזר הדיגיטלי"
 audience = "משתמשי הארגון"
+# How a rule condition reads in the "does not apply" reason of a personal question (D104): {label} the field's name,
+# {value} its value, {values} a list written "a, b or c"; date_cond_* are used for date fields.
+cond_eq = "{label}: {value}"
+cond_ne = "{label} שאינו {value}"
+cond_in = "{label}: אחד מאלה: {values}"
+cond_not_in = "{label} שאינו אחד מאלה: {values}"
+cond_lt = "{label} פחות מ-{value}"
+cond_lte = "{label} לכל היותר {value}"
+cond_gt = "{label} יותר מ-{value}"
+cond_gte = "{label} לפחות {value}"
+date_cond_lt = "{label} לפני {value}"
+date_cond_lte = "{label} עד {value} (כולל)"
+date_cond_gt = "{label} אחרי {value}"
+date_cond_gte = "{label} מ-{value} ואילך"
+list_joiner = "או"
+reason_prefix = "הכלל אינו חל עליך: "
+own_value_reason = "{label} שלך: {shown}, והכלל חל על {requirement}"
+alternatives_reason = "אף אחד מהתנאים החלופיים אינו מתקיים: "
+as_of_text = "התאריך שבו נשאלת השאלה"
+no_record_text = "אין רשומה כזו"
+# The reference answer of a personal_basic question about a yes/no flag (D105); {label} is the field's name.
+flag_yes = "כן, לפי הפרופיל שלך יש לך {label}"
+flag_no = "לא, לפי הפרופיל שלך אין לך {label}"
 
 # The similarity bars that decide when two extracted rules are one rule (D90). The values are the defaults, tuned on
 # the first two corpora; a corpus with other wording may need other bars (replay cached candidates to see the effect).
