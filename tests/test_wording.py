@@ -161,6 +161,35 @@ def test_generate_prompt_takes_name_and_audience_from_config_unless_given(tmp_pa
     assert manifest["parameters"]["assistant_name"] == "בוט"
 
 
+
+def test_generate_prompt_calls_the_prompt_model_and_records_it(tmp_path, monkeypatch):
+    documents = tmp_path / "docs"
+    documents.mkdir()
+    (documents / "a.md").write_text("מידע על תנאי שירות והגשת בקשה", encoding="utf-8")
+    models = []
+
+    class FakeGenerator:
+        def __init__(self, llm, model, **kwargs):
+            models.append(model)
+
+        def generate(self, chunks, topics, *, assistant_name, audience, **kwargs):
+            return __import__("chatbot_eval.prompt_generator", fromlist=["x"]).SystemPromptGenerator(
+                PromptLLM(), "m",
+            ).generate(chunks, topics, assistant_name="תומי", audience=audience)
+
+    bundle = GraphBundle(KnowledgeGraph([], []), [GraphTopic("תנאי שירות", "d", 3, ["a.md#chunk-1"])])
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: object())
+    monkeypatch.setattr(generate_cmd, "build_graph_bundle", lambda *args, **kwargs: bundle)
+    monkeypatch.setattr(generate_cmd, "SystemPromptGenerator", FakeGenerator)
+    config = tmp_path / "config.toml"
+    config.write_text('[wording]\nassistant_name = "תומי"\n[gemini]\nprompt_model = "m-strong"\nprompt_thinking_level = "high"\n',
+                      encoding="utf-8")
+    assert cli.main(["--config", str(config), "generate-prompt", "--documents", str(documents), "--output", str(tmp_path / "p")]) == 0
+    assert models == ["m-strong#thinking=high"]
+    manifest = json.loads((tmp_path / "p" / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["results"]["prompt_model"] == "m-strong#thinking=high"
+
 def test_only_a_non_default_placeholder_list_enters_the_evaluation_contract(tmp_path):
     from chatbot_eval.stages.evaluate import persona_contract as _persona_contract, wording_contract as _wording_contract
 

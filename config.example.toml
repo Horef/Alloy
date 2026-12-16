@@ -27,6 +27,13 @@ judge_thinking_level = "low"
 # Needs a model your transport serves: set it to "" on openai or bedrock unless that id exists there.
 verify_model = "gemini-4-neon"
 verify_thinking_level = ""                    # only with a verify_model
+# Optional stronger models for one-call judgment stages (D120); empty uses the base role's model and level.
+# prompt_model: generate-prompt's prompt-package call (base: generation; topic discovery stays there).
+# insights_model: the optional cross-result insights call (base: judge). Both are one call per run.
+prompt_model = ""                             # e.g. "gemini-4-neon"
+prompt_thinking_level = ""                    # only with a prompt_model
+insights_model = ""
+insights_thinking_level = ""                  # only with an insights_model
 # Fixed sampling seed for every structured call, so identical prompts give identical responses and
 # the persistent call cache can serve repeats. Use -1 for fresh sampling (disables the call cache).
 seed = 7

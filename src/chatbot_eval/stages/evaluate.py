@@ -105,7 +105,7 @@ def persona_contract(
 
 def optional_insights(output: Path, generate: bool, records, llm, model, *, cache, settings):
     """(insights, path, status): the optional cross-result insights, never failing the run; the status is written beside them."""
-    status = {"status": "disabled", "records_sha256": records_hash(records)}
+    status = {"status": "disabled", "records_sha256": records_hash(records), "model": model if generate else ""}
     status_path = output / "evaluation_insights_status.json"
 
     def save():
@@ -326,7 +326,7 @@ def _evaluate_file(request: EvaluateFileRequest, settings: Settings) -> Evaluate
             premade=True, contract=contract,
         )
         insights, insights_path, insights_status = optional_insights(
-            output, request.generate_insights, records, llm, settings.judge_target, cache=cache, settings=settings,
+            output, request.generate_insights, records, llm, settings.insights_target, cache=cache, settings=settings,
         )
         details_csv, details_jsonl = write_evaluations(records, output)
         note("Writing the report", f"{len(records)} records")

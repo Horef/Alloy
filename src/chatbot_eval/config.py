@@ -152,6 +152,10 @@ class Settings:
     judge_thinking_level: str = "low"
     verify_model: str = "gemini-4-neon"
     verify_thinking_level: str = ""
+    prompt_model: str = ""
+    prompt_thinking_level: str = ""
+    insights_model: str = ""
+    insights_thinking_level: str = ""
     wording: Wording = DEFAULT_WORDING
     rule_merge: RuleMatchBars = DEFAULT_BARS
 
@@ -175,6 +179,18 @@ class Settings:
         """The model for the second-pass contradiction check of the claims the judge samples proposed, with its thinking
         level; empty when ``verify_model`` is empty (the evaluator then uses the judge model)."""
         return with_thinking(self.verify_model, self.verify_thinking_level) if self.verify_model else ""
+
+    @property
+    def prompt_target(self) -> str:
+        """The model of `generate-prompt`'s one prompt-package call (and its repair), with its thinking level; the
+        generation model and level when ``prompt_model`` is empty. Topic discovery stays on the generation model (D120)."""
+        return with_thinking(self.prompt_model, self.prompt_thinking_level) if self.prompt_model else self.generation_target
+
+    @property
+    def insights_target(self) -> str:
+        """The model of the optional cross-result insights call, with its thinking level; the judge model and level
+        when ``insights_model`` is empty (D120)."""
+        return with_thinking(self.insights_model, self.insights_thinking_level) if self.insights_model else self.judge_target
 
     def planning_parameters(self):
         from .planning import PlanningParameters
@@ -272,11 +288,16 @@ class Settings:
             ("conversion.thinking_level", self.conversion_thinking_level),
             ("gemini.judge_thinking_level", self.judge_thinking_level),
             ("gemini.verify_thinking_level", self.verify_thinking_level),
+            ("gemini.prompt_thinking_level", self.prompt_thinking_level),
+            ("gemini.insights_thinking_level", self.insights_thinking_level),
         ):
             if value and value not in THINKING_LEVELS:
                 errors.append(f"{key} must be empty or one of {', '.join(THINKING_LEVELS)}")
         if self.verify_thinking_level and not self.verify_model.strip():
             errors.append("gemini.verify_thinking_level needs gemini.verify_model (empty verify_model uses the judge model and its level)")
+        for role, fallback in (("prompt", "generation"), ("insights", "judge")):
+            if getattr(self, f"{role}_thinking_level") and not getattr(self, f"{role}_model").strip():
+                errors.append(f"gemini.{role}_thinking_level needs gemini.{role}_model (empty {role}_model uses the {fallback} model and its level)")
         if self.max_questions < 1:
             errors.append("generation.max_questions must be positive")
         if self.chunk_chars < 80:
@@ -557,6 +578,10 @@ def load_settings(config_path: Path, require_api_key: bool = True) -> Settings:
         judge_thinking_level=str(_get(data, "gemini", "judge_thinking_level", "low")).strip().lower(),
         verify_model=str(_get(data, "gemini", "verify_model", "gemini-4-neon")).strip(),
         verify_thinking_level=str(_get(data, "gemini", "verify_thinking_level", "")).strip().lower(),
+        prompt_model=str(_get(data, "gemini", "prompt_model", "")).strip(),
+        prompt_thinking_level=str(_get(data, "gemini", "prompt_thinking_level", "")).strip().lower(),
+        insights_model=str(_get(data, "gemini", "insights_model", "")).strip(),
+        insights_thinking_level=str(_get(data, "gemini", "insights_thinking_level", "")).strip().lower(),
         max_questions=int(_get(data, "generation", "max_questions", 30)),
         chunk_chars=int(_get(data, "generation", "chunk_chars", 2000)),
         chunk_overlap_chars=int(_get(data, "generation", "chunk_overlap_chars", 200)),

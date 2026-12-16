@@ -48,7 +48,8 @@ as call errors: use `gemini.openai_structured_output = "json_object"` for the la
 `verify_thinking_level` (`""`, `minimal`, `low`, `medium`, `high`) ask a model for a reasoning effort.
 `StructuredLLM.generate` keeps its signature: the level travels inside the model string
 (`models.with_thinking("gemini-4-hydrogen", "low")` is `gemini-4-hydrogen#thinking=low`;
-`Settings.generation_target`, `judge_target` and `verify_target` build them), so every cache key,
+`Settings.generation_target`, `judge_target` and `verify_target` build them, and `prompt_target` and `insights_target`
+(D120) fall back to the generation and judge targets when `gemini.prompt_model` or `insights_model` is empty), so every cache key,
 fingerprint, log line, manifest and record that already holds the model also holds the level, with
 no new parameter to forget. Each transport calls `models.split_thinking` first: `GeminiStructuredLLM`
 sends `types.ThinkingConfig(thinking_level=types.ThinkingLevel.<LEVEL>)` as

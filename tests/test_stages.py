@@ -653,3 +653,23 @@ def test_the_job_runner_runs_a_real_registered_stage_with_the_limit_from_the_con
     assert status.state == "done" and status.result["exported_count"] == 1 and (world.tmp / "rv" / "questions_for_review.csv").exists()
     assert [e.stage for e in status.events][0] == "review-export"
     runner.shutdown()
+
+
+def test_evaluate_file_insights_run_on_the_insights_model_and_record_it(world, monkeypatch):
+    import dataclasses
+    from chatbot_eval.stages import evaluate as evaluate_stage
+
+    models = []
+
+    def fake_insights(records, llm, model, **kwargs):
+        models.append(model)
+        raise RuntimeError("no insights in this test")
+
+    monkeypatch.setattr(evaluate_stage, "generate_insights", fake_insights)
+    results = world.tmp / "results.csv"
+    results.write_text("question,expected_answer,answer,topic\nמה המענק?,מענק חודשי,המענק חודשי,כספים\n", encoding="utf-8")
+    settings = dataclasses.replace(world.settings, insights_model="m-strong", insights_thinking_level="high", cache_enabled=False)
+    request = EvaluateFileRequest(results=results, output=world.tmp / "ins", config_dir=world.tmp, generate_insights=True)
+    result = run_evaluate_file(request, settings, world.events.append)
+    assert models == ["m-strong#thinking=high"]
+    assert result.insights_status["model"] == "m-strong#thinking=high"  # recorded even when the call fails

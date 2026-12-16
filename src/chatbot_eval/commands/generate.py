@@ -133,7 +133,7 @@ def _generate_prompt(args, settings) -> int:
         bundle = build_graph_bundle(chunks, cache, settings, llm, progress_enabled)
         topics = graph_topics_as_candidates(bundle)
         prompt_generator = SystemPromptGenerator(
-            llm, settings.generation_target,
+            llm, settings.prompt_target,
             document_context_chars=settings.prompt_max_document_chars,
             evaluation_context_chars=settings.prompt_max_evaluation_chars,
             auxiliary_context_chars=settings.prompt_max_auxiliary_chars,
@@ -144,7 +144,7 @@ def _generate_prompt(args, settings) -> int:
             chunk_key=chunk_key, topics=topics,
             assistant_name=assistant_name, audience=audience,
             previous_records=previous_records or [], previous_insights=previous_insights,
-            current_prompt=current_prompt, model=settings.generation_target,
+            current_prompt=current_prompt, model=settings.prompt_target,
             transport=settings.gemini_transport,
             document_context_chars=settings.prompt_max_document_chars,
             evaluation_context_chars=settings.prompt_max_evaluation_chars,
@@ -159,7 +159,7 @@ def _generate_prompt(args, settings) -> int:
         )
         prompt_path, package_path = write_prompt_package(package, args.output)
         manifest.complete(
-            topic_count=len(topics), chunk_count=len(chunks),
+            topic_count=len(topics), chunk_count=len(chunks), prompt_model=settings.prompt_target,
             prompt_generation_fingerprint=prompt_generation_fingerprint(), policy_version=package.policy_version,
             cache=cache.summary(),
             outputs=input_inventory([prompt_path, package_path]),

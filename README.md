@@ -232,6 +232,10 @@ log_level = "INFO"
 | `gemini.judge_thinking_level` | `low` | The same for judging, topic inference and insights. |
 | `gemini.verify_model` | `gemini-4-neon` | Model for the judge's second-pass contradiction check (D19), which reads the union of the claims the judge samples proposed (E2, D67); empty uses `judge_model` and its level. The evaluation record and run manifest name the model that made each check (D23). Set it empty on `openai` or `bedrock` unless that id exists there. |
 | `gemini.verify_thinking_level` | empty | Thinking level for `verify_model`, with the same values; needs a `verify_model`. |
+| `gemini.prompt_model` | empty | Model of `generate-prompt`'s prompt-package call and its repair (D120), for example `gemini-4-neon`; empty uses `generation_model` and its level. Topic discovery and graph extraction stay on `generation_model`, so a strong model here costs one call (about 100k tokens on a full budget), not a re-extraction of the corpus. The run manifest records it as `prompt_model`. |
+| `gemini.prompt_thinking_level` | empty | Thinking level for `prompt_model`; needs a `prompt_model`. |
+| `gemini.insights_model` | empty | Model of the optional cross-result insights call (`--generate-insights`, D120); empty uses `judge_model` and its level. `evaluation_insights_status.json` records it as `model`. |
+| `gemini.insights_thinking_level` | empty | Thinking level for `insights_model`; needs an `insights_model`. |
 | `gemini.seed` | `7` | Fixed sampling seed for every structured call, so identical prompts give identical responses (verified through a Gemini gateway). Sent to `direct`, `apigee` and `openai`; Bedrock has no seed, so its responses are only as repeatable as the model. Use `-1` for fresh sampling. |
 | `generation.max_questions` | `30` | Maximum requested questions. This is a ceiling, not a guaranteed count. |
 | `generation.chunk_chars` | `2000` | Maximum normalized characters in one document chunk (D2; ~500 tokens): smaller chunks give each document multiple knowledge-graph nodes (enabling `document_wide` questions and finer edges) and are easier for smaller models to process, while staying large enough to keep a typical rule intact. |
@@ -1441,6 +1445,7 @@ Outputs:
 |---|---|
 | `generated_system_prompt.md` | Ready-to-review Hebrew system prompt. |
 | `prompt_package.json` | Corpus scope, assumptions, guardrails, manager checklist, suggested tests, revision summary, and evidence question IDs. |
+| `run_manifest.json` | Parameters, inputs, and `prompt_model` (the model and level of the prompt-package call: `gemini.prompt_model`, else the generation model). |
 
 Managers must review both files before deployment. In particular, verify every described scope,
 remove unsupported rules, decide approved fallback/escalation behavior, and implement the listed
@@ -1807,7 +1812,7 @@ Both evaluation workflows write:
 | `evaluation_summary.json` | Aggregate outcomes, topic metrics, answer/retrieval metrics, `requires_verification_*` counts and rate, the second-pass counts (`false_claim_verification_calls`, `false_claims_checked`, `false_claims_confirmed`, `false_claims_overturned`), `judge_mode` (rows per judging contract: `claim_union` or `second_vote`), the judge-sample counts (`judge_sample_rows`, `judge_sample_calls`, `judge_sample_errors`, `judge_sample_triggers`, `judge_sample_added_hallucination_count` and its question ids: the hallucinations no claim of the first judge supports), `judged_repeatedly_rows`, `votes_disagree_count` and `votes_disagree_question_ids`, the D20 counts for old records (`second_vote_rows`, `second_vote_calls`, `second_vote_errors`), `misinformation_band` (the misinformation rate at both ends of the judge's uncertainty: the lenient end keeps only a confirmed claim every sample proposed, D34 and E2; also a card in the report), `unsupported_answer_count`, `_rate` and `_denominator` (D45; also a card and a per-topic rate), `personalization` (personal questions only, see Judging personal questions), and pipeline diagnostics. |
 | `evaluation_report.html` | Interactive Hebrew RTL report; a `דורש אימות` card and a filter for flagged rows; a card with the claims the second pass overturned; cards for the judge passes that disagreed (`מעברי שופט שלא תאמו`) and the judge-uncertainty band of the misinformation rate (`misinformation_band`), shown only when some row was judged more than once. |
 | `evaluation_insights.json` | Written only when optional insights succeed. |
-| `evaluation_insights_status.json` | Always written; records whether insights were disabled, generated, or failed and the evaluation-record fingerprint. |
+| `evaluation_insights_status.json` | Always written; records whether insights were disabled, generated, or failed, the evaluation-record fingerprint and the `model` that made them (`gemini.insights_model`, else the judge model; empty when disabled). |
 | `evaluation_checkpoint.jsonl` | Durable per-question records used by `--resume`. |
 | `run_manifest.json` | Redacted settings, input and implementation hashes, versions, timing, status, and result counts (for evaluations also `judge_mode`, `judge_sample_rows`, `judge_sample_calls`, `judge_sample_errors`, `votes_disagree`, `verification_models`, and for old records `second_vote_calls` and `second_vote_errors`). |
 

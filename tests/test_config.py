@@ -328,7 +328,30 @@ def test_model_defaults_thinking_levels_and_verify_model(tmp_path):
     assert load_settings(path, require_api_key=False).verify_target == ""
 
 
-@pytest.mark.parametrize("key", ["generation_thinking_level", "judge_thinking_level", "verify_thinking_level"])
+def test_prompt_and_insights_models_fall_back_to_their_base_roles(tmp_path):
+    path = tmp_path / "roles.toml"
+    path.write_text("", encoding="utf-8")
+    settings = load_settings(path, require_api_key=False)
+    assert settings.prompt_target == settings.generation_target == "gemini-4-hydrogen#thinking=medium"
+    assert settings.insights_target == settings.judge_target == "gemini-4-hydrogen#thinking=low"
+    path.write_text(
+        '[gemini]\nprompt_model = "m-strong"\nprompt_thinking_level = "high"\ninsights_model = "m-strong"\n', encoding="utf-8",
+    )
+    settings = load_settings(path, require_api_key=False)
+    assert (settings.prompt_target, settings.insights_target) == ("m-strong#thinking=high", "m-strong")
+    assert settings.generation_target == "gemini-4-hydrogen#thinking=medium"  # topic discovery keeps the generation model
+
+
+@pytest.mark.parametrize("role", ["prompt", "insights"])
+def test_a_role_level_without_its_model_is_rejected(tmp_path, role):
+    path = tmp_path / "level.toml"
+    path.write_text(f'[gemini]\n{role}_thinking_level = "high"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=f"gemini.{role}_thinking_level needs gemini.{role}_model"):
+        load_settings(path, require_api_key=False)
+
+
+@pytest.mark.parametrize("key", ["generation_thinking_level", "judge_thinking_level", "verify_thinking_level",
+                                 "prompt_thinking_level", "insights_thinking_level"])
 def test_unknown_thinking_level_is_rejected(tmp_path, key):
     path = tmp_path / "level.toml"
     path.write_text(f'[gemini]\n{key} = "extreme"\n', encoding="utf-8")

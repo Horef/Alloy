@@ -128,7 +128,7 @@ def _evaluate_live(args, settings) -> int:
             args, items, make_evaluator(adapter, llm, settings, judge_kb, concurrency), premade=False, contract=contract,
         )
         insights, insights_path, insights_status = optional_insights(
-            args.output, args.generate_insights, records, llm, settings.judge_target, cache=cache, settings=settings,
+            args.output, args.generate_insights, records, llm, settings.insights_target, cache=cache, settings=settings,
         )
         details_csv, details_jsonl = write_evaluations(records, args.output)
         summary_json, report_html = write_report(
