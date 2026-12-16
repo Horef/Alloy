@@ -83,6 +83,24 @@ def _compact_record(record: EvaluationRecord) -> dict:
     }
 
 
+# The aggregate summary may take at most this fraction (1/N) of the prompt budget; the rest is per-question evidence.
+SUMMARY_BUDGET_DIVISOR = 2
+
+
+def _bounded_summary(records: list[EvaluationRecord], maximum: int) -> str:
+    """The run summary as JSON within ``maximum`` characters: when the per-topic table does not fit, the largest topics
+    are kept and ``topic_count`` / ``topics_included`` say how many were left out (a corpus with ~100 topics has a
+    per-topic table of ~80k characters, which alone exceeded the whole default budget)."""
+    summary = {key: value for key, value in build_summary(records).items() if key not in {"rate_intervals", "interval_method"}}
+    topics = sorted(summary.get("by_topic", {}).items(), key=lambda item: (-item[1].get("total", 0), item[0]))
+    summary["topic_count"] = len(topics)
+    summary["by_topic"] = dict(topics)
+    while len(json.dumps(summary, ensure_ascii=False)) > maximum and summary["by_topic"]:
+        summary["by_topic"].pop(next(reversed(summary["by_topic"])))
+    summary["topics_included"] = len(summary["by_topic"])
+    return json.dumps(summary, ensure_ascii=False)
+
+
 def generate_insights(
     records: list[EvaluationRecord], llm: StructuredLLM, model: str, *, max_prompt_chars: int = 80_000,
 ) -> EvaluationInsights:
@@ -100,10 +118,7 @@ def generate_insights(
         priority.get(record.outcome, 2), record.question.topic, record.question.id,
     ))
     compact: list[dict] = []
-    summary = json.dumps(
-        {key: value for key, value in build_summary(records).items() if key not in {"rate_intervals", "interval_method"}},
-        ensure_ascii=False,
-    )
+    summary = _bounded_summary(records, max_prompt_chars // SUMMARY_BUDGET_DIVISOR)
     def render(items):
         coverage = {"analyzable_records": len(analyzable), "included_records": len(items),
                     "omitted_records": len(analyzable) - len(items), "records": items}

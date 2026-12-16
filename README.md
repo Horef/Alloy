@@ -1853,7 +1853,9 @@ proven causation, personal values are not repeated, and insight failure does not
 report generation.
 
 Insight evidence is globally bounded by `evaluation.insights_max_prompt_chars`; risky and failed
-outcomes are considered before successes. Identical completed records reuse a content-addressed
+outcomes are considered before successes. The run summary takes at most half of that budget: when its per-topic
+table does not fit (a set with about 100 topics), only the largest topics are sent and `topic_count` /
+`topics_included` tell the model how many were left out. Identical completed records reuse a content-addressed
 insight result unless `--refresh-cache` or `--no-cache` is selected. Likewise,
 `evaluate-file --infer-topics` caches assignments by question ID/text, model, transport, batching,
 and implementation. Prompt-package cache entries also include the selected instruction profile,

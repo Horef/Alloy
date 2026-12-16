@@ -94,3 +94,23 @@ def test_insights_budget_is_strict_and_references_only_included_records():
     assert generate_insights(records, Fake(), "fake", max_prompt_chars=11000).issues == []
     with pytest.raises(ValueError, match="cannot fit"):
         generate_insights(records, object(), "fake", max_prompt_chars=10)
+
+
+def test_a_large_per_topic_table_is_cut_to_the_largest_topics_instead_of_blocking_insights():
+    import json
+    records = [EvaluationRecord(question=SilverQuestion(id=f"Q{i}", topic=f"נושא ארוך מאוד מספר {i % 120}" + "א" * 40,
+        question="שאלה", expected_answer="תשובה"), result=ChatbotResult(question_id=f"Q{i}", answer="שגוי"),
+        outcome=Outcome.UNRELATED_ANSWER) for i in range(240)]
+    seen = {}
+
+    class Fake:
+        def generate(self, prompt, schema, model):
+            summary = json.loads(prompt.split("AGGREGATE SUMMARY:\n")[1].split("\n\nCOMPACT QUESTION RECORDS")[0])
+            seen.update(summary=summary, length=len(prompt))
+            return EvaluationInsights(executive_summary="x", strengths=[], methodology_note="x", issues=[])
+
+    generate_insights(records, Fake(), "fake", max_prompt_chars=20000)
+    summary = seen["summary"]
+    assert seen["length"] <= 20000
+    assert summary["topic_count"] == 120 and 0 < summary["topics_included"] < 120 == summary["topic_count"]
+    assert len(summary["by_topic"]) == summary["topics_included"]
