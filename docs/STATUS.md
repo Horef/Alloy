@@ -1,12 +1,12 @@
 # Status
-Updated 2026-12-06. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
+Updated 2026-12-16. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
 
 ## Workstreams
 | Workstream | Where | State | Next |
 |---|---|---|---|
 | Personalized questions | `docs/plans/personalized-questions.md` | rounds 6-11 merged (D59-D119 personal parts) and run live; round 11: A 102 questions, B 223 (85 rules with questions) | automated `personal-review` stage and onboarding playbook toward one self-improving command (owner, 2026-12-06); round-11 issues; first live evaluation with `--persona-delivery prompt_prefix` |
 | Architecture review backlog | `docs/plans/improvement-backlog.md` | every item built; E2 (judge samples, D67-D69) built from the v5 data of both corpora | a live run with `judge_samples = 2` against the v5 results; S-cfg audit |
-| Corpus D question set (77 PDFs, up to 800 questions) | git-ignored corpus folder | 787 user-facing questions on converter v4 Markdown, re-grounded, reviewer files exported (2026-12-06) | owner's domain review; `review-merge` |
+| Corpus D question set (77 PDFs, up to 800 questions) | git-ignored corpus folder | 787 user-facing questions on converter v4 Markdown, re-grounded, reviewer files exported (2026-12-06); the owner's chatbot answers judged (run 69c3bac7) and its prompt revised on Neon (run 5b7f8961), 2026-12-16 | owner's domain review (first the 80 abstain and 43 clarify items, many abstain labels look wrong); owner's prompt decisions; re-run with the revised prompt and `--compare-with` |
 
 Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG 2026-12-02); live v5 judge on both golden sets (2026-12-02 / 12-04).
 
@@ -23,9 +23,12 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 | Generation fixes F1-F6, A1-A3, I1-I7 (D28, D29, D48, D50); calibration-export/merge, McNemar and intervals (D40-D42); persona delivery and personal judging (D44) | Offline tests only, 2026-12-02. **Not run live** (except the D41 comparison in the v5 judge runs) |
 | Model transports `openai` and `bedrock` (D14) | Offline, 2026-11-01; live smoke tests exist (`pytest -m live`, D49) but were **not run** |
 
+| Corpus D chatbot answers judged (787 rows) and Neon prompt revision | Live 2026-12-16: factual success 45.3%, useful 79.7%, hallucination 8.1%, clarification 0/42, abstention 17/80; Neon insights and `generate-prompt` (D120) ran after a timeout and input-size fix; owner summary in the corpus evaluation folder |
 | Service layer: every main stage is `run_<stage>(request)` with a JSON result, progress events and a registry (D91-D95); config defaults match real use (D87); unknown config keys fail (D79) | Offline: 16 CLI scenarios with fake models give identical stdout and outputs before and after; prompts byte-identical, 2026-12-05 |
 
 | Adding documents: `add-documents` stage, merged conversion report, job runner (D96-D98); text-layer reliability and header-aware agreement (D100-D102) | Offline tests; reliability calibrated on corpus D's real disagreeing pages from the call cache: pages left on the text layer 118 → 58, 2026-12-06. `add-documents` itself not run live |
+
+- Apigee gateway: calls are cut at about 180 s (504 `TARGET_READ_TIMEOUT`), so Neon at `high` over a full prompt budget fails; use `medium` and a smaller `prompt_max_document_chars`. `generate-prompt` on a new Markdown folder first extracts its graph serially (~1 h for 1,766 chunks).
 
 ## Known limitations (README "Current limitations"; details in `docs/design/limitations.md`)
 - Personal questions: 56% (A) / 70% (B) of extracted rules still need a condition no cookie field holds (rank or post, medical profile, activity level, residence distance, procedures) and give no question. A cross-file merge can join rules for different populations (one corpus B case). `absent_means` counterexamples are not yet exercised live (the lone-soldier rules are non-exclusive). Persona delivery to the platform (D17) is still open.
@@ -33,6 +36,7 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 - Corpus D: 166 of 1,556 pages kept the local text (some with glued words).
 
 ## Next actions
+0. Corpus D / Tomi: owner decides ask-first vs answer-first, scope (77 documents or disciplinary law only), fallback wording and output template; fix the few-shot punishment numbers; review abstain and clarify items; re-run and compare.
 1. Owner: read the v7 Excel files; confirm corpus A's end-of-service constraints (exempt/deferred have no service dates, a conscript has not reached the end of compulsory service, release not before it, that end at 19 or later). Code: a cross-file merge must not join rules for different populations; label wording.
 2. Live run of E2 (`judge_samples = 2`) on both golden sets against the v5 results.
 3. Corpus D: `generate --plan` with all optional checks, `--resume` over two days; `review-export`.
