@@ -263,7 +263,7 @@ log_level = "INFO"
 | `generation.embedding_model` | empty | Optional embedding model. When set, question-targeted retrieval fuses BM25 with dense ranking (reciprocal rank fusion) and near-duplicates are also detected semantically. Vectors are cached in `<cache>/embeddings/`. If the transport cannot embed, Alloy logs a warning and continues lexically. Via the Apigee gateway, `gemini-embedding-2` (fast; one text per request, sent concurrently) and `gemini-embedding-001` (batched but slower) both work. |
 | `generation.embedding_dimensions` | `768` | Requested embedding size (`0` = model default). Smaller vectors keep the cache and similarity checks light with little quality loss. |
 | `generation.semantic_duplicate_threshold` | `0.92` | Cosine similarity at or above which two questions are duplicates (embedding model only). Variants are compared only with other variants. |
-| `generation.verify_unanswerable` | `true` | Re-check each boundary candidate against evidence retrieved from the whole corpus and reject it when that evidence answers it. One extra call per boundary candidate. |
+| `generation.verify_unanswerable` | `true` | Re-check each boundary candidate against evidence retrieved from the whole corpus and reject it when that evidence answers it: the model is told what the author believed is missing and tries to answer from the evidence with verbatim quotes (D121). One extra call per boundary candidate. `reground --boundary` runs the same check on a finished set. |
 | `generation.unanswerable_evidence_limit` | `16` | Chunks retrieved per boundary candidate for that check. |
 | `generation.continue_on_call_failure` | `true` | Count a failed model call as `llm_call_failed` in the diagnostics and finish the run with a shortfall instead of aborting. The checkpoint does not record failures, so `--resume` retries them. |
 | `generation.max_consecutive_call_failures` | `5` | With `continue_on_call_failure`, abort generation after this many identical model-call errors in a row (a persistent quota or credential failure) instead of finishing every round with nothing; `0` disables the breaker. A different error or a successful call resets the count. |
@@ -668,7 +668,9 @@ Generation is staged rather than performed with one unconstrained prompt:
 13. **Generate boundary cases** using the budget reserved for unanswerable questions, as a mix of
     `boundary_kind` values: `missing_detail` (in scope, answer not stated), `false_premise` (presumes
     a rule the corpus does not establish), and `out_of_scope`. With `verify_unanswerable`, each is
-    re-checked against evidence retrieved from the whole corpus.
+    re-checked against evidence retrieved from the whole corpus: the check sees the kind and the
+    abstention answer (what the author believed is missing) and tries to answer from the evidence,
+    so a detail stated in another document rejects the candidate (D121).
 14. **Assign reproducible content-derived IDs** and export for human review with
     `review_status=pending`.
 
@@ -1131,12 +1133,30 @@ quotes must still come verbatim from the evidence.
 | `--documents DIR` | required | Document root the questions were generated from. |
 | `--output DIR` | `outputs/questions-regrounded` | Destination for the regrounded silver CSV/JSONL. |
 | `--all` | off | Re-ground every answerable answer-task question, not only those marked `needs_reground`. |
-| `--evidence-limit N` | `12` | Maximum candidate chunks offered to the model per question. Raise it when the true evidence is not ranked into the default window. |
+| `--boundary` | off | Re-check every abstention question (all `expected_behavior=abstain` rows, canonical and variants) against the whole corpus instead of re-grounding answer questions. One the documents answer becomes an answer task (see below). Not with `--all`. |
+| `--evidence-limit N` | `12`; with `--boundary`, `generation.unanswerable_evidence_limit` (`16`) | Maximum candidate chunks offered to the model per question. Raise it when the true evidence is not ranked into the default window. |
+| `--max-concurrency N` | `evaluation.max_concurrency` | Questions re-grounded or re-checked at the same time; the output order is unchanged. |
 | `--no-rewrite` | off | Refuse an answer that cannot be grounded as written (left unchanged with the reason) instead of rewriting it from the documents. |
 | `--cache-dir DIR` / `--refresh-cache` / `--no-cache` | config value | Shared document-analysis cache controls (chunking is cached and reused). |
 
 Only answerable answer-task questions can be regrounded. Clarification, abstention, and unanswerable
-questions have no factual claims and are skipped with a recorded reason. A `run_manifest.json`
+questions have no factual claims and are skipped with a recorded reason.
+
+**Abstention questions the documents answer (`--boundary`, D121).** A boundary question is written from one
+passage, so the detail it calls missing is sometimes stated in another document. `reground --boundary`
+re-checks each abstention question against evidence retrieved from the whole corpus by its text: the model is
+told what the author believed is missing and drafts an answer with verbatim quotes. When the draft passes the
+same quote and source validation as generation and (with `generation.verify_answer_completeness`) the
+completeness check, the question becomes an answer task: the draft is the new reference with its claims,
+quotes and sources, `answerable=true`, `question_type` `basic_knowledge` (or `cross_document` when the quotes
+come from several files), no `boundary_kind`, `review_status=pending`, and the abstention answer kept in
+`reviewer_notes` (`boundary_reclassified: ...`). The question text and id never change. The manifest's
+`boundary` block counts the outcomes (`boundary_reclassified`, `still_unanswerable`,
+`answerable_but_<reason>` when the model found an answer that does not validate, `no_evidence_or_check_failed`),
+lists the ids per outcome, and lists question/variant pairs that got different verdicts
+(`family_disagreements`) for a reviewer to settle. To re-judge saved answers with the corrected labels, rebuild
+the `evaluate-file` input from the new set and run it with `--resume` on a copy of the old checkpoint: only rows
+whose question changed are judged again. A `run_manifest.json`
 records how many were regrounded, which were rewritten (`rewritten`, `rewritten_ids`), how many failed, and why. Questions that could not be regrounded
 keep their `needs_reground` status so they remain visible.
 

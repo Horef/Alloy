@@ -1536,7 +1536,7 @@ def test_user_facing_rejects_boundary_variant_that_became_answerable_and_invalid
     rejected = Counter()
     variations = SilverSetGenerator(FakeLLM(), "m").generate_variations(
         [answerable, boundary], variation_budget=0, ambiguous_variation_share=0, max_candidate_rounds=1,
-        rejected=rejected, mode="user_facing", boundary_check=lambda text: "החזר" in text,
+        rejected=rejected, mode="user_facing", boundary_check=lambda text, parent: "החזר" in text,
     )
     assert variations == []
     assert rejected["invalid_kept_claims"] == 1 and rejected["boundary_variant_answerable"] == 1
@@ -1910,3 +1910,114 @@ def test_an_embedder_that_dies_mid_batch_keeps_earlier_semantic_rejections_and_d
     assert rejected["semantic_duplicate_variation"] == 1
     assert [v.parent_question_id for v in variations] == ["Q2"]
     assert generator._degraded_summary() == {"semantic_dedup_disabled": "RuntimeError"}
+
+
+def _abstention(question="עד איזה סכום מפקד מאשר מתנה?", qid="U1", parent=""):
+    from chatbot_eval.models import QuestionForm
+    return SilverQuestion(
+        id=qid, topic="נושא", question=question, expected_answer="הסכום המדויק אינו מצוין במסמכים.",
+        answerable=False, question_type=QuestionType.UNANSWERABLE, expected_behavior=ExpectedBehavior.ABSTAIN,
+        boundary_kind="missing_detail", parent_question_id=parent, reviewer_notes="הערה",
+        question_form=QuestionForm.NATURAL_USER if parent else QuestionForm.CANONICAL,
+    )
+
+
+class _BoundaryLLM:
+    """A fake model for `reground_boundary`: the absence check returns ``check``; the completeness check says complete."""
+
+    def __init__(self, check):
+        self.check, self.prompts = check, []
+
+    def generate(self, prompt, schema, model, **kwargs):
+        from chatbot_eval.models import AnswerabilityCheck, AnswerCompletenessReview
+        self.prompts.append(prompt)
+        if schema is AnswerabilityCheck:
+            return self.check
+        assert schema is AnswerCompletenessReview
+        return AnswerCompletenessReview(verdict="complete")
+
+
+_GIFT_CHUNKS = [Chunk("gifts.md#chunk-1", "gifts.md", "document", "ערך השי לחייל משתחרר הוא עד 30 אחוזים משכר טוראי.")]
+
+
+def test_an_abstention_question_the_documents_answer_becomes_a_grounded_answer_task():
+    from chatbot_eval.models import AnswerabilityCheck
+    llm = _BoundaryLLM(AnswerabilityCheck(
+        answerable_from_evidence=True, answer="עד 30 אחוזים משכר טוראי.", reference_claims=["עד 30 אחוזים משכר טוראי"],
+        supporting_source_ids=["gifts.md#chunk-1"],
+        supporting_quotes=[EvidenceQuote(source_id="gifts.md#chunk-1", quote="עד 30 אחוזים משכר טוראי")],
+    ))
+    updated, reason = SilverSetGenerator(llm, "m").reground_boundary(_abstention(), _GIFT_CHUNKS, evidence_limit=16)
+    assert reason == "boundary_reclassified"
+    assert updated.expected_behavior == ExpectedBehavior.ANSWER and updated.answerable
+    assert updated.question_type == QuestionType.BASIC_KNOWLEDGE and updated.boundary_kind == ""
+    assert updated.expected_answer == "עד 30 אחוזים משכר טוראי." and updated.sources[0].source_id == "gifts.md#chunk-1"
+    assert updated.review_status == "pending" and updated.id == "U1" and updated.question == _abstention().question
+    assert "הסכום המדויק אינו מצוין" in updated.reviewer_notes and "הערה" in updated.reviewer_notes  # the old reference is kept
+    # The check is told what the author believed is missing, and sees the whole-corpus evidence.
+    assert "missing_detail: הסכום המדויק אינו מצוין במסמכים." in llm.prompts[0] and "gifts.md#chunk-1" in llm.prompts[0]
+
+
+def test_a_boundary_recheck_keeps_the_question_unless_a_draft_validates():
+    from chatbot_eval.models import AnswerabilityCheck
+    cases = [
+        (AnswerabilityCheck(answerable_from_evidence=False), "still_unanswerable"),
+        (AnswerabilityCheck(answerable_from_evidence=True), "answerable_but_no_draft"),
+        (AnswerabilityCheck(  # the quote is not in the evidence
+            answerable_from_evidence=True, answer="עד 50 אחוזים", reference_claims=["עד 50 אחוזים"],
+            supporting_source_ids=["gifts.md#chunk-1"],
+            supporting_quotes=[EvidenceQuote(source_id="gifts.md#chunk-1", quote="עד 50 אחוזים משכר טוראי")],
+        ), "answerable_but_quote_not_verbatim"),
+    ]
+    for check, expected in cases:
+        updated, reason = SilverSetGenerator(_BoundaryLLM(check), "m").reground_boundary(
+            _abstention(), _GIFT_CHUNKS, evidence_limit=16)
+        assert updated is None and reason == expected
+    answer_task = _answerable_question()
+    assert SilverSetGenerator(_BoundaryLLM(None), "m").reground_boundary(
+        answer_task, _GIFT_CHUNKS, evidence_limit=16) == (None, "not_a_boundary_question")
+
+
+def test_reground_boundary_command_reclassifies_reports_and_flags_a_split_family(tmp_path, monkeypatch):
+    import json
+    from chatbot_eval import cli
+    from chatbot_eval.io import write_questions
+    from chatbot_eval.models import AnswerabilityCheck
+    from chatbot_eval.stages import common as stages_common
+
+    documents = tmp_path / "docs"
+    documents.mkdir()
+    (documents / "gifts.md").write_text("ערך השי לחייל משתחרר הוא עד 30 אחוזים משכר טוראי.", encoding="utf-8")
+    parent = _abstention("עד איזה סכום מותר לקנות שי לחייל משתחרר?", qid="Q1")
+    variant = _abstention("מה ערך השי לחייל?", qid="U1", parent="Q1")
+    _, jsonl = write_questions([parent, variant, _answerable_question()], tmp_path / "in")
+
+    class LLM:
+        def generate(self, prompt, schema, model, **kwargs):
+            from chatbot_eval.models import AnswerCompletenessReview
+            if schema is AnswerCompletenessReview:
+                return AnswerCompletenessReview(verdict="complete")
+            if "חייל משתחרר" not in prompt.split("BOUNDARY NOTE")[0]:
+                return AnswerabilityCheck(answerable_from_evidence=False)
+            source = re.search(r"gifts\.md#[\w-]+", prompt).group(0)
+            return AnswerabilityCheck(
+                answerable_from_evidence=True, answer="עד 30 אחוזים משכר טוראי.", reference_claims=["עד 30 אחוזים משכר טוראי"],
+                supporting_source_ids=[source], supporting_quotes=[EvidenceQuote(source_id=source, quote="עד 30 אחוזים משכר טוראי")],
+            )
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: LLM())
+    config = tmp_path / "config.toml"
+    config.write_text("[cache]\nenabled = false\n", encoding="utf-8")
+    output = tmp_path / "out"
+    assert cli.main(["--config", str(config), "reground", "--boundary", "--questions", str(jsonl),
+                     "--documents", str(documents), "--output", str(output), "--max-concurrency", "2"]) == 0
+    rows = {json.loads(line)["id"]: json.loads(line) for line in (output / "silver_questions.jsonl").read_text(encoding="utf-8").splitlines()}
+    assert rows["Q1"]["expected_behavior"] == "answer" and rows["U1"]["expected_behavior"] == "abstain"
+    assert rows["Q0001"]["review_status"] == "needs_reground"  # not an abstention question: untouched
+    boundary = json.loads((output / "run_manifest.json").read_text(encoding="utf-8"))["results"]["boundary"]
+    assert boundary["reclassified"] == 1 and boundary["outcomes"] == {"boundary_reclassified": 1, "still_unanswerable": 1}
+    assert boundary["family_disagreements"] == [{"question_id": "U1", "parent_question_id": "Q1", "reclassified": "Q1"}]
+    with pytest.raises(SystemExit, match="use one of them"):
+        cli.main(["--config", str(config), "reground", "--boundary", "--all", "--questions", str(jsonl),
+                  "--documents", str(documents), "--output", str(tmp_path / "x")])

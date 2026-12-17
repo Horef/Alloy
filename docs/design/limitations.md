@@ -20,7 +20,8 @@ mitigate them.
 2. **Boundary questions are only as unanswerable as the evidence checked.** Without
    `verify_unanswerable`, absence is established against one window; with it, against a retrieval
    sample from the whole corpus. Neither is exhaustive, which is one more reason boundary questions
-   are reviewed by a person.
+   are reviewed by a person. `reground --boundary` (D121) re-checks a finished set; it finds only what the
+   question's own retrieval reaches (4 of 34 corpus D cases did not reach the answering document).
 3. **Retrieval can miss.** Completeness verification and reground depend on BM25 (plus optional
    embeddings) surfacing the right chunk. Enabling `embedding_model` helps with paraphrased
    evidence; a reviewer's `source_hint` helps reground directly.

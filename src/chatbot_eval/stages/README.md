@@ -17,7 +17,7 @@ The service layer: one module per stage group (`personal.py`, `generate.py`, `ev
 |---|---|---|
 | `__init__.py` | The stages of Alloy as a service layer: typed requests, JSON-serialisable results, progress events, and a registry (D91). | `jobs`, `test_stages` |
 | `base.py` | What every stage is made of: a typed request, a JSON-serialisable result, and the `Stage` record the registry lists. | `stages`, `convert`, `documents`, `evaluate` (+5) |
-| `common.py` | Setup shared by every stage: the model stack, the caches and the graph bundle. | `common`, `convert`, `evaluate`, `generate` (+6) |
+| `common.py` | Setup shared by every stage: the model stack, the caches and the graph bundle. | `common`, `convert`, `evaluate`, `generate` (+7) |
 | `convert.py` | The `convert-pdf` stage: PDFs to Markdown, locally and offline or Gemini-assisted (D91). | `convert`, `stages`, `documents`, `test_stages` |
 | `documents.py` | The `add-documents` stage: new original files into an existing corpus and its reviewed question set (D97). | `convert`, `stages`, `test_stages` |
 | `evaluate.py` | The `evaluate-file` stage and the evaluation helpers `evaluate` shares with it. | `evaluate`, `stages`, `test_cli`, `test_stages` (+1) |

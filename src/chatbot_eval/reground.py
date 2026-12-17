@@ -1,7 +1,7 @@
-"""Repair of reviewed questions: completeness verification and fresh grounding.
+"""Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks.
 
-`RegroundMixin` holds `verify_candidate_completeness` and `reground_one`; it is mixed into
-`SilverSetGenerator` (`generator.py`) and uses the model call and retriever of that class.
+`RegroundMixin` holds `verify_candidate_completeness`, `reground_one` and `reground_boundary`; it is mixed into
+`SilverSetGenerator` (`generator.py`) and uses the model call, retriever and `boundary_check` of that class.
 """
 from __future__ import annotations
 
@@ -26,6 +26,13 @@ from .models import (
     SourceRef,
     TopicCandidate,
 )
+
+
+def boundary_note(question) -> str:
+    """What a boundary question's author believed is missing, for the corpus-wide check: its kind and abstention answer."""
+    kind = getattr(question, "boundary_kind", "") or ""
+    answer = (getattr(question, "expected_answer", "") or "").strip()
+    return f"{kind}: {answer}".strip(": ") if kind or answer else ""
 
 
 class RegroundMixin:
@@ -176,6 +183,61 @@ class RegroundMixin:
             "reviewer_notes": f"{question.reviewer_notes.strip()}\n{note}".strip(),
         })
         return rewritten, "reference_rewritten"
+
+    def reground_boundary(
+        self, question: SilverQuestion, chunks: list[Chunk], *, evidence_limit: int, verify: bool = True,
+    ) -> tuple[SilverQuestion | None, str]:
+        """Re-check one abstention question against the whole corpus; an answerable one becomes an answer task (D121).
+
+        The check drafts an answer with verbatim quotes from evidence retrieved by the question; the draft must pass
+        `validate_candidate` and (with ``verify``) the completeness check against evidence ranked by the question and
+        the draft, which may correct it. Returns ``(question, "boundary_reclassified")`` with the new reference, claims,
+        quotes and sources, ``answer`` behaviour, no boundary kind and ``review_status=pending`` (the abstention answer
+        kept in ``reviewer_notes``), or ``(None, reason)``: ``not_a_boundary_question``, ``no_evidence_or_check_failed``,
+        ``still_unanswerable``, or ``answerable_but_<reason>`` when the model found an answer that does not validate
+        (left as it was, for a reviewer).
+        """
+        if question.expected_behavior != ExpectedBehavior.ABSTAIN or question.question_type in {
+            QuestionType.PERSONAL_BASIC, QuestionType.PERSONAL_INTEGRATION,
+        }:
+            return None, "not_a_boundary_question"
+        check, rendered_by_id = self.boundary_check(
+            question.question, chunks, evidence_limit=evidence_limit, tolerate=True, rejected=Counter(),
+            note=boundary_note(question),
+        )
+        if check is None:
+            return None, "no_evidence_or_check_failed"
+        if not check.answerable_from_evidence:
+            return None, "still_unanswerable"
+        if not (check.answer.strip() and check.supporting_quotes and check.reference_claims):
+            return None, "answerable_but_no_draft"
+        cited_files = {rendered_by_id[s].file for s in check.supporting_source_ids if s in rendered_by_id}
+        candidate = GeneratedQuestion(
+            question=question.question, expected_answer=check.answer, answerable=True,
+            difficulty=question.difficulty, rationale=question.rationale,
+            question_type=QuestionType.CROSS_DOCUMENT if len(cited_files) > 1 else QuestionType.BASIC_KNOWLEDGE,
+            source_ids=check.supporting_source_ids, reference_claims=check.reference_claims,
+            supporting_quotes=check.supporting_quotes,
+        )
+        valid, reason = validate_candidate(candidate, rendered_by_id, self.min_quote_words)
+        if reason:
+            return None, f"answerable_but_{reason}"
+        if verify:
+            corrected, corrected_valid, outcome = self.verify_candidate_completeness(
+                candidate, valid, chunks, evidence_limit=evidence_limit, tolerate=True,
+            )
+            if outcome.startswith("rejected:"):
+                return None, f"answerable_but_{outcome.removeprefix('rejected:')}"
+            candidate, valid = corrected, corrected_valid
+        note = (f"boundary_reclassified: the documents answer this {question.boundary_kind or 'boundary'} question; "
+                f"the abstention answer was: {question.expected_answer}")
+        updated = self._regrounded(question, candidate, valid).model_copy(update={
+            "expected_answer": candidate.expected_answer, "answerable": True,
+            "expected_behavior": ExpectedBehavior.ANSWER, "question_type": candidate.question_type,
+            "boundary_kind": "", "closed_book_answerable": False,
+            "reviewer_notes": f"{question.reviewer_notes.strip()}\n{note}".strip(),
+        })
+        return updated, "boundary_reclassified"
 
     @staticmethod
     def _regrounded(question: SilverQuestion, candidate: GeneratedQuestion, valid: list[Chunk]) -> SilverQuestion:

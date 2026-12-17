@@ -80,7 +80,7 @@ class VariationsMixin:
         continue_on_call_failure: bool = False,
         mode: str = "standard",
         existing_variants: tuple[SilverQuestion, ...] | list[SilverQuestion] = (),
-        boundary_check: Callable[[str], bool] | None = None,
+        boundary_check: Callable[[str, SilverQuestion], bool] | None = None,
         wording: Wording = DEFAULT_WORDING,
     ) -> list[SilverQuestion]:
         """Derive natural-user and ambiguous variants from canonical questions.
@@ -90,7 +90,7 @@ class VariationsMixin:
         asks for. ``standard`` mode spreads ``variation_budget`` over answerable parents.
         ``user_facing`` mode gives every answerable and boundary parent exactly one natural variant and
         uses ``variation_budget`` only to size the ambiguous variants. ``existing_variants`` are kept
-        variants that already count toward the budget and coverage; ``boundary_check`` returns True
+        variants that already count toward the budget and coverage; ``boundary_check(text, parent)`` returns True
         when a boundary variant has become answerable from the corpus. Returns the new variants.
         """
         rejected = rejected if rejected is not None else Counter()
@@ -200,7 +200,7 @@ class VariationsMixin:
                     ):
                         rejected["semantic_duplicate_variation"] += 1
                         continue
-                    if not parent.answerable and boundary_check is not None and boundary_check(variation.question):
+                    if not parent.answerable and boundary_check is not None and boundary_check(variation.question, parent):
                         rejected["boundary_variant_answerable"] += 1
                         continue
                     accepted.append(self._to_variation(variation, parent, start_number + len(accepted), claims))
@@ -226,7 +226,7 @@ class VariationsMixin:
         continue_on_call_failure: bool = False,
         mode: str = "standard",
         keep_existing: bool = False,
-        boundary_check: Callable[[str], bool] | None = None,
+        boundary_check: Callable[[str, SilverQuestion], bool] | None = None,
         wording: Wording = DEFAULT_WORDING,
     ) -> tuple[list[SilverQuestion], dict]:
         """Regenerate only the derived variations on an existing silver set.

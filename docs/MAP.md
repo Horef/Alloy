@@ -16,7 +16,7 @@ symbols of the repo).
     - `broad.py` — Broad overview questions (corpus level and topic level) with a key-point support check. · imported by 1
     - `cache.py` — Content-addressed local cache for corpus analysis and other expensive stage outputs. · imported by 6
     - `calibration.py` — Judge calibration against human review: a stratified sample to review twice, then agreement and weighted estimates. · imported by 2
-    - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 11
+    - `cli.py` — Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. · imported by 12
     - `conditions.py` — Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. · imported by 2
     - `config.py` — Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. · imported by 21
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 16
@@ -32,7 +32,7 @@ symbols of the repo).
     - `history.py` — Loaders for earlier run outputs, used for run comparison and prompt revision. · imported by 5
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 4
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
-    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 18
+    - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 19
     - `judge_prompts.py` — The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. · imported by 1
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 9
     - `layer_reliability.py` — How far a PDF's text layer can be trusted: a score from signals of broken Hebrew extraction (D101). · imported by 3
@@ -54,7 +54,7 @@ symbols of the repo).
     - `question_ids.py` — Stable question identity for saved-answer imports and for matching runs across id schemes. · imported by 3
     - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 7
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
-    - `reground.py` — Repair of reviewed questions: completeness verification and fresh grounding. · imported by 1
+    - `reground.py` — Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks. · imported by 1
     - `report.py` — The Hebrew HTML report and the summary file written from judged records. · imported by 5
     - `response_errors.py` — Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. · imported by 6
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 5
@@ -83,7 +83,7 @@ symbols of the repo).
     - **`src/chatbot_eval/stages/`** — The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`, `documents.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend and `jobs.py`, the runner that runs any of them in the background for a web backend.
       - `__init__.py` — The stages of Alloy as a service layer: typed requests, JSON-serialisable results, progress events, and a registry (D91). · imported by 2
       - `base.py` — What every stage is made of: a typed request, a JSON-serialisable result, and the `Stage` record the registry lists. · imported by 9
-      - `common.py` — Setup shared by every stage: the model stack, the caches and the graph bundle. · imported by 10
+      - `common.py` — Setup shared by every stage: the model stack, the caches and the graph bundle. · imported by 11
       - `convert.py` — The `convert-pdf` stage: PDFs to Markdown, locally and offline or Gemini-assisted (D91). · imported by 4
       - `documents.py` — The `add-documents` stage: new original files into an existing corpus and its reviewed question set (D97). · imported by 3
       - `evaluate.py` — The `evaluate-file` stage and the evaluation helpers `evaluate` shares with it. · imported by 5
@@ -158,7 +158,7 @@ symbols of the repo).
 - `chatbot_eval.artifacts` — imported by 23
 - `chatbot_eval.config` — imported by 21
 - `chatbot_eval.llm` — imported by 19
-- `chatbot_eval.io` — imported by 18
+- `chatbot_eval.io` — imported by 19
 - `chatbot_eval.progress` — imported by 17
 - `chatbot_eval.graph` — imported by 16
 - `chatbot_eval.contracts` — imported by 16

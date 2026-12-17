@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 from ..artifacts import (
     RunManifest, input_inventory,
 )
-from ..generator import SilverSetGenerator, generation_fingerprint, reground_fingerprint
+from ..generator import SilverSetGenerator, boundary_note, generation_fingerprint, reground_fingerprint
 from ..history import (
     discover_previous_run, read_current_prompt, read_evaluation_insights,
 )
@@ -210,9 +211,9 @@ def _revary(args, settings) -> int:
                 args.documents, settings.chunk_chars, settings.chunk_overlap_chars, progress_enabled,
             )
             revary_rejected: Counter = Counter()
-            boundary_check = lambda text: generator.answerable_in_corpus(  # noqa: E731
+            boundary_check = lambda text, parent: generator.answerable_in_corpus(  # noqa: E731
                 text, chunks, evidence_limit=settings.unanswerable_evidence_limit,
-                tolerate=settings.continue_on_call_failure, rejected=revary_rejected,
+                tolerate=settings.continue_on_call_failure, rejected=revary_rejected, note=boundary_note(parent),
             )
         merged, revary_diagnostics = generator.regenerate_variations(
             questions,
@@ -248,23 +249,35 @@ def _revary(args, settings) -> int:
 
 
 def _reground(args, settings) -> int:
+    if args.boundary and args.all:
+        raise SystemExit("--boundary and --all select different questions; use one of them.")
     llm, _ = open_llm(args, settings)
     progress_enabled = progress_on(args, settings)
     all_questions = read_questions(args.questions)
-    if args.all:
+    if args.boundary:
+        targets = [q for q in all_questions if q.expected_behavior.value == "abstain"]
+        selector = "abstention-task"
+    elif args.all:
         targets = [q for q in all_questions if q.answerable and q.expected_behavior.value == "answer"]
+        selector = "answerable answer-task"
     else:
         targets = [q for q in all_questions if q.review_status.lower() == "needs_reground"]
+        selector = "needs_reground"
     if not targets:
-        selector = "answerable answer-task" if args.all else "needs_reground"
         raise SystemExit(f"No {selector} questions found in {args.questions}; nothing to re-ground.")
+    concurrency = settings.max_concurrency if args.max_concurrency is None else args.max_concurrency
+    if concurrency < 1:
+        raise SystemExit("--max-concurrency must be positive")
+    evidence_limit = args.evidence_limit if args.evidence_limit is not None else (
+        settings.unanswerable_evidence_limit if args.boundary else 12)
     cache = make_analysis_cache(args, settings)
     with RunManifest(
         args.output, command=args.command, settings=settings,
         inputs=[args.questions, args.documents],
         parameters={
             "target_count": len(targets), "total_questions": len(all_questions),
-            "reground_all": args.all, "evidence_limit": args.evidence_limit, "rewrite": not args.no_rewrite,
+            "reground_all": args.all, "boundary": args.boundary, "evidence_limit": evidence_limit,
+            "rewrite": not args.no_rewrite, "max_concurrency": concurrency,
             "reground_fingerprint": reground_fingerprint(),
             "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
         },
@@ -276,18 +289,25 @@ def _reground(args, settings) -> int:
             llm, settings.generation_target, progress_enabled, embedder=make_embedder(settings, llm, cache), min_quote_words=settings.min_quote_words,
             max_consecutive_call_failures=settings.max_consecutive_call_failures,
         )
-        target_ids = {q.id for q in targets}
+
+        def one(question: SilverQuestion):
+            if args.boundary:
+                return generator.reground_boundary(
+                    question, chunks, evidence_limit=evidence_limit, verify=settings.verify_answer_completeness,
+                )
+            return generator.reground_one(question, chunks, evidence_limit=evidence_limit, rewrite=not args.no_rewrite)
+
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            outcomes = dict(zip((q.id for q in targets), pool.map(one, targets)))
         regrounded_count = 0
         rewritten_ids: list[str] = []
         failures: list[dict] = []
         merged: list[SilverQuestion] = []
         for question in all_questions:
-            if question.id not in target_ids:
+            if question.id not in outcomes:
                 merged.append(question)
                 continue
-            updated, reason = generator.reground_one(
-                question, chunks, evidence_limit=args.evidence_limit, rewrite=not args.no_rewrite,
-            )
+            updated, reason = outcomes[question.id]
             if updated is not None:
                 merged.append(updated)
                 regrounded_count += 1
@@ -297,26 +317,39 @@ def _reground(args, settings) -> int:
                 # Keep the original row untouched; record why it could not be regrounded.
                 merged.append(question)
                 failures.append({"id": question.id, "reason": reason})
-                logger.warning("reground_failed id=%s reason=%s", question.id, reason)
+                if not args.boundary:
+                    logger.warning("reground_failed id=%s reason=%s", question.id, reason)
+        boundary = _boundary_report(all_questions, outcomes) if args.boundary else {}
         csv_path, jsonl_path = write_questions(merged, args.output)
         manifest.complete(
             question_count=len(merged), regrounded=regrounded_count,
             rewritten=len(rewritten_ids), rewritten_ids=rewritten_ids[:200],
-            failed=len(failures), failures=failures[:50],
+            failed=len(failures), failures=failures[:50] if not args.boundary else [],
+            boundary=boundary,
             reground_fingerprint=reground_fingerprint(),
             cache=cache.summary(),
             outputs=input_inventory([csv_path, jsonl_path]),
         )
-    print(
-        f"Re-grounded {regrounded_count}/{len(targets)} targeted questions"
-        f"{f' ({len(rewritten_ids)} with the answer rewritten from the documents)' if rewritten_ids else ''}.\n"
-        f"Silver CSV: {csv_path}\nProvenance JSONL: {jsonl_path}"
-    )
-    if failures:
+    if args.boundary:
         print(
-            f"{len(failures)} question(s) could not be re-grounded and were left unchanged "
-            "(still marked needs_reground). See run_manifest.json for reasons."
+            f"Re-checked {len(targets)} abstention questions against the whole corpus: "
+            f"{boundary['reclassified']} answered by the documents became answer tasks with a grounded reference; "
+            f"outcomes {boundary['outcomes']}.\nSilver CSV: {csv_path}\nProvenance JSONL: {jsonl_path}"
         )
+        if boundary["family_disagreements"]:
+            print(f"{len(boundary['family_disagreements'])} question/variant pair(s) got different verdicts; "
+                  "see run_manifest.json (boundary.family_disagreements).")
+    else:
+        print(
+            f"Re-grounded {regrounded_count}/{len(targets)} targeted questions"
+            f"{f' ({len(rewritten_ids)} with the answer rewritten from the documents)' if rewritten_ids else ''}.\n"
+            f"Silver CSV: {csv_path}\nProvenance JSONL: {jsonl_path}"
+        )
+        if failures:
+            print(
+                f"{len(failures)} question(s) could not be re-grounded and were left unchanged "
+                "(still marked needs_reground). See run_manifest.json for reasons."
+            )
     print(
         "Re-grounded questions were reset to review_status=pending; review and approve them "
         "before evaluating with --approved-only."
@@ -324,6 +357,24 @@ def _reground(args, settings) -> int:
     logger.info("command_completed command=reground regrounded=%d output=%s", regrounded_count, args.output)
     return 0
 
+
+def _boundary_report(questions: list[SilverQuestion], outcomes: dict) -> dict:
+    """`reground --boundary` outcomes for the manifest: counts by reason, the reclassified ids, the ids per reason
+    other than still-unanswerable, and question/variant pairs (by ``parent_question_id``) that got different verdicts."""
+    reasons = {qid: reason for qid, (_, reason) in outcomes.items()}
+    flipped = {qid for qid, reason in reasons.items() if reason == "boundary_reclassified"}
+    by_reason: dict[str, list[str]] = {}
+    for qid, reason in reasons.items():
+        if reason not in {"still_unanswerable"}:
+            by_reason.setdefault(reason, []).append(qid)
+    pairs = [
+        {"question_id": q.id, "parent_question_id": q.parent_question_id,
+         "reclassified": q.id if q.id in flipped else q.parent_question_id}
+        for q in questions
+        if q.id in reasons and q.parent_question_id in reasons and (q.id in flipped) != (q.parent_question_id in flipped)
+    ]
+    return {"reclassified": len(flipped), "outcomes": dict(Counter(reasons.values())),
+            "ids_by_outcome": by_reason, "family_disagreements": pairs}
 
 def _add_broad(args, settings) -> int:
     llm, call_cache = open_llm(args, settings)

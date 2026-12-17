@@ -37,7 +37,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `broad.py` | Broad overview questions (corpus level and topic level) with a key-point support check. | `generator` |
 | `cache.py` | Content-addressed local cache for corpus analysis and other expensive stage outputs. | `common`, `test_cache`, `test_cli`, `test_conditions` (+2) |
 | `calibration.py` | Judge calibration against human review: a stratified sample to review twice, then agreement and weighted estimates. | `calibration`, `test_calibration` |
-| `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_calibration`, `test_cli`, `test_docs_consistency`, `test_pdf_markdown` (+7) |
+| `cli.py` | Command-line entry point (`chatbot-eval`): parses arguments, loads settings and dispatches. | `test_calibration`, `test_cli`, `test_docs_consistency`, `test_generator` (+8) |
 | `conditions.py` | Profile-conditioned applicability rules: extracted from document chunks, validated and evaluated in code. | `personal`, `test_conditions` |
 | `config.py` | Settings: a frozen `Settings` dataclass loaded from TOML, with secrets from the environment. | `artifacts`, `cli`, `common`, `convert` (+17) |
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `evaluate`, `evaluator`, `generator` (+12) |
@@ -53,7 +53,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `history.py` | Loaders for earlier run outputs, used for run comparison and prompt revision. | `calibration`, `evaluate`, `generate`, `evaluate` (+1) |
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `documents`, `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
-| `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `review` (+14) |
+| `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `review` (+15) |
 | `judge_prompts.py` | The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. | `evaluator` |
 | `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `insights`, `io`, `metrics` (+5) |
 | `layer_reliability.py` | How far a PDF's text layer can be trusted: a score from signals of broken Hebrew extraction (D101). | `pdf_markdown`, `test_layer_reliability`, `test_pdf_markdown` |
@@ -75,7 +75,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `metrics`, `results_io` |
 | `question_sets.py` | Operations on a set of silver questions: duplicates, anchors, stable ids, merging. | `broad`, `generate`, `generator`, `personal_questions` (+3) |
 | `quotas.py` | Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. | `generator`, `test_generator` |
-| `reground.py` | Repair of reviewed questions: completeness verification and fresh grounding. | `generator` |
+| `reground.py` | Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks. | `generator` |
 | `report.py` | The Hebrew HTML report and the summary file written from judged records. | `evaluate`, `evaluate`, `test_insights`, `test_persona_report` (+1) |
 | `response_errors.py` | Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. | `adapters`, `evaluator`, `llm`, `llm_providers` (+2) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `cli`, `evaluate`, `evaluate`, `test_cli` (+1) |

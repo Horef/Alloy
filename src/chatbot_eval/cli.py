@@ -274,13 +274,14 @@ def build_parser() -> argparse.ArgumentParser:
     reground = commands.add_parser(
         "reground",
         help="Regenerate only the grounding (sources, quotes, reference claims) for human-edited questions against the documents",
-        parents=[_cache_parent()],
+        parents=[_cache_parent(), _concurrency_parent("re-grounded questions")],
     )
     reground.add_argument("--questions", type=Path, required=True, help="Silver CSV/JSONL containing questions to re-ground")
     reground.add_argument("--documents", type=Path, required=True, help="Document root the questions were generated from")
     reground.add_argument("--output", type=Path, default=Path("outputs/questions-regrounded"), help="Destination for the regrounded silver CSV/JSONL")
     reground.add_argument("--all", action="store_true", help="Re-ground every answerable question, not only those marked needs_reground")
-    reground.add_argument("--evidence-limit", type=int, default=12, help="Maximum candidate chunks offered to the model per question")
+    reground.add_argument("--boundary", action="store_true", help="Re-check every abstention question against the whole corpus; one the documents answer becomes an answer task with a grounded reference (D121)")
+    reground.add_argument("--evidence-limit", type=int, default=None, help="Maximum candidate chunks offered to the model per question (default 12; with --boundary, generation.unanswerable_evidence_limit)")
     reground.add_argument(
         "--no-rewrite", action="store_true",
         help="Refuse an answer that cannot be grounded as written instead of rewriting it from the documents",

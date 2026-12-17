@@ -213,7 +213,13 @@ per topic from the same windows, with a mix of three kinds:
 - `out_of_scope`: plausible for this audience but outside the knowledge base.
 
 Without `verify_unanswerable`, "not answerable" is established only against the window's evidence;
-the diagnostics say so (`boundary_evidence_scope = cluster_excerpts`).
+the diagnostics say so (`boundary_evidence_scope = cluster_excerpts`). With it, the candidate's text
+retrieves `unanswerable_evidence_limit` chunks from the whole corpus and the model is asked to answer
+from them, told the kind and abstention answer (`reground.boundary_note`), with verbatim quotes
+(`AnswerabilityCheck`, D121). The earlier bare yes/no check ("related but insufficient evidence means
+false") let through about 35 of 61 corpus D abstention items the chatbot then answered correctly from
+another document, although its own retrieval held that document for 30 of 34. `reground --boundary`
+runs the check on a finished set and turns a validated draft into an answer task.
 
 ## 11.8 User variants
 

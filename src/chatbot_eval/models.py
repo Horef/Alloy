@@ -186,10 +186,17 @@ class RegroundGrounding(BaseModel):
 
 
 class AnswerabilityCheck(BaseModel):
-    """Whether corpus-wide retrieved evidence answers a proposed boundary question."""
+    """Whether corpus-wide retrieved evidence answers a proposed boundary question, with the answer it supports.
+
+    The model drafts the answer and quotes it from the evidence (D121): a verdict backed by a draft is easier to get
+    right than a bare yes/no, and `reground --boundary` turns a validated draft into the question's new reference.
+    """
 
     answerable_from_evidence: bool
+    answer: str = ""
+    reference_claims: list[str] = Field(default_factory=list)
     supporting_source_ids: list[str] = Field(default_factory=list)
+    supporting_quotes: list[EvidenceQuote] = Field(default_factory=list)
     reasoning: str = ""
 
 

@@ -7,7 +7,7 @@ corpus-wide boundary) run per candidate. `generate` also produces boundary quest
 (optionally) broad questions. The class is assembled from three mixins that hold the methods which
 extend or repair a reviewed set: `variations.VariationsMixin` (`generate_variations`,
 `regenerate_variations`), `broad.BroadMixin` (`generate_broad`) and `reground.RegroundMixin`
-(`reground_one`, `verify_candidate_completeness`); they use only the base class's model call,
+(`reground_one`, `reground_boundary`, `verify_candidate_completeness`); they use only the base class's model call,
 retriever and duplicate helpers and never import this module. `GenerationOptions` carries the run
 settings. Every rejection is counted by reason in the diagnostics.
 
@@ -61,7 +61,7 @@ from .progress import track
 from .planning import information_units
 from .question_sets import DuplicateIndex, assign_stable_ids, mark_anchors, parents_without_natural
 from .quotas import allocate_graph_quotas, allocate_type_targets, unsupported_types
-from .reground import RegroundMixin
+from .reground import RegroundMixin, boundary_note
 from .retrieval import ChunkRetriever, Embedder, dot, embed_with_retry, unit_vector
 from .variations import VariationsMixin
 from .wording import DEFAULT_WORDING, Wording
@@ -378,16 +378,34 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
         )
         return grade is not None and grade.claims_correctly_stated >= len(claims)
 
-    def answerable_in_corpus(
+    def boundary_check(
         self, question: str, chunks: list[Chunk], *, evidence_limit: int, tolerate: bool, rejected: Counter,
-    ) -> bool:
-        """Corpus-wide absence check for a boundary question against retrieved evidence."""
+        note: str = "",
+    ) -> tuple[AnswerabilityCheck | None, dict[str, Chunk]]:
+        """The corpus-wide absence check of a boundary question, and the evidence it read (by id).
+
+        The model tries to answer the question from evidence retrieved from the whole corpus by the question text and
+        returns its quoted draft (D121); ``note`` is what the question's author believed is missing. ``None`` when there
+        is no evidence or the call failed with ``tolerate``.
+        """
         evidence = renderable_chunks(self._retriever(chunks).rank(question, evidence_limit))
         if not evidence:
-            return False
+            return None, {}
         check = self._call(
-            UNANSWERABLE_CHECK_PROMPT.format(question=question, evidence=render_chunks(evidence)),
+            UNANSWERABLE_CHECK_PROMPT.format(
+                question=question, boundary_note=note.strip() or "(none)", evidence=render_chunks(evidence),
+            ),
             AnswerabilityCheck, rejected=rejected, tolerate=tolerate,
+        )
+        return check, {chunk.id: chunk for chunk in evidence}
+
+    def answerable_in_corpus(
+        self, question: str, chunks: list[Chunk], *, evidence_limit: int, tolerate: bool, rejected: Counter,
+        note: str = "",
+    ) -> bool:
+        """Corpus-wide absence check for a boundary question: True when the model finds the evidence answers it."""
+        check, _ = self.boundary_check(
+            question, chunks, evidence_limit=evidence_limit, tolerate=tolerate, rejected=rejected, note=note,
         )
         return check is not None and check.answerable_from_evidence
 
@@ -536,9 +554,9 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                 semantic_duplicate_threshold=options.semantic_duplicate_threshold,
                 continue_on_call_failure=options.continue_on_call_failure,
                 mode=options.mode,
-                boundary_check=(lambda text: self.answerable_in_corpus(
+                boundary_check=(lambda text, parent: self.answerable_in_corpus(
                     text, chunks, evidence_limit=options.unanswerable_evidence_limit,
-                    tolerate=options.continue_on_call_failure, rejected=rejected,
+                    tolerate=options.continue_on_call_failure, rejected=rejected, note=boundary_note(parent),
                 )) if options.verify_unanswerable else None,
                 wording=options.wording,
             )
@@ -756,7 +774,7 @@ class SilverSetGenerator(VariationsMixin, BroadMixin, RegroundMixin):
                 return None
             if options.verify_unanswerable and self.answerable_in_corpus(
                 candidate.question, chunks, evidence_limit=options.unanswerable_evidence_limit,
-                tolerate=options.continue_on_call_failure, rejected=result.rejected,
+                tolerate=options.continue_on_call_failure, rejected=result.rejected, note=boundary_note(candidate),
             ):
                 reject("boundary_answerable_in_corpus", candidate.question)
                 return None
