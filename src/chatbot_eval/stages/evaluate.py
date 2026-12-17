@@ -16,7 +16,8 @@ from pathlib import Path
 
 from ..adapters import ChatbotAdapter
 from ..artifacts import (
-    EvaluationCheckpoint, RunManifest, atomic_write_text, evaluation_fingerprint, file_sha256, input_inventory,
+    LEGACY_IGNORED_ROW_METADATA, EvaluationCheckpoint, RunManifest, atomic_write_text, evaluation_fingerprint, file_sha256,
+    input_inventory,
 )
 from ..config import Settings
 from ..contracts import model_identity, records_hash
@@ -154,7 +155,8 @@ def make_evaluator(adapter: ChatbotAdapter, llm, settings, judge_kb: PassageLook
 def checkpointed_evaluation(
     options, items, evaluator: Evaluator, *, premade: bool, contract: dict,
 ):
-    """Evaluate ``items`` through a checkpoint; ``options`` has `output`, `checkpoint`, `resume` and `retry_errors`."""
+    """Evaluate ``items`` through a checkpoint; ``options`` has `output`, `checkpoint`, `resume`, `retry_errors` and
+    optionally `rejudge_changed`."""
     run_signature = hashlib.sha256(
         json.dumps(contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -168,8 +170,16 @@ def checkpointed_evaluation(
         resume=options.resume,
         run_signature=run_signature,
         rows={question.id: (question, result if premade else None) for question, result in items},
+        rejudge_changed=getattr(options, "rejudge_changed", False),
+        legacy_fingerprints={
+            question.id: evaluation_fingerprint(
+                question, result, contract=contract, ignored_metadata=LEGACY_IGNORED_ROW_METADATA)
+            for question, result in items
+        } if premade else None,
     )
     completed = checkpoint.load() if options.resume else {}
+    if checkpoint.changed:
+        logger.info("evaluation_rejudge_changed count=%d", len(checkpoint.changed))
     judge_retries = []
     if options.retry_errors:
         retry_ids = {
@@ -232,6 +242,7 @@ class EvaluateFileRequest(CachedRequest):
     compare_with: Path | None = None
     soft_compare: bool = False
     retry_errors: bool = False
+    rejudge_changed: bool = False  # with resume: judge rows whose question or answer changed again (D122)
     max_concurrency: int | None = None
     documents: Path | None = None  # the corpus the questions were generated from: the judge reads full source chunks
     judge_samples: int | None = None
@@ -299,6 +310,7 @@ def _evaluate_file(request: EvaluateFileRequest, settings: Settings) -> Evaluate
             "sheet": request.sheet, "infer_topics": request.infer_topics, "import_diagnostics": import_diagnostics.as_dict(),
             "generate_insights": request.generate_insights, "resume": request.resume, "strict": request.strict,
             "compare_with": bool(request.compare_with), "soft_compare": request.soft_compare, "retry_errors": request.retry_errors,
+            "rejudge_changed": request.rejudge_changed,
             "max_concurrency": concurrency,
         },
     ) as manifest:

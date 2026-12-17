@@ -194,6 +194,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--approved-only", action="store_true")
     evaluate.add_argument("--generate-insights", action="store_true", help="Generate an optional Hebrew cross-result insights block")
     evaluate.add_argument("--retry-errors", action="store_true", help="Retry checkpointed chatbot/judge errors while preserving successes")
+    evaluate.add_argument("--rejudge-changed", action="store_true", help="With --resume, evaluate again the questions that changed since the checkpoint instead of failing")
     evaluate.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
     evaluate.add_argument("--judge-samples", type=int, help="Judge samples for uncertain rows (the first judge plus N-1 more, whose contradicted claims are united and checked once; 1 turns the extra samples off); default is config evaluation.judge_samples")
     evaluate.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How a personal question's profile reaches the chatbot: a separate request property (user_line, needs --user-line-field), a preamble in the question (prompt_prefix), or not at all (none, the control); required when the set has personal questions")
@@ -215,6 +216,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_file.add_argument("--generate-insights", action="store_true", help="Generate an optional Hebrew cross-result insights block")
     evaluate_file.add_argument("--strict", action="store_true", help="Fail if any imported row is invalid or skipped")
     evaluate_file.add_argument("--retry-errors", action="store_true", help="Retry checkpointed judge errors while preserving other rows")
+    evaluate_file.add_argument("--rejudge-changed", action="store_true", help="With --resume, judge again the rows whose question or answer changed since the checkpoint instead of failing")
     evaluate_file.add_argument("--documents", type=Path, help="Document root the questions were generated from; the judge then reads full source chunks and knowledge-base passages instead of 500-character excerpts")
     evaluate_file.add_argument("--judge-samples", type=int, help="Judge samples for uncertain rows (the first judge plus N-1 more, whose contradicted claims are united and checked once; 1 turns the extra samples off); default is config evaluation.judge_samples")
     evaluate_file.add_argument("--persona-delivery", choices=PERSONA_DELIVERIES, help="How the file's personal questions reached the chatbot, for rows with no persona_delivery column value (prompt_prefix, user_line or none); required when such rows exist")
@@ -378,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if getattr(args, "retry_errors", False) and not args.resume:
         raise ValueError("--retry-errors requires --resume")
+    if getattr(args, "rejudge_changed", False) and not args.resume:
+        raise ValueError("--rejudge-changed requires --resume")
     if args.command == "generate" and args.resume and args.refresh_cache:
         raise ValueError("generate --resume cannot be combined with --refresh-cache; start a fresh run instead")
     command = COMMANDS[args.command]

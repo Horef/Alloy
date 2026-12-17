@@ -95,6 +95,7 @@ def _evaluate_live(args, settings) -> int:
             "context_field": args.context_field, "approved_only": args.approved_only,
             "generate_insights": args.generate_insights, "resume": args.resume,
             "compare_with": bool(args.compare_with), "soft_compare": args.soft_compare, "retry_errors": args.retry_errors,
+            "rejudge_changed": args.rejudge_changed,
             "max_concurrency": concurrency,
             "persona_delivery": args.persona_delivery, "user_line_field": args.user_line_field,
         },

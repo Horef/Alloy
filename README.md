@@ -1155,8 +1155,8 @@ come from several files), no `boundary_kind`, `review_status=pending`, and the a
 `answerable_but_<reason>` when the model found an answer that does not validate, `no_evidence_or_check_failed`),
 lists the ids per outcome, and lists question/variant pairs that got different verdicts
 (`family_disagreements`) for a reviewer to settle. To re-judge saved answers with the corrected labels, rebuild
-the `evaluate-file` input from the new set and run it with `--resume` on a copy of the old checkpoint: only rows
-whose question changed are judged again. A `run_manifest.json`
+the `evaluate-file` input from the new set and run it with `--resume --rejudge-changed` on a copy of the old
+checkpoint: only rows whose question changed are judged again. A `run_manifest.json`
 records how many were regrounded, which were rewritten (`rewritten`, `rewritten_ids`), how many failed, and why. Questions that could not be regrounded
 keep their `needs_reground` status so they remain visible.
 
@@ -1256,6 +1256,7 @@ Nested response fields use dotted paths. For `{"data":{"message":{"answer":"..."
 | `--compare-with PATH` | unset | Previous Alloy output directory or `evaluation_details.jsonl`; adds aggregate and matched-question comparison to the report. |
 | `--soft-compare` | off | Show approximate deltas on matched questions even when the benchmark or evaluation contract changed. Warnings still appear but are framed as informational. Requires `--compare-with`. |
 | `--retry-errors` | off | With `--resume`, retry prior `chatbot_error` and `judge_error` rows while preserving successful rows. |
+| `--rejudge-changed` | off | With `--resume`, evaluate again the questions whose input changed since the checkpoint (a reviewed or relabelled question) instead of failing the resume; the rest are kept (D122). A changed evaluation contract still fails. |
 | `--max-concurrency N` | `evaluation.max_concurrency` (`1`) | Opt-in concurrent chatbot/judge workers; output order remains the question-file order. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
 | `--judge-samples N` | config value (`2`) | Override `evaluation.judge_samples`: judge uncertain rows N times in all (1 to 10) and check the union of the claims once; `1` makes no extra sample. |
@@ -1350,6 +1351,7 @@ Explicit mappings are recommended for stable production jobs.
 | `--compare-with PATH` | unset | Previous Alloy output directory or `evaluation_details.jsonl`; adds comparison to the report. Questions of a run made before D33 (ids `ROW00042`) are paired with the same question text in the new run. |
 | `--soft-compare` | off | Show approximate deltas on matched questions even when the benchmark or evaluation contract changed. Warnings still appear but are framed as informational. Requires `--compare-with`. |
 | `--retry-errors` | off | With `--resume`, retry prior judge errors while preserving imported chatbot errors and successful rows. |
+| `--rejudge-changed` | off | With `--resume`, judge again the rows whose question or answer changed since the checkpoint (for example after `review-merge` or `reground --boundary`) instead of failing the resume; unchanged rows are kept (D122). A row read from a renamed file is not a changed row. |
 | `--max-concurrency N` | `evaluation.max_concurrency` (`1`) | Opt-in concurrent judge workers; final row order remains stable. |
 | `--documents DIR` | off | Document root the questions were generated from. The judge then reads full source chunks (not the stored 500-character excerpts) and `evaluation.judge_kb_passages` knowledge-base passages retrieved for each question and answer, so true added details can be verified. Must be outside `--output`; the chunking uses `generation.chunk_chars` and `chunk_overlap_chars`. |
 | `--judge-samples N` | config value (`2`) | Override `evaluation.judge_samples`: judge uncertain rows N times in all (1 to 10) and check the union of the claims once; `1` makes no extra sample. |

@@ -24,7 +24,7 @@ Part of the Alloy design reference; index and invariants in [../ARCHITECTURE.md]
   punctuation and spacing ignored), so a row added or reordered in a re-export keeps every other row's
   id. Identical question texts in one file get `-2`, `-3`... in file order. The file position stays in
   `result.metadata["source_row"]` (and `original_id`, `id_source` say where the id came from), and a
-  premade row's resume fingerprint ignores `source_row`. Before D33 ids were `ROW<position>`:
+  premade row's resume fingerprint ignores `source_row` (and, since D122, the file and sheet name). Before D33 ids were `ROW<position>`:
   `--resume` re-attaches such checkpoint records to the current row with the same question text,
   answer and fields (and to no other), and `--compare-with` pairs an unmatched `ROW...` id with the
   other run's unmatched question of the same text (`comparison.matched_by_question_text`). The
@@ -240,4 +240,8 @@ hash of the knowledge base given with `--documents`), and for live runs the endp
 deadline, and pacing settings, deployment ID, and concurrency. Each premade row's fingerprint covers
 only that row, so fixing one bad row in the source file does not invalidate the others. `--resume` rejects a checkpoint from a different
 contract instead of mixing results; `--retry-errors` re-runs only infrastructure and judge errors
-(judge-only retries reuse the saved chatbot answer).
+(judge-only retries reuse the saved chatbot answer). A row whose input changed (a reviewed or relabelled
+question, another answer) fails the resume unless `--rejudge-changed` is given, which judges those rows again
+and keeps the rest (D122); a changed contract still fails. The row fingerprint ignores where the row was read
+from (`source_row`, `source_file`, `source_sheet`), so the same rows in a renamed export resume; checkpoints
+written before D122 stored the form with the file name and are accepted in that form too.

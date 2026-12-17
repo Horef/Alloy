@@ -231,3 +231,36 @@ def test_resume_of_a_row_position_checkpoint_matches_rows_by_question_text(tmp_p
         EvaluationCheckpoint(
             path, {key: evaluation_fingerprint(*pair) for key, pair in items.items()}, resume=True, run_signature="t", rows=items,
         ).load()
+
+
+def test_rejudge_changed_leaves_changed_rows_out_and_lists_them_but_a_changed_contract_still_fails(tmp_path):
+    same, edited = _record(), _record().model_copy(deep=True)
+    edited.question.id = edited.result.question_id = "Q2"
+    path = tmp_path / "checkpoint.jsonl"
+    prints = {"Q1": evaluation_fingerprint(same.question), "Q2": evaluation_fingerprint(edited.question)}
+    writer = EvaluationCheckpoint(path, prints, resume=False, run_signature="v1")
+    writer.append(same)
+    writer.append(edited)
+    now = {**prints, "Q2": "the question was relabelled"}
+    with pytest.raises(ValueError, match="--rejudge-changed"):
+        EvaluationCheckpoint(path, now, resume=True, run_signature="v1").load()
+    checkpoint = EvaluationCheckpoint(path, now, resume=True, run_signature="v1", rejudge_changed=True)
+    assert list(checkpoint.load()) == ["Q1"] and checkpoint.changed == ["Q2"]
+    with pytest.raises(ValueError, match="contract mismatch"):
+        EvaluationCheckpoint(path, now, resume=True, run_signature="v2", rejudge_changed=True).load()
+
+
+def test_a_premade_row_is_the_same_row_in_a_renamed_file_and_old_checkpoints_still_match(tmp_path):
+    from chatbot_eval.artifacts import LEGACY_IGNORED_ROW_METADATA
+    record = _record()
+    result = ChatbotResult(question_id="Q1", answer="תשובה", metadata={"source_file": "a.jsonl", "source_row": 2})
+    renamed = result.model_copy(update={"metadata": {"source_file": "b.jsonl", "source_sheet": "x", "source_row": 9}})
+    assert evaluation_fingerprint(record.question, result) == evaluation_fingerprint(record.question, renamed)
+    # A checkpoint written before the file name was ignored stored the legacy form; it is still accepted.
+    legacy = evaluation_fingerprint(record.question, result, ignored_metadata=LEGACY_IGNORED_ROW_METADATA)
+    assert legacy != evaluation_fingerprint(record.question, result)
+    path = tmp_path / "checkpoint.jsonl"
+    EvaluationCheckpoint(path, {"Q1": legacy}, resume=False).append(record)
+    loaded = EvaluationCheckpoint(path, {"Q1": evaluation_fingerprint(record.question, result)}, resume=True,
+                                  legacy_fingerprints={"Q1": legacy}).load()
+    assert list(loaded) == ["Q1"]

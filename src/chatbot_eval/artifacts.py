@@ -68,17 +68,26 @@ def input_inventory(paths: list[Path]) -> list[dict[str, Any]]:
     return inventory
 
 
+# Metadata of a premade row that does not make it another row: where in which file it was read from.
+IGNORED_ROW_METADATA = frozenset({"source_row", "source_file", "source_sheet"})
+LEGACY_IGNORED_ROW_METADATA = frozenset({"source_row"})
+
+
 def evaluation_fingerprint(
     question: SilverQuestion,
     result: ChatbotResult | None = None,
     *,
     contract: dict[str, Any] | None = None,
+    ignored_metadata: frozenset[str] = IGNORED_ROW_METADATA,
 ) -> str:
+    """The input identity of one evaluated row; ``ignored_metadata=LEGACY_IGNORED_ROW_METADATA`` gives the form that
+    checkpoints written before D122 stored (with the file name), which `EvaluationCheckpoint` still accepts."""
     value: dict[str, Any] = {"question": question.model_dump(mode="json")}
     if result is not None:
         premade = result.model_dump(mode="json")
-        # The row's position moves when rows are added above it; it is not part of the row's identity.
-        premade["metadata"] = {key: item for key, item in premade["metadata"].items() if key != "source_row"}
+        # The row's position moves when rows are added above it, and a re-exported file gets another name or sheet;
+        # neither is part of the row's identity (D33, D122).
+        premade["metadata"] = {key: item for key, item in premade["metadata"].items() if key not in ignored_metadata}
         value["premade_result"] = premade
     if contract is not None:
         value["evaluation_contract"] = contract
@@ -148,15 +157,21 @@ def _row_identity(question: SilverQuestion, result: ChatbotResult | None) -> str
 class EvaluationCheckpoint:
     def __init__(
         self, path: Path, fingerprints: dict[str, str], *, resume: bool, run_signature: str = "",
-        rows: dict[str, tuple[SilverQuestion, ChatbotResult | None]] | None = None,
+        rows: dict[str, tuple[SilverQuestion, ChatbotResult | None]] | None = None, rejudge_changed: bool = False,
+        legacy_fingerprints: dict[str, str] | None = None,
     ):
         """``rows`` (current id -> question and premade answer) lets `load` recognise records saved with
         row-position ids (``ROW00042``): they are re-attached to the current row with the same
-        question text, answer and fields, and to no other."""
+        question text, answer and fields, and to no other. With ``rejudge_changed`` a record whose row changed
+        (a reviewed question, a relabelled abstention) is left out of `load` and listed in ``changed`` so it is
+        judged again, instead of failing the whole resume (D122); a changed evaluation contract still fails."""
         self.path = path
         self.fingerprints = fingerprints
         self.run_signature = run_signature
         self._rows = rows or {}
+        self.rejudge_changed = rejudge_changed
+        self.legacy_fingerprints = legacy_fingerprints or {}
+        self.changed: list[str] = []
         self._write_lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not resume:
@@ -177,11 +192,18 @@ class EvaluationCheckpoint:
             legacy = None if identifier in self.fingerprints else self._legacy_row(record)
             if identifier not in self.fingerprints and legacy is None:
                 raise ValueError(f"Checkpoint contains question {identifier!r}, which is not in the current input")
-            if legacy is None and fingerprint != self.fingerprints[identifier]:
-                raise ValueError(f"Checkpoint input mismatch for question {identifier!r}; start a new run")
             if saved_signature != self.run_signature:
                 raise ValueError(
                     "Checkpoint evaluation contract mismatch; the model, prompt, endpoint, or relevant settings changed"
+                )
+            if legacy is None and fingerprint not in {self.fingerprints[identifier], self.legacy_fingerprints.get(identifier)}:
+                if self.rejudge_changed:
+                    self.changed.append(identifier)
+                    completed.pop(identifier, None)
+                    continue
+                raise ValueError(
+                    f"Checkpoint input mismatch for question {identifier!r}; start a new run, or pass --rejudge-changed "
+                    "to judge the changed rows again"
                 )
             if legacy is not None:
                 identifier = self._rebind(record, legacy)

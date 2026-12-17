@@ -673,3 +673,23 @@ def test_evaluate_file_insights_run_on_the_insights_model_and_record_it(world, m
     result = run_evaluate_file(request, settings, world.events.append)
     assert models == ["m-strong#thinking=high"]
     assert result.insights_status["model"] == "m-strong#thinking=high"  # recorded even when the call fails
+
+
+def test_evaluate_file_rejudges_only_the_changed_rows_and_a_renamed_file_keeps_its_checkpoint(world):
+    first = world.tmp / "first.csv"
+    first.write_text("id,question,expected_answer,answer\nA,מה המענק?,מענק חודשי,המענק חודשי\nB,מה השכר?,שכר בסיס,שכר בסיס\n",
+                     encoding="utf-8")
+    output = world.tmp / "rj"
+    run_evaluate_file(EvaluateFileRequest(results=first, output=output, config_dir=world.tmp), world.settings)
+    judged = world.router.schemas.count("JudgeResponse")
+    renamed = world.tmp / "renamed.csv"  # the same rows in a file with another name: nothing is judged again
+    renamed.write_text(first.read_text(encoding="utf-8"), encoding="utf-8")
+    again = run_evaluate_file(EvaluateFileRequest(results=renamed, output=output, config_dir=world.tmp, resume=True), world.settings)
+    assert world.router.schemas.count("JudgeResponse") == judged and again.record_count == 2
+    edited = world.tmp / "edited.csv"  # row B's reference changed (as a relabel or a review edit does)
+    edited.write_text(first.read_text(encoding="utf-8").replace("שכר בסיס,שכר", "שכר בסיס ותוספות,שכר"), encoding="utf-8")
+    with pytest.raises(ValueError, match="--rejudge-changed"):
+        run_evaluate_file(EvaluateFileRequest(results=edited, output=output, config_dir=world.tmp, resume=True), world.settings)
+    run_evaluate_file(EvaluateFileRequest(results=edited, output=output, config_dir=world.tmp, resume=True,
+                                          rejudge_changed=True), world.settings)
+    assert world.router.schemas.count("JudgeResponse") - judged in {1, 2}  # row B only (plus a possible extra sample)
