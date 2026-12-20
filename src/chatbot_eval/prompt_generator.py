@@ -22,7 +22,7 @@ from .models import EvaluationInsights, EvaluationRecord, Outcome, PromptPackage
 from .metrics import build_summary
 from .response_errors import placeholder_error
 from .wording import DEFAULT_WORDING
-from .prompt_policy import POLICY_VERSION, assemble_prompt, response_policy, strip_policy
+from .prompt_policy import POLICY_VERSION, assemble_prompt, referral_block, response_policy, strip_policy
 
 logger = logging.getLogger(__name__)
 
@@ -321,9 +321,12 @@ class SystemPromptGenerator:
         evaluation_context_chars: int = 60_000, auxiliary_context_chars: int = 30_000,
         instruction_profile: str = "guided", answer_policy: str = "balanced",
         placeholder_answers: tuple[str, ...] = DEFAULT_WORDING.placeholder_answers,
+        decisions: tuple[str, ...] = (), referrals: tuple[str, ...] = (),
     ):
         self.llm, self.model = llm, model
         self.placeholder_answers = placeholder_answers
+        self.decisions = tuple(text.strip() for text in decisions if text.strip())
+        self.referrals = tuple(text.strip() for text in referrals if text.strip())
         self.document_context_chars = document_context_chars
         self.evaluation_context_chars = evaluation_context_chars
         self.auxiliary_context_chars = auxiliary_context_chars
@@ -343,7 +346,9 @@ class SystemPromptGenerator:
     ) -> PromptPackage:
         configuration = json.dumps(
             {"assistant_name": assistant_name, "audience": audience, "response_language": "Hebrew",
-             "instruction_profile": self.instruction_profile, "answer_policy": self.answer_policy},
+             "instruction_profile": self.instruction_profile, "answer_policy": self.answer_policy,
+             **({"manager_decisions": list(self.decisions)} if self.decisions else {}),
+             **({"emergency_referrals_assembled_by_code": True} if self.referrals else {})},
             ensure_ascii=False,
         )
         topic_data = json.dumps([topic.model_dump() for topic in topics], ensure_ascii=False)
@@ -369,6 +374,12 @@ class SystemPromptGenerator:
                 evaluation_insights=insights_context,
             )
         generation_prompt += "\n\nFIXED RESPONSE POLICY (will be assembled by code; do not repeat it):\n" + response_policy(self.instruction_profile, self.answer_policy)
+        if self.decisions:
+            generation_prompt += ("\nMANAGER DECISIONS (in CHATBOT CONFIGURATION) are authoritative: apply them in the prompt and do "
+                                  "not list them in assumptions_requiring_review.")
+        if self.referrals:
+            generation_prompt += ("\nEmergency referral lines with contact details are appended by code after your text; "
+                                  "never write phone numbers or contacts for distress or harm situations yourself.")
         generation_prompt += "\nProduce compatible domain/role/tone guidance. Use concrete failure patterns, not stronger adjectives. Missing runtime context is unknown telemetry, not proven failed retrieval. Reference evidence is not runtime context. Truncated/omitted content cannot prove absence. Do not copy benchmark facts or examples into operational policy."
         # In improvement mode the validator requires these structured fields, but Pydantic marks
         # them optional (they carry list defaults), so the model is free to omit them. Promote them
@@ -383,11 +394,11 @@ class SystemPromptGenerator:
         )
         _populate_legacy_review_fields(package)
         package.system_prompt_hebrew = assemble_prompt(
-            package.system_prompt_hebrew, self.instruction_profile, self.answer_policy,
+            package.system_prompt_hebrew, self.instruction_profile, self.answer_policy, self.referrals,
         )
         failures = validate_prompt_package(
             package, assistant_name, improvement_mode=improvement_mode,
-            valid_evidence_ids=evidence_ids,
+            valid_evidence_ids=evidence_ids, referrals=self.referrals,
         )
         if failures:
             logger.warning("system_prompt_validation_repair failures=%s", failures)
@@ -413,11 +424,11 @@ class SystemPromptGenerator:
             _carry_forward_review_fields(package, pre_repair)
             _populate_legacy_review_fields(package)
             package.system_prompt_hebrew = assemble_prompt(
-                package.system_prompt_hebrew, self.instruction_profile, self.answer_policy,
+                package.system_prompt_hebrew, self.instruction_profile, self.answer_policy, self.referrals,
             )
             failures = validate_prompt_package(
                 package, assistant_name, improvement_mode=improvement_mode,
-                valid_evidence_ids=evidence_ids,
+                valid_evidence_ids=evidence_ids, referrals=self.referrals,
             )
         if failures:
             raise ValueError("Generated prompt package failed deterministic validation: " + "; ".join(failures))
@@ -499,6 +510,7 @@ def validate_prompt_package(
     *,
     improvement_mode: bool = False,
     valid_evidence_ids: set[str] | None = None,
+    referrals: tuple[str, ...] | list[str] = (),
 ) -> list[str]:
     failures: list[str] = []
     prompt = package.system_prompt_hebrew
@@ -506,10 +518,11 @@ def validate_prompt_package(
     # response policy, so check that it is intact and judge the model-written domain text on its own.
     domain = strip_policy(prompt)
     if not any(
-        prompt == assemble_prompt(domain, profile, policy)
+        prompt == assemble_prompt(domain, profile, policy, referrals)
         for profile in ("guided", "compact") for policy in ("balanced", "conservative")
     ):
-        failures.append("system prompt must start with exactly one intact Alloy response policy block")
+        failures.append("system prompt must start with exactly one intact Alloy response policy block"
+                        + (" and end with the intact emergency-referral block" if referral_block(referrals) else ""))
     hebrew_count = sum("\u0590" <= character <= "\u05ff" for character in domain)
     if hebrew_count < 80 or hebrew_count / max(1, len(domain)) < 0.25:
         failures.append("system prompt domain guidance must be substantially Hebrew")

@@ -265,3 +265,27 @@ def test_prompt_validation_judges_model_text_not_the_assembled_policy():
     assert any("response policy block" in failure for failure in validate_prompt_package(package, "תומי"))
     package.system_prompt_hebrew = assemble_prompt(domain, "compact", "conservative")
     assert validate_prompt_package(package, "תומי") == []
+
+
+def test_owner_decisions_reach_the_generator_and_referrals_are_appended_verbatim_and_checked():
+    llm = FakeLLM()
+    chunks = [Chunk("policy.md#chunk-1", "policy.md", "document", "מידע על תנאי שירות והגשת בקשה")]
+    topics = [TopicCandidate(name="תנאי שירות", description="d", importance=5, source_ids=["policy.md#chunk-1"])]
+    referrals = ("מצוקה נפשית: מוקד לדוגמה 0000",)
+    package = SystemPromptGenerator(llm, "m", decisions=("הפניה: לנציג בלבד",), referrals=referrals).generate(
+        chunks, topics, assistant_name="תומי", audience="מפקדים")
+    assert "הפניה: לנציג בלבד" in llm.prompt and "MANAGER DECISIONS" in llm.prompt and "never write phone numbers" in llm.prompt
+    prompt = package.system_prompt_hebrew
+    assert prompt.rstrip().endswith("<!-- End Alloy emergency referrals -->") and "- מצוקה נפשית: מוקד לדוגמה 0000" in prompt
+    assert validate_prompt_package(package, "תומי", referrals=referrals) == []
+    edited = package.model_copy(update={"system_prompt_hebrew": prompt.replace("0000", "1111")})
+    assert any("emergency-referral" in f for f in validate_prompt_package(edited, "תומי", referrals=referrals))
+    # Without referrals nothing is appended and the configuration does not mention them.
+    plain = SystemPromptGenerator(FakeLLM(), "m").generate(chunks, topics, assistant_name="תומי", audience="מפקדים")
+    assert "emergency referrals" not in plain.system_prompt_hebrew
+
+
+def test_a_current_prompt_loses_its_old_referral_block_before_revision():
+    from chatbot_eval.prompt_policy import referral_block, strip_policy
+    text = assemble_prompt("תומי עונה בעברית.", "guided", "balanced", ("קו סיוע: 1",))
+    assert strip_policy(text) == "תומי עונה בעברית." and referral_block(()) == ""

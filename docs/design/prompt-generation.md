@@ -28,3 +28,10 @@ Key design decisions:
   Hebrew policy) for Hebrew content and the assistant's name. Lists must be distinct and non-empty
   with minimum counts, and evidence IDs must exist. One repair call is made; a package that still
   fails is rejected.
+- **Owner decisions and emergency referrals (D127).** `wording.prompt_decisions` go to the model as
+  authoritative `manager_decisions` in the configuration, so choices the owner made (scope, referral
+  wording, audience) stop coming back as assumptions to review. `wording.emergency_referrals` are exact
+  "situation: contact" lines that `prompt_policy.referral_block` appends after the model's text between
+  their own markers; the model is told never to write such contacts, `strip_policy` removes the block from
+  a current prompt before revision, and validation requires it intact. Both are part of the
+  prompt-package cache key. Empty lists change nothing, so another project sets its own lines or none.

@@ -141,6 +141,7 @@ def _generate_prompt(args, settings) -> int:
             auxiliary_context_chars=settings.prompt_max_auxiliary_chars,
             instruction_profile=profile, answer_policy=answer_policy,
             placeholder_answers=settings.wording.placeholder_answers,
+            decisions=settings.wording.prompt_decisions, referrals=settings.wording.emergency_referrals,
         )
         package = cache.load_prompt_package(
             chunk_key=chunk_key, topics=topics,
@@ -152,6 +153,7 @@ def _generate_prompt(args, settings) -> int:
             evaluation_context_chars=settings.prompt_max_evaluation_chars,
             auxiliary_context_chars=settings.prompt_max_auxiliary_chars,
             instruction_profile=profile, answer_policy=answer_policy,
+            decisions=settings.wording.prompt_decisions, referrals=settings.wording.emergency_referrals,
             implementation_sha256=prompt_generation_fingerprint(),
             generate=lambda: prompt_generator.generate(
                 chunks, topics, assistant_name=assistant_name, audience=audience,

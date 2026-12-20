@@ -8,8 +8,26 @@ START = "<!-- Alloy response policy -->"
 END = "<!-- End Alloy response policy -->"
 
 
+REFERRALS_START = "<!-- Alloy emergency referrals -->"
+REFERRALS_END = "<!-- End Alloy emergency referrals -->"
+
+
 def strip_policy(text: str) -> str:
-    return re.sub(re.escape(START) + r".*?" + re.escape(END), "", text, flags=re.DOTALL).strip()
+    """The text without the code-assembled blocks (the response policy and the emergency referrals)."""
+    for start, end in ((START, END), (REFERRALS_START, REFERRALS_END)):
+        text = re.sub(re.escape(start) + r".*?" + re.escape(end), "", text, flags=re.DOTALL)
+    return text.strip()
+
+
+def referral_block(referrals: tuple[str, ...] | list[str]) -> str:
+    """The fixed emergency-referral block (D127) from `wording.emergency_referrals`; empty when there are none."""
+    lines = [line.strip() for line in referrals if line.strip()]
+    if not lines:
+        return ""
+    body = ("פניות חירום — כלל מחייב: כאשר המשתמש מתאר את אחד המצבים הבאים, כלול בתחילת תשובתך את שורת הפנייה "
+            "המתאימה מילה במילה, גם אם השאלה עוסקת בנושא אחר. אל תשנה את פרטי הקשר ואל תוסיף פרטי קשר אחרים.\n"
+            + "\n".join(f"- {line}" for line in lines))
+    return f"{REFERRALS_START}\n{body}\n{REFERRALS_END}"
 
 
 def response_policy(profile: str, answer_policy: str) -> str:
@@ -40,5 +58,6 @@ def response_policy(profile: str, answer_policy: str) -> str:
     return f"{START}\n{core}\n{END}"
 
 
-def assemble_prompt(text: str, profile: str, answer_policy: str) -> str:
-    return response_policy(profile, answer_policy) + "\n\n" + strip_policy(text)
+def assemble_prompt(text: str, profile: str, answer_policy: str, referrals: tuple[str, ...] | list[str] = ()) -> str:
+    block = referral_block(referrals)
+    return response_policy(profile, answer_policy) + "\n\n" + strip_policy(text) + (f"\n\n{block}" if block else "")

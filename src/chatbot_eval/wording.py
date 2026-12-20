@@ -60,6 +60,12 @@ class Wording:
     persona_prefix: str = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {question}"
     assistant_name: str = "העוזר הדיגיטלי"
     audience: str = "משתמשי הארגון"
+    # Owner decisions for `generate-prompt`, authoritative for the generator (scope, referral wording, audience...);
+    # empty: the generator lists such choices as assumptions to review (D127).
+    prompt_decisions: tuple[str, ...] = ()
+    # Exact lines code appends to a generated prompt as a fixed block, one per sensitive situation with its contact
+    # ("מצוקה נפשית: ..."); never written by the model. Empty: no block (D127).
+    emergency_referrals: tuple[str, ...] = ()
     # How a rule condition reads in a "does not apply" reason (D104). Placeholders: {label} the field's name, {value}
     # the one value, {values} a list written "a, b or c". `date_cond_*` apply to date fields, the rest to everything else.
     cond_eq: str = "{label}: {value}"

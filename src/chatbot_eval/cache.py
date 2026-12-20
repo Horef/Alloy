@@ -585,6 +585,7 @@ class CorpusAnalysisCache:
         implementation_sha256: str,
         generate: Callable[[], PromptPackage],
         instruction_profile: str = "guided", answer_policy: str = "balanced",
+        decisions: tuple[str, ...] = (), referrals: tuple[str, ...] = (),
     ) -> PromptPackage:
         key = json_hash({
             "schema_version": CACHE_SCHEMA_VERSION,
@@ -599,6 +600,9 @@ class CorpusAnalysisCache:
             "previous_insights": previous_insights.model_dump(mode="json") if previous_insights else None,
             "current_prompt_sha256": json_hash(current_prompt),
             "instruction_profile": instruction_profile, "answer_policy": answer_policy,
+            # Owner decisions and referral lines change the package (D127); absent keys keep earlier entries valid.
+            **({"decisions": list(decisions)} if decisions else {}),
+            **({"referrals": list(referrals)} if referrals else {}),
             "model": model, "model_identity": self.model_identity,
             "transport": transport,
             "document_context_chars": document_context_chars,

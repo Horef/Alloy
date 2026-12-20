@@ -246,6 +246,10 @@ persona_prefix = "פרטי המשתמש ששואל: {user_info}\n\nהשאלה: {
 # Defaults of generate-prompt's --assistant-name and --audience.
 assistant_name = "העוזר הדיגיטלי"
 audience = "משתמשי הארגון"
+# Owner decisions generate-prompt applies as authoritative (D127), e.g. ["היקף: כל המסמכים במאגר"].
+prompt_decisions = []
+# Exact "situation: contact" lines code appends to the generated prompt (D127); verify every number before use.
+emergency_referrals = []
 # How a rule condition reads in the "does not apply" reason of a personal question (D104): {label} the field's name,
 # {value} its value, {values} a list written "a, b or c"; date_cond_* are used for date fields.
 cond_eq = "{label}: {value}"
