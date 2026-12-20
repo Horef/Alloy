@@ -303,7 +303,9 @@ it is marked supported and answering and cites a chunk that was actually shown (
 otherwise). A question with fewer than `broad_min_key_points` such points is rejected, and so is one that
 names an area no kept point covers (`broad_question_area_uncovered`): a reference without that area would
 score a complete answer as off-topic. The corpus D audit found 10 of 87 broad references about other parts
-of the topic than the question asked.
+of the topic than the question asked. When repairing a question already asked (`reground --question-fit`), points
+cite the retrieved chunks themselves, the check always sees them, and an uncovered named area becomes a sentence
+in the reference answer ("... not found in the documents") flagged for review instead of a rejection.
 
 The supported points become the question's `reference_claims`, and their chunks become its
 `sources`. When any point was dropped, the overview `expected_answer` (which may state it) is replaced

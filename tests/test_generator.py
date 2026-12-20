@@ -2173,3 +2173,27 @@ def test_a_broad_refit_retrieves_each_named_area_and_reground_ids_limits_the_run
     assert [p.strip() for p in _AREA_SPLIT.split("מה הכללים לגבי שיער, תספורת, עגילים ופטורים?")] == [
         "מה הכללים לגבי שיער", "תספורת", "עגילים", "ופטורים?"]
     assert _id_list("B1, B2\nB3") == {"B1", "B2", "B3"}
+
+
+def test_a_broad_refit_shows_cited_chunks_to_the_check_and_keeps_an_uncovered_area_as_a_sentence():
+    from chatbot_eval.models import BroadKeyPoint, BroadPointVerdict, BroadSupportCheck, GeneratedBroadQuestion
+    chunks, _ = _broad_corpus()
+    old = SilverQuestion(id="B1", topic="סיוע", question="מה עם מענק, דיור וחניה?", expected_answer="x",
+                         question_form=QuestionForm.BROAD, broad_level="topic", reference_claims=["x"], min_key_points=1)
+    checks = []
+
+    class LLM:
+        def generate(self, prompt, schema, model, **kwargs):
+            if schema is GeneratedBroadQuestion:
+                return GeneratedBroadQuestion(question="q", level="topic", min_key_points=1, expected_answer="מענק ודיור.",
+                                              key_points=[BroadKeyPoint(point="מענק", document_ids=["a.md#chunk-1"]),
+                                                          BroadKeyPoint(point="דיור", document_ids=["b.md#chunk-1"])])
+            checks.append(prompt)
+            return BroadSupportCheck(uncovered_areas=["חניה"], verdicts=[
+                BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"]),
+                BroadPointVerdict(point_id=2, supported=True, answers_question=True, source_ids=["b.md#chunk-1"])])
+
+    updated, reason = SilverSetGenerator(LLM(), "m").refit_broad(old, chunks, min_points=2)
+    assert "a.md#chunk-1" in checks[0] and "b.md#chunk-1" in checks[0]
+    assert reason == "broad_refitted" and updated.expected_answer.endswith("לגבי חניה לא נמצא מידע במסמכים.")
+    assert "not found in the documents; check it" in updated.reviewer_notes

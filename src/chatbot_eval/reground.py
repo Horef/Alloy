@@ -284,12 +284,14 @@ class RegroundMixin:
         if candidate is None:
             return None, "call_failed"
         candidate = candidate.model_copy(update={"question": question.question, "level": question.broad_level or "topic"})
-        refit = self._ground_broad(candidate, map_ids, chunks, question.topic, min_points, rejected, True)
+        refit = self._ground_broad(candidate, map_ids, chunks, question.topic, min_points, rejected, True, allow_uncovered=True)
         if refit is None:
             return None, "refit_rejected:" + ",".join(sorted(rejected)) if rejected else "refit_rejected"
         if refit.reference_claims == question.reference_claims:
             return None, "unchanged"
         note = "question_fit: broad key points rebuilt for the question as written; they were: " + " | ".join(question.reference_claims)
+        if "לא נמצא מידע במסמכים" in refit.expected_answer:
+            note += " | question_fit: an area the question names was not found in the documents; check it"
         return question.model_copy(update={
             "reference_claims": refit.reference_claims, "expected_answer": refit.expected_answer,
             "sources": refit.sources, "question_type": refit.question_type, "min_key_points": refit.min_key_points,

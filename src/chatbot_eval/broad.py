@@ -118,8 +118,12 @@ class BroadMixin:
 
     def _ground_broad(
         self, candidate, ids: dict[str, str], chunks: list[Chunk], topic_name: str, min_points: int,
-        rejected: Counter, tolerate: bool,
+        rejected: Counter, tolerate: bool, allow_uncovered: bool = False,
     ) -> SilverQuestion | None:
+        """Check a broad candidate's key points against the text of what they cite; the supported, answering points
+        become the reference. A key point may cite documents (D01, mapped by ``ids`` to a file) or chunks (a chunk id):
+        cited chunks are always shown to the check. With ``allow_uncovered`` (repairing a question already asked) a
+        named area no point covers is kept as a sentence in the reference answer instead of rejecting the question."""
         def reject(reason: str) -> None:
             with self._lock:
                 rejected[reason] += 1
@@ -135,8 +139,12 @@ class BroadMixin:
             reject("broad_too_few_points")
             return None
         retriever = self._retriever(chunks)
+        by_id = {chunk.id: chunk for chunk in chunks}
+        cited_chunks = {point.strip(): [by_id[d] for d in key_point.document_ids if d in by_id]
+                        for key_point in candidate.key_points for point in [key_point.point]}
         evidence: list[Chunk] = []
         for point, files in points:
+            evidence.extend(chunk for chunk in cited_chunks.get(point, []) if chunk not in evidence)
             related = retriever.rank(point, 2, files)
             related = related or [next(chunk for chunk in chunks if chunk.file in files)]
             evidence.extend(chunk for chunk in related if chunk not in evidence)
@@ -169,7 +177,8 @@ class BroadMixin:
         if len(supported) < min_points:
             reject("broad_too_few_supported_points")
             return None
-        if any(area.strip() for area in check.uncovered_areas):
+        uncovered = [area.strip() for area in check.uncovered_areas if area.strip()]
+        if uncovered and not allow_uncovered:
             # A reference without an area the question names would grade a full answer as off-topic (D126).
             reject("broad_question_area_uncovered")
             return None
@@ -178,7 +187,8 @@ class BroadMixin:
             topic=topic_name or "שאלות כלליות",
             question=candidate.question.strip(),
             # The overview answer may state points that were dropped; rebuild it from the supported ones.
-            expected_answer=(candidate.expected_answer.strip() if len(supported) == len(candidate.key_points) else "") or "; ".join(supported),
+            expected_answer=((candidate.expected_answer.strip() if len(supported) == len(candidate.key_points) else "")
+                             or "; ".join(supported)) + (f" לגבי {', '.join(uncovered)} לא נמצא מידע במסמכים." if uncovered else ""),
             rationale=" ".join(part for part in (candidate.scope.strip(), candidate.rationale.strip()) if part),
             question_type=(
                 QuestionType.CROSS_DOCUMENT if len({chunk.file for chunk in sources}) > 1 else QuestionType.DOCUMENT_WIDE
