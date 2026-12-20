@@ -91,16 +91,58 @@ def _find_tokens(spans: list[tuple[str, int, int]], wanted: list[str], start: in
     return None
 
 
+# Markup inside converted documents (table cell breaks such as <br>) is not text: it is blanked, keeping offsets.
+_MARKUP_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9]{0,8}\s*/?>")
+# Near-verbatim matching (D124): quotes of at least this many tokens may differ from the text in one token per
+# `_NEAR_TOKENS_PER_MISS` (a dropped letter, an expanded abbreviation) and skip up to `_NEAR_MAX_GAP` text tokens at a
+# time (a table cell or page marker between the quoted words).
+_NEAR_MIN_TOKENS = 8
+_NEAR_TOKENS_PER_MISS = 10
+_NEAR_MAX_GAP = 3
+
+
+def _blank_markup(text: str) -> str:
+    return _MARKUP_TAG.sub(lambda match: " " * len(match.group()), text)
+
+
+def _near_tokens(spans: list[tuple[str, int, int]], wanted: list[str], start: int = 0) -> tuple[int, int] | None:
+    """Token range in ``spans`` matching ``wanted`` up to the D124 tolerance, or None."""
+    allowed = max(1, len(wanted) // _NEAR_TOKENS_PER_MISS)
+    tokens = [span[0] for span in spans]
+    for index in range(start, len(tokens)):
+        if tokens[index] not in wanted[:2]:
+            continue
+        position = 0 if tokens[index] == wanted[0] else 1
+        cursor, misses = index, position
+        while position < len(wanted) and cursor < len(tokens) and misses <= allowed:
+            if tokens[cursor] == wanted[position]:
+                position, cursor = position + 1, cursor + 1
+                continue
+            ahead = next((step for step in range(1, _NEAR_MAX_GAP + 1)
+                          if cursor + step < len(tokens) and tokens[cursor + step] == wanted[position]), None)
+            if ahead is not None:
+                cursor += ahead
+            else:
+                misses, position, cursor = misses + 1, position + 1, cursor + 1
+        if position >= len(wanted) and misses <= allowed:
+            return index, max(cursor, index + 1)
+    return None
+
+
 def locate_quote(text: str, quote: str) -> tuple[int, int] | None:
     """Character span of ``quote`` in ``text``, compared token by token without case, niqqud,
-    punctuation or spacing. Parts of the quote separated by an ellipsis must all occur, in order."""
-    fragments = [part.split() for part in (normalize_entity(piece) for piece in _ELLIPSIS.split(quote)) if part]
+    punctuation, spacing or markup tags. Parts of the quote separated by an ellipsis must all occur, in order.
+    A part of 8 or more tokens that has no exact match may match near-verbatim (D124): the span only chooses the
+    passage the second-pass check reads, and that check still decides whether it contradicts the claim."""
+    fragments = [part.split() for part in (normalize_entity(piece) for piece in _ELLIPSIS.split(_blank_markup(quote))) if part]
     if not fragments:
         return None
-    spans = _token_spans(text)
+    spans = _token_spans(_blank_markup(text))
     begin = end = cursor = None
     for wanted in fragments:
         found = _find_tokens(spans, wanted, cursor or 0)
+        if found is None and len(wanted) >= _NEAR_MIN_TOKENS:
+            found = _near_tokens(spans, wanted, cursor or 0)
         if found is None:
             return None
         cursor = found[1]

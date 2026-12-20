@@ -66,8 +66,9 @@ are in `judge_evidence.claim_passage_ids`. Lexical retrieval only, no model call
 **Second pass on contradictions (D19).** The first judge over-reported contradictions (comparing a
 value for one entitlement with another's). After `apply_fixed_claims`, `Evaluator._verify_false_claims`
 checks every claim in `false_claim_details`: `locate_quote` looks for the quote, token by token (the
-retrieval tokenizer: case, niqqud, punctuation and spacing ignored; "..." parts must all occur in
-order), in the reference answer, cited chunks, supporting quotes and retrieved passages. Not found:
+retrieval tokenizer: case, niqqud, punctuation, spacing and markup tags such as `<br>` ignored; "..." parts
+must all occur in order; a part of 8+ tokens may match near-verbatim, one differing token per 10 and gaps of
+up to 3 text tokens, D124), in the reference answer, cited chunks, supporting quotes and retrieved passages. Not found:
 the claim is demoted to unsupported with verdict `quote_not_found` and no call is made. The rest go
 in **one** `VERIFY_PROMPT` call per row with the question, the claims, their quotes and, per quote,
 the block it was found in, windowed to `evaluation.judge_verify_evidence_chars` around the quote.

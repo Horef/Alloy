@@ -1010,3 +1010,17 @@ def test_the_summary_counts_abstentions_given_around_context():
     summary = build_summary([record("Q1", {"response_is_abstention": True}), record("Q2", {"states_requested_info_missing": True}),
                              record("Q3", {})])
     assert summary["abstention_success_count"] == 2 and summary["abstention_with_context_count"] == 1
+
+
+def test_a_quote_is_located_across_table_markup_and_near_verbatim_but_not_when_it_differs_more():
+    from chatbot_eval.evaluator import locate_quote
+    table = "| חייל ששירת ברמ\"פ א'<br>ומעלה וזכאי לתעודת לוחם חוד | 14 ימים (כולל שישי<br>שבת) |"
+    span = locate_quote(table, "חייל ששירת ברמ\"פ א' ומעלה וזכאי לתעודת לוחם חוד | 14 ימים (כולל שישי שבת)")
+    assert span is not None and "14 ימים" in table[span[0]:span[1]]
+    text = ("אין להכניס למחנות צה\"ל חומר משכר ואין להחזיק בחומר כזה במחנה צבאי או בעת שהחייל בתפקיד, "
+            "למעט משקה משכר שניתן כמתנה שמותר לקבלה")
+    one_letter_dropped = text.replace("במחנה צבאי", "במחנה צבא")
+    assert locate_quote(text, one_letter_dropped) is not None
+    # Short quotes stay exact, and a long quote that differs in many tokens is still not found.
+    assert locate_quote(text, "במחנה צבא או") is None
+    assert locate_quote(text, "אין להכניס לבסיסים חומר מסוכן ואין לשמור חומר כזה בבסיס צבאי בשום מקרה") is None
