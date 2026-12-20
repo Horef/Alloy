@@ -431,7 +431,7 @@ def test_revary_regenerates_only_variations(tmp_path, monkeypatch):
         def generate(self, prompt, schema, model, **kwargs):
             return VariationBatch(variations=[
                 GeneratedVariation(source_question_id="Q1", question="ניסוח חדש",
-                                   question_form="natural_user", rationale="r"),
+                                   question_form="natural_user", rationale="r", kept_claim_ids=[1]),
             ])
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")

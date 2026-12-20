@@ -15,6 +15,7 @@ from dataclasses import replace
 from ..artifacts import (
     RunManifest, input_inventory,
 )
+from ..evidence import document_map
 from ..generator import SilverSetGenerator, boundary_note, generation_fingerprint, reground_fingerprint
 from ..history import (
     discover_previous_run, read_current_prompt, read_evaluation_insights,
@@ -249,14 +250,21 @@ def _revary(args, settings) -> int:
 
 
 def _reground(args, settings) -> int:
-    if args.boundary and args.all:
-        raise SystemExit("--boundary and --all select different questions; use one of them.")
+    if sum(map(bool, (args.boundary, args.all, args.question_fit))) > 1:
+        raise SystemExit("--boundary, --question-fit and --all select different questions; use one of them.")
     llm, _ = open_llm(args, settings)
     progress_enabled = progress_on(args, settings)
     all_questions = read_questions(args.questions)
+    by_id = {q.id: q for q in all_questions}
     if args.boundary:
         targets = [q for q in all_questions if q.expected_behavior.value == "abstain"]
         selector = "abstention-task"
+    elif args.question_fit:
+        targets = [q for q in all_questions if q.question_form == QuestionForm.BROAD or (
+            q.expected_behavior.value == "answer" and q.parent_question_id in by_id and (
+                q.question_form == QuestionForm.NATURAL_USER or
+                (q.question_form == QuestionForm.AMBIGUOUS and q.clarification_acceptable)))]
+        selector = "broad or graded variant"
     elif args.all:
         targets = [q for q in all_questions if q.answerable and q.expected_behavior.value == "answer"]
         selector = "answerable answer-task"
@@ -276,7 +284,8 @@ def _reground(args, settings) -> int:
         inputs=[args.questions, args.documents],
         parameters={
             "target_count": len(targets), "total_questions": len(all_questions),
-            "reground_all": args.all, "boundary": args.boundary, "evidence_limit": evidence_limit,
+            "reground_all": args.all, "boundary": args.boundary, "question_fit": args.question_fit,
+            "evidence_limit": evidence_limit,
             "rewrite": not args.no_rewrite, "max_concurrency": concurrency,
             "reground_fingerprint": reground_fingerprint(),
             "cache_enabled": cache.enabled, "refresh_cache": cache.refresh,
@@ -290,7 +299,15 @@ def _reground(args, settings) -> int:
             max_consecutive_call_failures=settings.max_consecutive_call_failures,
         )
 
+        corpus_map, map_ids = "", {}
+        if args.question_fit and any(q.question_form == QuestionForm.BROAD for q in targets):
+            corpus_map, map_ids = document_map(chunks, build_graph_bundle(chunks, cache, settings, llm, progress_enabled))
+
         def one(question: SilverQuestion):
+            if args.question_fit:
+                if question.question_form == QuestionForm.BROAD:
+                    return generator.refit_broad(question, chunks, corpus_map, map_ids, min_points=settings.broad_min_key_points)
+                return generator.refit_variant_claims(question, by_id[question.parent_question_id])
             if args.boundary:
                 return generator.reground_boundary(
                     question, chunks, evidence_limit=evidence_limit, verify=settings.verify_answer_completeness,
@@ -320,17 +337,23 @@ def _reground(args, settings) -> int:
                 if not args.boundary:
                     logger.warning("reground_failed id=%s reason=%s", question.id, reason)
         boundary = _boundary_report(all_questions, outcomes) if args.boundary else {}
+        question_fit = _outcome_report(outcomes) if args.question_fit else {}
         csv_path, jsonl_path = write_questions(merged, args.output)
         manifest.complete(
             question_count=len(merged), regrounded=regrounded_count,
             rewritten=len(rewritten_ids), rewritten_ids=rewritten_ids[:200],
-            failed=len(failures), failures=failures[:50] if not args.boundary else [],
-            boundary=boundary,
+            failed=len(failures), failures=failures[:50] if not (args.boundary or args.question_fit) else [],
+            boundary=boundary, question_fit=question_fit,
             reground_fingerprint=reground_fingerprint(),
             cache=cache.summary(),
             outputs=input_inventory([csv_path, jsonl_path]),
         )
-    if args.boundary:
+    if args.question_fit:
+        print(
+            f"Re-fitted {len(targets)} broad questions and graded variants to their own wording: "
+            f"outcomes {question_fit['outcomes']}.\nSilver CSV: {csv_path}\nProvenance JSONL: {jsonl_path}"
+        )
+    elif args.boundary:
         print(
             f"Re-checked {len(targets)} abstention questions against the whole corpus: "
             f"{boundary['reclassified']} answered by the documents became answer tasks with a grounded reference; "
@@ -356,6 +379,16 @@ def _reground(args, settings) -> int:
     )
     logger.info("command_completed command=reground regrounded=%d output=%s", regrounded_count, args.output)
     return 0
+
+
+def _outcome_report(outcomes: dict) -> dict:
+    """Counts by outcome and the ids of every outcome except ``unchanged``, for a `reground` manifest."""
+    reasons = {qid: reason for qid, (_, reason) in outcomes.items()}
+    by_reason: dict[str, list[str]] = {}
+    for qid, reason in reasons.items():
+        if reason != "unchanged":
+            by_reason.setdefault(reason, []).append(qid)
+    return {"outcomes": dict(Counter(reasons.values())), "ids_by_outcome": by_reason}
 
 
 def _boundary_report(questions: list[SilverQuestion], outcomes: dict) -> dict:

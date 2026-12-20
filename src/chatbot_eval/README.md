@@ -43,7 +43,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `evaluate`, `evaluator`, `generator` (+12) |
 | `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+24) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `evaluate`, `test_contracts`, `test_evaluator` (+2) |
-| `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generator`, `reground`, `test_generator` |
+| `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generate`, `generator`, `reground` (+1) |
 | `generation_prompts.py` | Prompt text for question generation, variants, broad questions and grounding checks. | `broad`, `generator`, `reground`, `variations` (+1) |
 | `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. | `generate`, `generate`, `test_contracts`, `test_generator` (+3) |
 | `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `evidence`, `generator` (+12) |

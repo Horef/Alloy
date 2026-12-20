@@ -159,12 +159,19 @@ class BroadMixin:
             if not verdict.supported or not 1 <= verdict.point_id <= len(points) or not cited:
                 reject("broad_point_unsupported")
                 continue
+            if not verdict.answers_question:
+                reject("broad_point_off_question")
+                continue
             point = points[verdict.point_id - 1][0]
             if point not in supported:
                 supported.append(point)
                 sources.extend(chunk for chunk in cited if chunk not in sources)
         if len(supported) < min_points:
             reject("broad_too_few_supported_points")
+            return None
+        if any(area.strip() for area in check.uncovered_areas):
+            # A reference without an area the question names would grade a full answer as off-topic (D126).
+            reject("broad_question_area_uncovered")
             return None
         return SilverQuestion(
             id="B0000",

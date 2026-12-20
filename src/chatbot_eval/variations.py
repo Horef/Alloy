@@ -56,10 +56,11 @@ def _variation_source(question: SilverQuestion, needs_natural: bool | None) -> d
 
 
 def _kept_claims(claims: list[str], kept_ids: list[int]) -> list[str] | None:
-    """Claims a shorter variant still asks for; None when an ID is invalid, all claims when none given."""
-    if any(not 1 <= claim_id <= len(claims) for claim_id in kept_ids):
+    """Claims a variant asks for; None when an ID is invalid or none is given (D126: an empty list used to mean
+    "all", so a variant whose model forgot the list was graded on points it never asks)."""
+    if not kept_ids or any(not 1 <= claim_id <= len(claims) for claim_id in kept_ids):
         return None
-    return [claims[claim_id - 1] for claim_id in sorted(set(kept_ids))] or list(claims)
+    return [claims[claim_id - 1] for claim_id in sorted(set(kept_ids))]
 
 
 class VariationsMixin:
@@ -189,10 +190,12 @@ class VariationsMixin:
                         rejected["natural_not_simpler"] += 1
                         continue
                     claims = None
-                    if form == QuestionForm.NATURAL_USER and parent.answerable:
+                    graded = (form == QuestionForm.NATURAL_USER and parent.answerable) or (
+                        form == QuestionForm.AMBIGUOUS and variation.ambiguity_kind == "answer_or_clarify")
+                    if graded and parent.reference_claims:
                         claims = _kept_claims(parent.reference_claims, variation.kept_claim_ids)
                         if claims is None:
-                            rejected["invalid_kept_claims"] += 1
+                            rejected["missing_kept_claims" if not variation.kept_claim_ids else "invalid_kept_claims"] += 1
                             continue
                     # Variants paraphrase their parent by design, so the semantic pool is only other variants.
                     if self._semantic_duplicate(
@@ -321,7 +324,7 @@ class VariationsMixin:
             "rationale": variation.rationale,
             "question_form": form,
             "expected_behavior": ExpectedBehavior.ANSWER if answer_or_clarify else ExpectedBehavior.CLARIFY,
-            "reference_claims": parent.reference_claims if answer_or_clarify else [],
+            "reference_claims": (parent.reference_claims if claims is None else claims) if answer_or_clarify else [],
             "parent_question_id": parent.id,
             "clarification_acceptable": answer_or_clarify,
             "acceptable_clarification": variation.required_clarification if answer_or_clarify else "",

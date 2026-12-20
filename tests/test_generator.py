@@ -320,10 +320,10 @@ def test_regenerate_variations_replaces_variants_keeps_canonical_and_boundary():
         def generate(self, prompt, schema, model):
             return VariationBatch(variations=[
                 GeneratedVariation(source_question_id="Q1", question="ניסוח חדש וטבעי",
-                                   question_form="natural_user", rationale="r"),
+                                   question_form="natural_user", rationale="r", kept_claim_ids=[1]),
                 GeneratedVariation(source_question_id="Q1", question="שאלה מעורפלת",
                                    question_form="ambiguous", required_clarification="לאיזה מקרה?",
-                                   ambiguity_kind="answer_or_clarify", rationale="r"),
+                                   ambiguity_kind="answer_or_clarify", rationale="r", kept_claim_ids=[1]),
             ])
 
     merged, diag = SilverSetGenerator(VarLLM(), "m").regenerate_variations(
@@ -355,7 +355,7 @@ def test_generation_budget_includes_natural_and_ambiguous_variants():
                     ),
                     GeneratedVariation(
                         source_question_id="Q0001", question="איך מקבלים את המדיניות?",
-                        question_form="natural_user", rationale="ניסוח טבעי",
+                        question_form="natural_user", rationale="ניסוח טבעי", kept_claim_ids=[1],
                     ),
                 ])
             raise AssertionError(schema)
@@ -1106,7 +1106,7 @@ def test_revary_preserves_kept_ids_and_avoids_sequential_collisions():
         def generate(self, prompt, schema, model):
             return VariationBatch(variations=[GeneratedVariation(
                 source_question_id=self.parent, question="ניסוח חדש וטבעי לגמרי",
-                question_form="natural_user", rationale="r",
+                question_form="natural_user", rationale="r", kept_claim_ids=[1],
             )])
 
     merged, _ = SilverSetGenerator(VarLLM("Q-reviewed"), "m").regenerate_variations(
@@ -1286,11 +1286,11 @@ def test_a_variant_that_repeats_a_canonical_or_excluded_question_is_a_lexical_du
             return VariationBatch(variations=[
                 GeneratedVariation(
                     source_question_id="Q1", question="כמה ימי חופש מגיעים לעובד חדש בשנה הראשונה?",
-                    question_form="natural_user", rationale="r",
+                    question_form="natural_user", rationale="r", kept_claim_ids=[1],
                 ),
                 GeneratedVariation(
                     source_question_id="Q1", question="מהם תנאי הפטור מתורנות בסוף השבוע?",
-                    question_form="natural_user", rationale="r",
+                    question_form="natural_user", rationale="r", kept_claim_ids=[1],
                 ),
             ])
 
@@ -1646,10 +1646,10 @@ def test_broad_questions_keep_only_document_supported_key_points():
                     broad("topic", "x", "שאלה ברמה הלא נכונה"),
                 ])
             assert schema is BroadSupportCheck
-            return BroadSupportCheck(verdicts=[
-                BroadPointVerdict(point_id=1, supported=True, source_ids=["a.md#chunk-1"]),
-                BroadPointVerdict(point_id=2, supported=True, source_ids=["b.md#chunk-1"]),
-                BroadPointVerdict(point_id=3, supported=False),
+            return BroadSupportCheck(uncovered_areas=[], verdicts=[
+                BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"]),
+                BroadPointVerdict(point_id=2, supported=True, answers_question=True, source_ids=["b.md#chunk-1"]),
+                BroadPointVerdict(point_id=3, supported=False, answers_question=True),
             ])
 
     rejected = Counter()
@@ -1680,7 +1680,7 @@ def test_broad_question_without_enough_supported_points_is_rejected():
                     key_points=[BroadKeyPoint(point=p, document_ids=["D01"]) for p in ("א", "ב", "ג")],
                     expected_answer="x",
                 )])
-            return BroadSupportCheck(verdicts=[BroadPointVerdict(point_id=1, supported=True, source_ids=["a.md#chunk-1"])])
+            return BroadSupportCheck(uncovered_areas=[], verdicts=[BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"])])
 
     rejected = Counter()
     assert SilverSetGenerator(FakeLLM(), "m").generate_broad(
@@ -1715,10 +1715,10 @@ def test_broad_answer_is_rebuilt_from_supported_points_when_a_point_is_dropped()
     chunks, bundle = _broad_corpus()
 
     def check(prompt):
-        return BroadSupportCheck(verdicts=[
-            BroadPointVerdict(point_id=1, supported=True, source_ids=["a.md#chunk-1"]),
-            BroadPointVerdict(point_id=2, supported=True, source_ids=["b.md#chunk-1"]),
-            BroadPointVerdict(point_id=3, supported=False),
+        return BroadSupportCheck(uncovered_areas=[], verdicts=[
+            BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"]),
+            BroadPointVerdict(point_id=2, supported=True, answers_question=True, source_ids=["b.md#chunk-1"]),
+            BroadPointVerdict(point_id=3, supported=False, answers_question=True),
         ])
 
     [question] = SilverSetGenerator(_broad_llm(check), "m").generate_broad(
@@ -1748,10 +1748,10 @@ def test_broad_evidence_is_ranked_inside_the_cited_files_not_the_corpus_top_60()
     def check(prompt):
         # Supported only if the evidence the model is shown contains the real passage.
         shown = "[SOURCE_ID: a.md#chunk-2]" in prompt
-        return BroadSupportCheck(verdicts=[
-            BroadPointVerdict(point_id=1, supported=shown, source_ids=["a.md#chunk-2"] if shown else []),
-            BroadPointVerdict(point_id=2, supported=True, source_ids=["b.md#chunk-1"]),
-            BroadPointVerdict(point_id=3, supported=True, source_ids=["c.md#chunk-1"]),
+        return BroadSupportCheck(uncovered_areas=[], verdicts=[
+            BroadPointVerdict(point_id=1, supported=shown, answers_question=True, source_ids=["a.md#chunk-2"] if shown else []),
+            BroadPointVerdict(point_id=2, supported=True, answers_question=True, source_ids=["b.md#chunk-1"]),
+            BroadPointVerdict(point_id=3, supported=True, answers_question=True, source_ids=["c.md#chunk-1"]),
         ])
 
     rejected = Counter()
@@ -2020,4 +2020,150 @@ def test_reground_boundary_command_reclassifies_reports_and_flags_a_split_family
     assert boundary["family_disagreements"] == [{"question_id": "U1", "parent_question_id": "Q1", "reclassified": "Q1"}]
     with pytest.raises(SystemExit, match="use one of them"):
         cli.main(["--config", str(config), "reground", "--boundary", "--all", "--questions", str(jsonl),
+                  "--documents", str(documents), "--output", str(tmp_path / "x")])
+
+
+def test_a_broad_point_that_does_not_answer_the_question_is_dropped_and_an_uncovered_named_area_rejects_it():
+    from chatbot_eval.models import (
+        BroadKeyPoint, BroadPointVerdict, BroadQuestionBatch, BroadSupportCheck, GeneratedBroadQuestion,
+    )
+    chunks, bundle = _broad_corpus()
+
+    def broad(level, scope, question):
+        return GeneratedBroadQuestion(
+            question=question, level=level, scope=scope, min_key_points=1, expected_answer="מענק ודיור.",
+            key_points=[BroadKeyPoint(point="מענק חודשי", document_ids=["D01"]),
+                        BroadKeyPoint(point="בית עובד", document_ids=["D02"])])
+
+    def run(verdicts, uncovered):
+        class FakeLLM:
+            def generate(self, prompt, schema, model):
+                if schema is BroadQuestionBatch:
+                    assert "answer the question AS WRITTEN" in prompt
+                    return BroadQuestionBatch(questions=[broad("corpus", "", "מה עם מענק ודיור?")]
+                                              if "level=corpus" in prompt else [])
+                assert "answers_question" in prompt and "uncovered_areas" in prompt
+                return BroadSupportCheck(verdicts=verdicts, uncovered_areas=uncovered)
+        rejected = Counter()
+        questions = SilverSetGenerator(FakeLLM(), "m").generate_broad(
+            chunks, bundle, corpus_questions=1, population_limit=0, min_points=1, rejected=rejected, topics=[])
+        return questions, rejected
+
+    verdicts = [BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"]),
+                BroadPointVerdict(point_id=2, supported=True, answers_question=False, source_ids=["b.md#chunk-1"])]
+    questions, rejected = run(verdicts, [])
+    assert questions[0].reference_claims == ["מענק חודשי"] and rejected["broad_point_off_question"] == 1
+    questions, rejected = run(verdicts, ["דיור"])
+    assert questions == [] and rejected["broad_question_area_uncovered"] == 1
+
+
+def test_a_variant_without_kept_claims_is_rejected_and_an_answer_or_clarify_variant_is_graded_on_its_own():
+    from chatbot_eval.models import GeneratedVariation, VariationBatch
+    parent = SilverQuestion(id="Q1", topic="t", question="מה הכללים לגבי מכנסיים, שרוכים ונעליים בטקס?",
+                            expected_answer="מכנסיים מקוצרים; שרוך בתוך הנעל; נעליים מצוחצחות.",
+                            reference_claims=["מכנסיים מקוצרים", "שרוך בתוך הנעל", "נעליים מצוחצחות"])
+
+    class FakeLLM:
+        def generate(self, prompt, schema, model):
+            assert "never leave it empty" in prompt and "For answer_or_clarify also fill kept_claim_ids" in prompt
+            return VariationBatch(variations=[
+                GeneratedVariation(source_question_id="Q1", question_form="natural_user", rationale="r",
+                                   question="מה עם השרוכים?"),  # no kept claims: rejected
+                GeneratedVariation(source_question_id="Q1", question_form="ambiguous", rationale="r",
+                                   question="צריך לקצר את המכנסיים?", required_clarification="באיזה מדים?",
+                                   ambiguity_kind="answer_or_clarify", kept_claim_ids=[1]),
+            ])
+
+    rejected = Counter()
+    variations = SilverSetGenerator(FakeLLM(), "m").generate_variations(
+        [parent], variation_budget=2, ambiguous_variation_share=0.5, max_candidate_rounds=1, rejected=rejected)
+    assert rejected["missing_kept_claims"] == 1
+    assert [v.reference_claims for v in variations] == [["מכנסיים מקוצרים"]]
+
+
+def test_refit_variant_claims_keeps_only_what_the_variant_asks_and_reports_unchanged():
+    from chatbot_eval.models import KeptClaims
+    parent = SilverQuestion(id="Q1", topic="t", question="מה הכללים במצעד: לאן מסתכלים ומי מצדיע?", expected_answer="א; ב",
+                            reference_claims=["כל טור מסתכל ימינה", "המפקד מצדיע"])
+    variant = parent.model_copy(update={"id": "V1", "question": "לאן כל טור מסתכל?", "question_form": QuestionForm.NATURAL_USER,
+                                        "parent_question_id": "Q1"})
+
+    class LLM:
+        def __init__(self, ids):
+            self.ids, self.prompts = ids, []
+
+        def generate(self, prompt, schema, model, **kwargs):
+            assert schema is KeptClaims
+            self.prompts.append(prompt)
+            return KeptClaims(kept_claim_ids=self.ids)
+
+    llm = LLM([1])
+    updated, reason = SilverSetGenerator(llm, "m").refit_variant_claims(variant, parent)
+    assert reason == "claims_refitted" and updated.reference_claims == ["כל טור מסתכל ימינה"]
+    assert updated.review_status == "pending" and "המפקד מצדיע" in updated.reviewer_notes and updated.question == variant.question
+    assert "לאן כל טור מסתכל?" in llm.prompts[0]
+    assert SilverSetGenerator(LLM([1, 2]), "m").refit_variant_claims(variant, parent) == (None, "unchanged")
+    assert SilverSetGenerator(LLM([]), "m").refit_variant_claims(variant, parent) == (None, "invalid_kept_claims")
+    assert SilverSetGenerator(LLM([1]), "m").refit_variant_claims(parent, parent) == (None, "not_a_graded_variant")
+
+
+def test_refit_broad_rebuilds_points_for_the_fixed_question_and_keeps_its_text():
+    from chatbot_eval.evidence import document_map
+    from chatbot_eval.models import BroadKeyPoint, BroadPointVerdict, BroadSupportCheck, GeneratedBroadQuestion
+    chunks, bundle = _broad_corpus()
+    corpus_map, ids = document_map(chunks, bundle)
+    old = SilverQuestion(id="B1", topic="סיוע לבודדים", question="מה עם מענק ודיור?", expected_answer="חופשה",
+                         question_form=QuestionForm.BROAD, broad_level="topic", reference_claims=["חופשה מיוחדת"],
+                         min_key_points=1, clarification_acceptable=True)
+
+    class LLM:
+        def generate(self, prompt, schema, model, **kwargs):
+            if schema is GeneratedBroadQuestion:
+                assert "It is\nfixed" in prompt and "מה עם מענק ודיור?" in prompt
+                return GeneratedBroadQuestion(question="שאלה אחרת", level="corpus", min_key_points=1, expected_answer="מענק ודיור.",
+                                              key_points=[BroadKeyPoint(point="מענק חודשי", document_ids=["D01"]),
+                                                          BroadKeyPoint(point="בית עובד", document_ids=["D02"])])
+            return BroadSupportCheck(uncovered_areas=[], verdicts=[
+                BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"]),
+                BroadPointVerdict(point_id=2, supported=True, answers_question=True, source_ids=["b.md#chunk-1"])])
+
+    updated, reason = SilverSetGenerator(LLM(), "m").refit_broad(old, chunks, corpus_map, ids, min_points=2)
+    assert reason == "broad_refitted" and updated.question == "מה עם מענק ודיור?" and updated.id == "B1"
+    assert updated.reference_claims == ["מענק חודשי", "בית עובד"] and updated.broad_level == "topic"
+    assert updated.review_status == "pending" and "חופשה מיוחדת" in updated.reviewer_notes
+
+
+def test_reground_question_fit_command_refits_variants_and_reports(tmp_path, monkeypatch):
+    import json
+    from chatbot_eval import cli
+    from chatbot_eval.io import write_questions
+    from chatbot_eval.models import KeptClaims
+    from chatbot_eval.stages import common as stages_common
+
+    documents = tmp_path / "docs"
+    documents.mkdir()
+    (documents / "a.md").write_text("כל טור מסתכל ימינה. המפקד מצדיע.", encoding="utf-8")
+    parent = SilverQuestion(id="Q1", topic="t", question="לאן מסתכלים ומי מצדיע?", expected_answer="א; ב",
+                            reference_claims=["כל טור מסתכל ימינה", "המפקד מצדיע"], anchor=True)
+    variant = parent.model_copy(update={"id": "V1", "question": "לאן מסתכלים?", "question_form": QuestionForm.NATURAL_USER,
+                                        "parent_question_id": "Q1", "anchor": False})
+    _, jsonl = write_questions([parent, variant], tmp_path / "in")
+
+    class LLM:
+        def generate(self, prompt, schema, model, **kwargs):
+            return KeptClaims(kept_claim_ids=[1])
+
+    monkeypatch.setenv("GEMINI_API_KEY", "key")
+    monkeypatch.setattr(stages_common, "build_llm", lambda *args, **kwargs: LLM())
+    config = tmp_path / "config.toml"
+    config.write_text("[cache]\nenabled = false\n", encoding="utf-8")
+    out = tmp_path / "out"
+    assert cli.main(["--config", str(config), "reground", "--question-fit", "--questions", str(jsonl),
+                     "--documents", str(documents), "--output", str(out)]) == 0
+    rows = {json.loads(l)["id"]: json.loads(l) for l in (out / "silver_questions.jsonl").read_text(encoding="utf-8").splitlines()}
+    assert rows["V1"]["reference_claims"] == ["כל טור מסתכל ימינה"] and rows["Q1"]["reference_claims"] == parent.reference_claims
+    fit = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))["results"]["question_fit"]
+    assert fit == {"outcomes": {"claims_refitted": 1}, "ids_by_outcome": {"claims_refitted": ["V1"]}}
+    with pytest.raises(SystemExit, match="use one of them"):
+        cli.main(["--config", str(config), "reground", "--question-fit", "--boundary", "--questions", str(jsonl),
                   "--documents", str(documents), "--output", str(tmp_path / "x")])

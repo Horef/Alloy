@@ -228,7 +228,10 @@ Canonical questions are clean and explicit; real users are not. Variants measure
 - **`natural_user`**: what a soldier would actually type: short (usually 4-10 words), first person,
   everyday words, one recognizable anchor term, and often only the main part of a multi-part
   question. The model also returns `kept_claim_ids`, the parent's claims the shorter question still
-  asks for, and the variant is graded only on those. A rewrite that is not noticeably shorter than a
+  asks for, and the variant is graded only on those. The list is required (D126): an empty one used to
+  mean "all claims", so a variant whose model forgot it was graded on points it never asks
+  (`missing_kept_claims`). `answer_or_clarify` ambiguous variants return it too and are graded on their own
+  claims instead of the whole parent reference. A rewrite that is not noticeably shorter than a
   non-trivial parent (above 85% of its length) is rejected as `natural_not_simpler`. Testing the same
   intent under different wording is a CheckList-style invariance test [R21].
 - **`ambiguous`**: removes a material discriminator (population, status, timeframe, procedure), never
@@ -295,8 +298,12 @@ remaining point, it ranks only the cited documents' chunks by the point's text w
 and keeps the two best (the ranking is inside the cited files, so a large corpus cannot push the cited
 document out of a corpus-wide top list). If none rank, it falls back to the document's first chunk. One
 check call (`BROAD_CHECK_PROMPT`) then reads those chunks and decides, point by point, whether the
-evidence states the point. A point is kept only if it is marked supported and cites a chunk that was
-actually shown. A question with fewer than `broad_min_key_points` supported points is rejected.
+evidence states the point and whether it answers the question as written (D126). A point is kept only if
+it is marked supported and answering and cites a chunk that was actually shown (`broad_point_off_question`
+otherwise). A question with fewer than `broad_min_key_points` such points is rejected, and so is one that
+names an area no kept point covers (`broad_question_area_uncovered`): a reference without that area would
+score a complete answer as off-topic. The corpus D audit found 10 of 87 broad references about other parts
+of the topic than the question asked.
 
 The supported points become the question's `reference_claims`, and their chunks become its
 `sources`. When any point was dropped, the overview `expected_answer` (which may state it) is replaced

@@ -22,7 +22,7 @@ symbols of the repo).
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 16
     - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 28
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 6
-    - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
+    - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 5
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
     - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 7
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 16

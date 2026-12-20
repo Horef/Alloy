@@ -282,6 +282,7 @@ def build_parser() -> argparse.ArgumentParser:
     reground.add_argument("--documents", type=Path, required=True, help="Document root the questions were generated from")
     reground.add_argument("--output", type=Path, default=Path("outputs/questions-regrounded"), help="Destination for the regrounded silver CSV/JSONL")
     reground.add_argument("--all", action="store_true", help="Re-ground every answerable question, not only those marked needs_reground")
+    reground.add_argument("--question-fit", action="store_true", help="Rebuild what each broad question and graded variant is graded on from its own wording, keeping the text (D126)")
     reground.add_argument("--boundary", action="store_true", help="Re-check every abstention question against the whole corpus; one the documents answer becomes an answer task with a grounded reference (D121)")
     reground.add_argument("--evidence-limit", type=int, default=None, help="Maximum candidate chunks offered to the model per question (default 12; with --boundary, generation.unanswerable_evidence_limit)")
     reground.add_argument(

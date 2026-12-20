@@ -1133,6 +1133,7 @@ quotes must still come verbatim from the evidence.
 | `--documents DIR` | required | Document root the questions were generated from. |
 | `--output DIR` | `outputs/questions-regrounded` | Destination for the regrounded silver CSV/JSONL. |
 | `--all` | off | Re-ground every answerable answer-task question, not only those marked `needs_reground`. |
+| `--question-fit` | off | Rebuild what each broad question and each graded variant (natural, and answer-or-clarify ambiguous, with a parent in the set) is graded on, from its own wording; the text never changes (D126). Broad questions get new key points from the corpus map, checked for support and for answering the question; variants get the parent's claims they ask for re-selected. Changed rows become `pending` with the old points in `reviewer_notes`; the manifest's `question_fit` block counts outcomes (`broad_refitted`, `claims_refitted`, `unchanged`, `refit_rejected:...`). Not with `--boundary` or `--all`. |
 | `--boundary` | off | Re-check every abstention question (all `expected_behavior=abstain` rows, canonical and variants) against the whole corpus instead of re-grounding answer questions. One the documents answer becomes an answer task (see below). Not with `--all`. |
 | `--evidence-limit N` | `12`; with `--boundary`, `generation.unanswerable_evidence_limit` (`16`) | Maximum candidate chunks offered to the model per question. Raise it when the true evidence is not ranked into the default window. |
 | `--max-concurrency N` | `evaluation.max_concurrency` | Questions re-grounded or re-checked at the same time; the output order is unchanged. |
@@ -1187,7 +1188,8 @@ chatbot-eval --config config.toml revary \
 
 A natural variant often asks only the main part of a multi-part question, so the model also names
 which of the parent's reference claims the shorter question still asks for (`kept_claim_ids`); the
-variant is graded only on those (an invalid ID rejects it as `invalid_kept_claims`). Boundary
+variant is graded only on those (an invalid ID rejects it as `invalid_kept_claims`, an empty list as
+`missing_kept_claims`, D126). `answer_or_clarify` ambiguous variants name their claims the same way. Boundary
 rewrites keep the parent's abstain task and `boundary_kind`.
 
 New variants are written with `review_status=pending` and (for ambiguous ones) classified as

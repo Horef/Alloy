@@ -11,13 +11,18 @@ from collections import Counter
 from .documents import Chunk
 from .evidence import hinted_chunks, relevant_chunks, render_chunks, renderable_chunks
 from .generation_prompts import (
+    BROAD_REFIT_PROMPT,
     COMPLETENESS_PROMPT,
     REGROUND_PROMPT,
     UNSUPPORTED_ANSWER_NOTE,
+    VARIANT_CLAIMS_PROMPT,
 )
 from .grounding import validate_candidate
 from .models import (
     AnswerCompletenessReview,
+    GeneratedBroadQuestion,
+    KeptClaims,
+    QuestionForm,
     ExpectedBehavior,
     GeneratedQuestion,
     QuestionType,
@@ -238,6 +243,65 @@ class RegroundMixin:
             "reviewer_notes": f"{question.reviewer_notes.strip()}\n{note}".strip(),
         })
         return updated, "boundary_reclassified"
+
+    def refit_broad(
+        self, question: SilverQuestion, chunks: list[Chunk], corpus_map: str, map_ids: dict[str, str], *, min_points: int,
+    ) -> tuple[SilverQuestion | None, str]:
+        """New key points for a fixed broad question that answer it as written (D126), grounded and checked like
+        generation (`_ground_broad`). Returns ``(question, "broad_refitted")`` with the new reference claims, answer,
+        sources and ``min_key_points`` (``pending``; old points in ``reviewer_notes``), ``(None, "unchanged")`` when
+        the points are the same, or ``(None, reason)`` when no valid set of points comes back."""
+        if question.question_form != QuestionForm.BROAD:
+            return None, "not_a_broad_question"
+        rejected: Counter = Counter()
+        candidate = self._call(
+            BROAD_REFIT_PROMPT.format(question=question.question, map=corpus_map, min_points=min_points,
+                                      level=question.broad_level or "topic", scope=question.topic),
+            GeneratedBroadQuestion, rejected=rejected, tolerate=True,
+        )
+        if candidate is None:
+            return None, "call_failed"
+        candidate = candidate.model_copy(update={"question": question.question, "level": question.broad_level or "topic"})
+        refit = self._ground_broad(candidate, map_ids, chunks, question.topic, min_points, rejected, True)
+        if refit is None:
+            return None, "refit_rejected:" + ",".join(sorted(rejected)) if rejected else "refit_rejected"
+        if refit.reference_claims == question.reference_claims:
+            return None, "unchanged"
+        note = "question_fit: broad key points rebuilt for the question as written; they were: " + " | ".join(question.reference_claims)
+        return question.model_copy(update={
+            "reference_claims": refit.reference_claims, "expected_answer": refit.expected_answer,
+            "sources": refit.sources, "question_type": refit.question_type, "min_key_points": refit.min_key_points,
+            "review_status": "pending", "reviewer_notes": f"{question.reviewer_notes.strip()}\n{note}".strip(),
+        }), "broad_refitted"
+
+    def refit_variant_claims(self, variant: SilverQuestion, parent: SilverQuestion) -> tuple[SilverQuestion | None, str]:
+        """Re-select the parent's reference claims a natural or answer-or-clarify variant asks for (D126).
+        Returns ``(variant, "claims_refitted")`` (``pending``; old claims in ``reviewer_notes``), ``(None,
+        "unchanged")``, or ``(None, reason)``."""
+        graded = (variant.question_form == QuestionForm.NATURAL_USER and variant.answerable) or (
+            variant.question_form == QuestionForm.AMBIGUOUS and variant.clarification_acceptable)
+        if not graded or variant.expected_behavior != ExpectedBehavior.ANSWER or not parent.reference_claims:
+            return None, "not_a_graded_variant"
+        response = self._call(
+            VARIANT_CLAIMS_PROMPT.format(
+                source_question=parent.question, question=variant.question,
+                claims=json.dumps({i: claim for i, claim in enumerate(parent.reference_claims, 1)}, ensure_ascii=False),
+            ),
+            KeptClaims, rejected=Counter(), tolerate=True,
+        )
+        if response is None:
+            return None, "call_failed"
+        ids = sorted(set(response.kept_claim_ids))
+        if not ids or any(not 1 <= i <= len(parent.reference_claims) for i in ids):
+            return None, "invalid_kept_claims"
+        claims = [parent.reference_claims[i - 1] for i in ids]
+        if claims == variant.reference_claims:
+            return None, "unchanged"
+        note = "question_fit: graded claims re-selected for the question as written; they were: " + " | ".join(variant.reference_claims)
+        return variant.model_copy(update={
+            "reference_claims": claims, "review_status": "pending",
+            "reviewer_notes": f"{variant.reviewer_notes.strip()}\n{note}".strip(),
+        }), "claims_refitted"
 
     @staticmethod
     def _regrounded(question: SilverQuestion, candidate: GeneratedQuestion, valid: list[Chunk]) -> SilverQuestion:

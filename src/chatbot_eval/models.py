@@ -268,16 +268,27 @@ class BroadQuestionBatch(BaseModel):
     questions: list[GeneratedBroadQuestion]
 
 
+class KeptClaims(BaseModel):
+    """Which of a source question's reference claims a derived question asks for (D126)."""
+
+    kept_claim_ids: list[int]
+    reasoning: str = ""
+
+
 class BroadPointVerdict(BaseModel):
     point_id: int
     supported: bool
+    # The point answers what the question asks (belongs to an area the question names), D126.
+    answers_question: bool
     source_ids: list[str] = Field(default_factory=list)
 
 
 class BroadSupportCheck(BaseModel):
-    """Which key points of a broad question the cited documents' text actually states."""
+    """Which key points of a broad question the cited documents' text actually states and the question asks for,
+    and which areas the question names that no key point covers (D126)."""
 
     verdicts: list[BroadPointVerdict]
+    uncovered_areas: list[str]
 
 
 class SilverQuestion(BaseModel):
