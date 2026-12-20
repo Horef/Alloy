@@ -245,17 +245,27 @@ class RegroundMixin:
         return updated, "boundary_reclassified"
 
     def refit_broad(
-        self, question: SilverQuestion, chunks: list[Chunk], corpus_map: str, map_ids: dict[str, str], *, min_points: int,
+        self, question: SilverQuestion, chunks: list[Chunk], *, min_points: int, evidence_limit: int = 24,
     ) -> tuple[SilverQuestion | None, str]:
-        """New key points for a fixed broad question that answer it as written (D126), grounded and checked like
-        generation (`_ground_broad`). Returns ``(question, "broad_refitted")`` with the new reference claims, answer,
+        """New key points for a fixed broad question that answer it as written (D126), written from the passages
+        retrieved for the question (and its current sources) and grounded and checked like generation
+        (`_ground_broad`): a map of document titles alone made the model guess which document states a point. Returns ``(question, "broad_refitted")`` with the new reference claims, answer,
         sources and ``min_key_points`` (``pending``; old points in ``reviewer_notes``), ``(None, "unchanged")`` when
         the points are the same, or ``(None, reason)`` when no valid set of points comes back."""
         if question.question_form != QuestionForm.BROAD:
             return None, "not_a_broad_question"
         rejected: Counter = Counter()
+        by_id = {chunk.id: chunk for chunk in chunks}
+        evidence = [by_id[source.source_id] for source in question.sources if source.source_id in by_id]
+        for chunk in self._retriever(chunks).rank(f"{question.question} {question.topic}", evidence_limit):
+            if chunk not in evidence:
+                evidence.append(chunk)
+        evidence = renderable_chunks(evidence)
+        if not evidence:
+            return None, "no_evidence"
+        map_ids = {chunk.id: chunk.file for chunk in evidence}
         candidate = self._call(
-            BROAD_REFIT_PROMPT.format(question=question.question, map=corpus_map, min_points=min_points,
+            BROAD_REFIT_PROMPT.format(question=question.question, evidence=render_chunks(evidence), min_points=min_points,
                                       level=question.broad_level or "topic", scope=question.topic),
             GeneratedBroadQuestion, rejected=rejected, tolerate=True,
         )

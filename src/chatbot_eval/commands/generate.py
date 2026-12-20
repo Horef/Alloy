@@ -15,7 +15,6 @@ from dataclasses import replace
 from ..artifacts import (
     RunManifest, input_inventory,
 )
-from ..evidence import document_map
 from ..generator import SilverSetGenerator, boundary_note, generation_fingerprint, reground_fingerprint
 from ..history import (
     discover_previous_run, read_current_prompt, read_evaluation_insights,
@@ -301,14 +300,11 @@ def _reground(args, settings) -> int:
             max_consecutive_call_failures=settings.max_consecutive_call_failures,
         )
 
-        corpus_map, map_ids = "", {}
-        if args.question_fit and any(q.question_form == QuestionForm.BROAD for q in targets):
-            corpus_map, map_ids = document_map(chunks, build_graph_bundle(chunks, cache, settings, llm, progress_enabled))
-
         def one(question: SilverQuestion):
             if args.question_fit:
                 if question.question_form == QuestionForm.BROAD:
-                    return generator.refit_broad(question, chunks, corpus_map, map_ids, min_points=settings.broad_min_key_points)
+                    return generator.refit_broad(question, chunks, min_points=settings.broad_min_key_points,
+                                                 evidence_limit=args.evidence_limit or 24)
                 return generator.refit_variant_claims(question, by_id[question.parent_question_id])
             if args.boundary:
                 return generator.reground_boundary(

@@ -2108,10 +2108,8 @@ def test_refit_variant_claims_keeps_only_what_the_variant_asks_and_reports_uncha
 
 
 def test_refit_broad_rebuilds_points_for_the_fixed_question_and_keeps_its_text():
-    from chatbot_eval.evidence import document_map
     from chatbot_eval.models import BroadKeyPoint, BroadPointVerdict, BroadSupportCheck, GeneratedBroadQuestion
-    chunks, bundle = _broad_corpus()
-    corpus_map, ids = document_map(chunks, bundle)
+    chunks, _ = _broad_corpus()
     old = SilverQuestion(id="B1", topic="סיוע לבודדים", question="מה עם מענק ודיור?", expected_answer="חופשה",
                          question_form=QuestionForm.BROAD, broad_level="topic", reference_claims=["חופשה מיוחדת"],
                          min_key_points=1, clarification_acceptable=True)
@@ -2119,15 +2117,15 @@ def test_refit_broad_rebuilds_points_for_the_fixed_question_and_keeps_its_text()
     class LLM:
         def generate(self, prompt, schema, model, **kwargs):
             if schema is GeneratedBroadQuestion:
-                assert "It is\nfixed" in prompt and "מה עם מענק ודיור?" in prompt
+                assert "It is\nfixed" in prompt and "מה עם מענק ודיור?" in prompt and "a.md#chunk-1" in prompt
                 return GeneratedBroadQuestion(question="שאלה אחרת", level="corpus", min_key_points=1, expected_answer="מענק ודיור.",
-                                              key_points=[BroadKeyPoint(point="מענק חודשי", document_ids=["D01"]),
-                                                          BroadKeyPoint(point="בית עובד", document_ids=["D02"])])
+                                              key_points=[BroadKeyPoint(point="מענק חודשי", document_ids=["a.md#chunk-1"]),
+                                                          BroadKeyPoint(point="בית עובד", document_ids=["b.md#chunk-1"])])
             return BroadSupportCheck(uncovered_areas=[], verdicts=[
                 BroadPointVerdict(point_id=1, supported=True, answers_question=True, source_ids=["a.md#chunk-1"]),
                 BroadPointVerdict(point_id=2, supported=True, answers_question=True, source_ids=["b.md#chunk-1"])])
 
-    updated, reason = SilverSetGenerator(LLM(), "m").refit_broad(old, chunks, corpus_map, ids, min_points=2)
+    updated, reason = SilverSetGenerator(LLM(), "m").refit_broad(old, chunks, min_points=2)
     assert reason == "broad_refitted" and updated.question == "מה עם מענק ודיור?" and updated.id == "B1"
     assert updated.reference_claims == ["מענק חודשי", "בית עובד"] and updated.broad_level == "topic"
     assert updated.review_status == "pending" and "חופשה מיוחדת" in updated.reviewer_notes
