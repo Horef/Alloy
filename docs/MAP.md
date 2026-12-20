@@ -33,7 +33,7 @@ symbols of the repo).
     - `incremental.py` — Incremental regeneration: which questions a document change made stale, and which chunks are new. · imported by 4
     - `insights.py` — Optional LLM analysis of failure patterns across an evaluation's results. · imported by 3
     - `io.py` — Reading and writing question sets and evaluation records as paired CSV and JSONL files. · imported by 19
-    - `judge_prompts.py` — The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. · imported by 1
+    - `judge_prompts.py` — The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. · imported by 2
     - `labels.py` — Hebrew display labels and report colors for question forms, expected behaviors and outcomes. · imported by 9
     - `layer_reliability.py` — How far a PDF's text layer can be trusted: a score from signals of broken Hebrew extraction (D101). · imported by 3
     - `llm.py` — The model layer: structured Gemini calls, the seeded call cache, and embeddings. · imported by 19

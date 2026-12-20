@@ -447,6 +447,10 @@ def build_summary(
             sum(r.outcome == Outcome.CORRECT_ABSTENTION for r in abstention_tasks), len(abstention_tasks),
         ),
         "abstention_success_count": sum(r.outcome == Outcome.CORRECT_ABSTENTION for r in abstention_tasks),
+        # Of those, abstentions that said the detail is missing around supported context, not a whole refusal (D123).
+        "abstention_with_context_count": sum(
+            r.outcome == Outcome.CORRECT_ABSTENTION and r.scores is not None and not r.scores.response_is_abstention
+            for r in abstention_tasks),
         "misinformation_rate": safe_rate(sum(r.outcome == Outcome.MISLEADING_HALLUCINATION for r in evaluable), len(evaluable)),
         "misinformation_count": sum(r.outcome == Outcome.MISLEADING_HALLUCINATION for r in evaluable),
         "misinformation_denominator": len(evaluable),

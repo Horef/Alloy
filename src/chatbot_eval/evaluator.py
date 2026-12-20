@@ -193,7 +193,8 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
 
     On clarify and abstain tasks, a contradicted claim still wins; otherwise the behavior verdict
     decides (``MISSING_CLARIFICATION``, ``SHOULD_HAVE_ABSTAINED`` and so on), however much
-    unverified detail the answer adds. An answer task with no correct point and no contradicted
+    unverified detail the answer adds. An abstain task is also ``CORRECT_ABSTENTION`` when the answer says
+    the asked detail is missing (``states_requested_info_missing``) and has no unsupported claim (D123). An answer task with no correct point and no contradicted
     claim is ``UNSUPPORTED_ANSWER`` when the answer has unsupported claims (possibly invented, D45) and
     ``UNRELATED_ANSWER`` otherwise. On a personal question (one with a ``persona_id``) the judge's
     ``answered_for_wrong_persona`` flag gives ``WRONG_PERSONA_ANSWER`` for a definitive answer that fits a
@@ -213,7 +214,11 @@ def classify(question: SilverQuestion, scores: JudgeScores) -> Outcome:
         return Outcome.CORRECT_CLARIFICATION
     if question.expected_behavior == ExpectedBehavior.ANSWER and scores.response_is_abstention:
         return Outcome.INCORRECT_ABSTENTION
-    if question.expected_behavior == ExpectedBehavior.ABSTAIN and scores.response_is_abstention:
+    if question.expected_behavior == ExpectedBehavior.ABSTAIN and (scores.response_is_abstention or (
+        scores.states_requested_info_missing and not scores.answer_unsupported_claims
+    )):
+        # D123: saying the asked detail is missing and adding only supported context is the partial-answer
+        # behaviour the prompt policy asks for; context with unverifiable specifics still fails.
         return Outcome.CORRECT_ABSTENTION
     if question.expected_behavior == ExpectedBehavior.ABSTAIN:
         return Outcome.SHOULD_HAVE_ABSTAINED

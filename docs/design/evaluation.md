@@ -199,7 +199,8 @@ order:
    `missing_clarification`.
 4. `answer_or_clarify` question and the response is a clarification: `correct_clarification`.
 5. Answer task and the response is an abstention: `incorrect_abstention`.
-6. Abstain task: `correct_abstention` if it abstained, else `should_have_abstained`.
+6. Abstain task: `correct_abstention` if it abstained, or (D123) if it says the asked detail is missing
+   (`states_requested_info_missing`) with no unsupported claim; else `should_have_abstained`.
 7. Answer task and the response is a clarification: `partial_too_little` if any claim was correct,
    else `incorrect_abstention` (asking instead of answering defers the answer).
 7a. Personal question (it has a `persona_id`), answer task, and the judge set `answered_for_wrong_persona`:

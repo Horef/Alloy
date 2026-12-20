@@ -427,6 +427,10 @@ class JudgeScores(BaseModel):
     incorrect_type: Literal["not_applicable", "unrelated", "hallucination"]
     response_is_abstention: bool
     response_is_clarification: bool = False
+    # The response says that the specific information asked for is not available or not stated (or refutes the
+    # question's presupposition), possibly with context around it (D123). On an abstain task, with no false or
+    # unsupported claim, that is a correct abstention. False in records written before D123.
+    states_requested_info_missing: bool = False
     # Personal questions: the answer's conclusion fits a different profile than the one the question was
     # asked as (for example "yes, you are entitled" to a user the rule does not cover). False elsewhere.
     answered_for_wrong_persona: bool = False
@@ -498,6 +502,7 @@ class JudgeResponse(JudgeScores):
     false_claim_details: list[JudgedFalseClaim]
     requires_verification: list[str]
     answered_for_wrong_persona: bool
+    states_requested_info_missing: bool
 
 
 class Outcome(str, Enum):

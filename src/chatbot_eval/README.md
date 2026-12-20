@@ -54,7 +54,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `incremental.py` | Incremental regeneration: which questions a document change made stale, and which chunks are new. | `documents`, `generate`, `test_cli`, `test_incremental` |
 | `insights.py` | Optional LLM analysis of failure patterns across an evaluation's results. | `evaluate`, `test_contracts`, `test_insights` |
 | `io.py` | Reading and writing question sets and evaluation records as paired CSV and JSONL files. | `calibration`, `evaluate`, `generate`, `review` (+15) |
-| `judge_prompts.py` | The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. | `evaluator` |
+| `judge_prompts.py` | The texts the judge is given: the judging prompt, its task notes, the persona verdict meanings, the extra-sample note and the second-pass verification prompt. | `evaluator`, `test_evaluator` |
 | `labels.py` | Hebrew display labels and report colors for question forms, expected behaviors and outcomes. | `calibration`, `insights`, `io`, `metrics` (+5) |
 | `layer_reliability.py` | How far a PDF's text layer can be trusted: a score from signals of broken Hebrew extraction (D101). | `pdf_markdown`, `test_layer_reliability`, `test_pdf_markdown` |
 | `llm.py` | The model layer: structured Gemini calls, the seeded call cache, and embeddings. | `conditions`, `contracts`, `evaluator`, `generator` (+15) |

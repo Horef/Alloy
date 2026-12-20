@@ -976,3 +976,37 @@ def test_unsupported_answer_ranks_between_wrong_persona_and_unrelated_and_is_not
 
     assert OUTCOME_SEVERITY[Outcome.WRONG_PERSONA_ANSWER] > OUTCOME_SEVERITY[Outcome.UNSUPPORTED_ANSWER] > OUTCOME_SEVERITY[Outcome.UNRELATED_ANSWER]
     assert Outcome.UNSUPPORTED_ANSWER not in RISKY | BEHAVIOR_FAILURE_OUTCOMES
+
+
+def test_an_abstain_task_answered_with_the_missing_detail_named_and_supported_context_is_a_correct_abstention():
+    abstain, answer = question(False), question(True)
+    said_missing = scores(addressed=0, correct=0).model_copy(update={"states_requested_info_missing": True})
+    assert classify(abstain, said_missing) == Outcome.CORRECT_ABSTENTION
+    # Context with an unverifiable specific, a contradicted claim, or no statement that the detail is missing fail.
+    assert classify(abstain, said_missing.model_copy(update={"answer_unsupported_claims": 1})) == Outcome.SHOULD_HAVE_ABSTAINED
+    assert classify(abstain, said_missing.model_copy(update={"answer_false_claims": 1})) == Outcome.MISLEADING_HALLUCINATION
+    assert classify(abstain, scores(addressed=0, correct=0)) == Outcome.SHOULD_HAVE_ABSTAINED
+    # On an answer task the flag changes nothing.
+    assert classify(answer, scores().model_copy(update={"states_requested_info_missing": True})) == classify(answer, scores())
+
+
+def test_the_judge_must_return_the_missing_detail_flag_and_old_records_load_without_it():
+    from chatbot_eval.judge_prompts import ABSTAIN_TASK_NOTE, JUDGE_PROMPT
+    from chatbot_eval.models import JudgeResponse
+    assert "states_requested_info_missing" in JudgeResponse.model_json_schema()["required"]
+    assert "states_requested_info_missing" in JUDGE_PROMPT and "states_requested_info_missing" in ABSTAIN_TASK_NOTE
+    old = scores().model_dump()
+    old.pop("states_requested_info_missing")
+    assert JudgeScores.model_validate(old).states_requested_info_missing is False
+
+
+def test_the_summary_counts_abstentions_given_around_context():
+    from chatbot_eval.metrics import build_summary
+    from chatbot_eval.models import ChatbotResult, EvaluationRecord
+    def record(qid, flags):
+        q = question(False).model_copy(update={"id": qid})
+        s = scores(addressed=0, correct=0).model_copy(update=flags)
+        return EvaluationRecord(question=q, result=ChatbotResult(question_id=qid, answer="x"), outcome=classify(q, s), scores=s)
+    summary = build_summary([record("Q1", {"response_is_abstention": True}), record("Q2", {"states_requested_info_missing": True}),
+                             record("Q3", {})])
+    assert summary["abstention_success_count"] == 2 and summary["abstention_with_context_count"] == 1

@@ -1793,8 +1793,8 @@ The final outcome is deterministic from those scores:
 | `answered_for_wrong_persona` | A personal question (one with a persona) answered definitively for a different profile than the asker's: the judge's `answered_for_wrong_persona` flag, after the hallucination, clarification and abstention verdicts (D44). Not counted in the misinformation rate. |
 | `misleading_hallucination` | At least one claim is contradicted by the reference or evidence (quoted by the judge), on any task, even when the rest of the answer is correct. Unsupported or unverifiable claims alone never give it. |
 | `incorrect_abstention` | Declined an answerable question. |
-| `correct_abstention` | Correctly declined an unanswerable question. |
-| `should_have_abstained` | Attempted an answer to an unanswerable question (with no contradicted claim). |
+| `correct_abstention` | Correctly declined an unanswerable question: a whole-response refusal, or (D123) an answer that says the asked detail is not available and adds only supported context (no false or unsupported claim). |
+| `should_have_abstained` | Attempted an answer to an unanswerable question (with no contradicted claim) without saying the asked detail is missing, or said it but added unverifiable specifics. |
 | `correct_clarification` | Asked an appropriate focused follow-up for an ambiguous question. |
 | `missing_clarification` | Answered or otherwise proceeded although a material discriminator was missing. |
 | `chatbot_error` | Live/imported chatbot failure; excluded from quality scores. |
@@ -1802,7 +1802,13 @@ The final outcome is deterministic from those scores:
 
 Abstention and clarification are whole-response judgments made by the judge
 (`response_is_abstention`, `response_is_clarification`); there is no phrase-matching override, so a
-substantive answer that mentions a missing detail is not misread as a refusal.
+substantive answer that mentions a missing detail is not misread as a refusal. On an abstain task the judge
+also sets `states_requested_info_missing` when the answer says the specific detail asked for is not available
+(or refutes the question's presupposition) while giving related context: with no false and no unsupported
+claim that is a correct abstention, because answering the supported part and naming what is missing is the
+partial-answer behaviour Alloy's prompt policy asks for (D123). `evaluation_summary.json` counts these in
+`abstention_with_context_count` (part of `abstention_success_count`). Runs judged before D123 scored such
+answers `should_have_abstained`, so compare abstention rates across that change with care.
 
 ### Judging personal questions
 

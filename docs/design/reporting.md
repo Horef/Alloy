@@ -18,7 +18,7 @@ metrics mislead:
 | `factual_answer_success_rate`      | `correct_answer`                                                   | answer tasks                        |
 | `useful_answer_rate_on_answerable` | correct, partial, or appropriate clarification                     | answerable questions                |
 | `clarification_success_rate`       | `correct_clarification`                                            | clarify tasks                       |
-| `abstention_success_rate`          | `correct_abstention`                                               | abstain tasks                       |
+| `abstention_success_rate`          | `correct_abstention` (whole refusal, or the missing detail named around supported context, D123; the latter counted in `abstention_with_context_count`) | abstain tasks                       |
 | `misinformation_rate`              | `misleading_hallucination`                                         | evaluable records                   |
 | `unsupported_answer_rate`          | `unsupported_answer` (nothing correct, nothing contradicted, unsupported claims; E6) | evaluable records      |
 | `factual_risk_rate`                | at least one false or unsupported claim                            | scored records, all task types      |

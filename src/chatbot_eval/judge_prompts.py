@@ -69,6 +69,11 @@ For RETRIEVED CONTEXT:
     is unavailable is not whole-response abstention. Never set both response flags true.
     Count false/unsupported assertions even when the candidate also refuses or asks a question.
     Absent retrieved context means unavailable telemetry, not proof of retrieval failure.
+13. states_requested_info_missing: true when the response explicitly says that the specific information
+    the question asks for (the value, list, date, budget, step or rule) is not available, not stated or
+    does not exist in its sources, or explicitly refutes the question's presupposition, even if it also
+    gives related context. A response that answers a neighbouring question without saying the asked
+    detail is missing is false. It can be true together with either response flag.
 
 13. requires_verification: a list of the specific values in the candidate answer (numbers, dates,
     amounts, durations, percentages, named conditions or entitlements) that neither the reference
@@ -139,6 +144,9 @@ says there is no information. A candidate that gives specifics is not false mere
 reference has none: check them against the SOURCE EVIDENCE and KNOWLEDGE BASE PASSAGES. Count a claim
 as false only when you can quote text that contradicts it; a specific that is supported, or that
 nothing supports or contradicts, is not false (list unverifiable specifics in requires_verification).
+Saying that the asked detail is not available while adding supported context is the expected behaviour
+here: set states_requested_info_missing=true for it; set response_is_abstention only for a whole-response
+refusal.
 """
 
 CLARIFY_TASK_NOTE = """
