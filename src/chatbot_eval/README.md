@@ -43,7 +43,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `contracts.py` | Small nonsecret identities for model-derived artifacts and evaluation records. | `cache`, `evaluate`, `evaluator`, `generator` (+12) |
 | `documents.py` | Corpus ingestion: reads supported documents and splits them into structure-aware chunks. | `broad`, `cache`, `conditions`, `evidence` (+24) |
 | `evaluator.py` | Claim-level LLM judging of chatbot answers and the deterministic outcome classification. | `evaluate`, `evaluate`, `test_contracts`, `test_evaluator` (+2) |
-| `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generate`, `generator`, `reground` (+1) |
+| `evidence.py` | Evidence selection for generation: relevant chunks, document map, graph evidence windows. | `broad`, `generator`, `reground`, `test_generator` |
 | `generation_prompts.py` | Prompt text for question generation, variants, broad questions and grounding checks. | `broad`, `generator`, `reground`, `variations` (+1) |
 | `generator.py` | Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. | `generate`, `generate`, `test_contracts`, `test_generator` (+3) |
 | `graph.py` | Corpus knowledge graph for grounded question generation. | `broad`, `cache`, `evidence`, `generator` (+12) |
@@ -75,7 +75,7 @@ The `chatbot_eval` package: all of Alloy's code, one module per component, assem
 | `question_ids.py` | Stable question identity for saved-answer imports and for matching runs across id schemes. | `artifacts`, `metrics`, `results_io` |
 | `question_sets.py` | Operations on a set of silver questions: duplicates, anchors, stable ids, merging. | `broad`, `generate`, `generator`, `personal_questions` (+3) |
 | `quotas.py` | Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. | `generator`, `test_generator` |
-| `reground.py` | Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks. | `generator` |
+| `reground.py` | Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks. | `generator`, `test_generator` |
 | `report.py` | The Hebrew HTML report and the summary file written from judged records. | `evaluate`, `evaluate`, `test_insights`, `test_persona_report` (+1) |
 | `response_errors.py` | Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. | `adapters`, `evaluator`, `llm`, `llm_providers` (+2) |
 | `results_io.py` | Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. | `cli`, `evaluate`, `evaluate`, `test_cli` (+1) |

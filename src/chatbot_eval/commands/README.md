@@ -18,7 +18,7 @@ The command modules of the `chatbot-eval` CLI, one per command group: `generate.
 | `common.py` | Setup shared by the command modules: the command record and the progress consumer. | `cli`, `commands`, `calibration`, `convert` (+5) |
 | `convert.py` | The `convert-pdf` and `add-documents` commands: each parses arguments into its stage request, runs it and prints the result. | `commands` |
 | `evaluate.py` | Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. | `commands`, `test_cli` |
-| `generate.py` | Commands that build or extend a silver question set from the documents. | `commands`, `test_cli`, `test_wording` |
+| `generate.py` | Commands that build or extend a silver question set from the documents. | `commands`, `test_cli`, `test_generator`, `test_wording` |
 | `personal.py` | Personalization commands: `profile-check`, `personas` and `generate-personal`. | `commands` |
 | `review.py` | Human-review commands: `review-export` writes the file a reviewer edits, `review-merge` rebuilds the set. | `commands` |
 <!-- docmap:end -->

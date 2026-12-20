@@ -22,7 +22,7 @@ symbols of the repo).
     - `contracts.py` — Small nonsecret identities for model-derived artifacts and evaluation records. · imported by 16
     - `documents.py` — Corpus ingestion: reads supported documents and splits them into structure-aware chunks. · imported by 28
     - `evaluator.py` — Claim-level LLM judging of chatbot answers and the deterministic outcome classification. · imported by 6
-    - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 5
+    - `evidence.py` — Evidence selection for generation: relevant chunks, document map, graph evidence windows. · imported by 4
     - `generation_prompts.py` — Prompt text for question generation, variants, broad questions and grounding checks. · imported by 5
     - `generator.py` — Silver question generation from the corpus graph: quotas, evidence windows, per-window model calls. · imported by 7
     - `graph.py` — Corpus knowledge graph for grounded question generation. · imported by 16
@@ -54,7 +54,7 @@ symbols of the repo).
     - `question_ids.py` — Stable question identity for saved-answer imports and for matching runs across id schemes. · imported by 3
     - `question_sets.py` — Operations on a set of silver questions: duplicates, anchors, stable ids, merging. · imported by 7
     - `quotas.py` — Per-topic quota allocation for generation: weighted shares with a minimum and a share cap. · imported by 2
-    - `reground.py` — Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks. · imported by 1
+    - `reground.py` — Repair of reviewed questions: completeness verification, fresh grounding and boundary re-checks. · imported by 2
     - `report.py` — The Hebrew HTML report and the summary file written from judged records. · imported by 5
     - `response_errors.py` — Shared helpers for answer errors: placeholder answers, bounded retry delays and the retry loop. · imported by 6
     - `results_io.py` — Import of saved chatbot answers (`.xlsx`, `.csv`, `.jsonl`) for `evaluate-file`. · imported by 5
@@ -77,7 +77,7 @@ symbols of the repo).
       - `common.py` — Setup shared by the command modules: the command record and the progress consumer. · imported by 9
       - `convert.py` — The `convert-pdf` and `add-documents` commands: each parses arguments into its stage request, runs it and prints the result. · imported by 1
       - `evaluate.py` — Commands that judge a chatbot and report: `evaluate`, `evaluate-file` and `report`. · imported by 2
-      - `generate.py` — Commands that build or extend a silver question set from the documents. · imported by 3
+      - `generate.py` — Commands that build or extend a silver question set from the documents. · imported by 4
       - `personal.py` — Personalization commands: `profile-check`, `personas` and `generate-personal`. · imported by 1
       - `review.py` — Human-review commands: `review-export` writes the file a reviewer edits, `review-merge` rebuilds the set. · imported by 1
     - **`src/chatbot_eval/stages/`** — The service layer: one module per stage group (`personal.py`, `generate.py`, `evaluate.py`, `review.py`, `convert.py`, `documents.py`), each defining typed requests, JSON-serialisable results and `run_<stage>(request, settings, progress=None)` functions, plus the registry in `__init__.py` that lists them for a frontend and `jobs.py`, the runner that runs any of them in the background for a web backend.
