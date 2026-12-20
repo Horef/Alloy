@@ -2165,3 +2165,11 @@ def test_reground_question_fit_command_refits_variants_and_reports(tmp_path, mon
     with pytest.raises(SystemExit, match="use one of them"):
         cli.main(["--config", str(config), "reground", "--question-fit", "--boundary", "--questions", str(jsonl),
                   "--documents", str(documents), "--output", str(tmp_path / "x")])
+
+
+def test_a_broad_refit_retrieves_each_named_area_and_reground_ids_limits_the_run():
+    from chatbot_eval.reground import _AREA_SPLIT
+    from chatbot_eval.commands.generate import _id_list
+    assert [p.strip() for p in _AREA_SPLIT.split("מה הכללים לגבי שיער, תספורת, עגילים ופטורים?")] == [
+        "מה הכללים לגבי שיער", "תספורת", "עגילים", "ופטורים?"]
+    assert _id_list("B1, B2\nB3") == {"B1", "B2", "B3"}

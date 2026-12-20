@@ -11,6 +11,7 @@ import logging
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 
 from ..artifacts import (
     RunManifest, input_inventory,
@@ -272,6 +273,10 @@ def _reground(args, settings) -> int:
     else:
         targets = [q for q in all_questions if q.review_status.lower() == "needs_reground"]
         selector = "needs_reground"
+    if args.ids:
+        wanted = _id_list(args.ids)
+        targets = [q for q in targets if q.id in wanted]
+        selector += f" (limited by --ids to {len(wanted)} ids)"
     if not targets:
         raise SystemExit(f"No {selector} questions found in {args.questions}; nothing to re-ground.")
     concurrency = settings.max_concurrency if args.max_concurrency is None else args.max_concurrency
@@ -285,7 +290,7 @@ def _reground(args, settings) -> int:
         inputs=[args.questions, args.documents],
         parameters={
             "target_count": len(targets), "total_questions": len(all_questions),
-            "reground_all": args.all, "boundary": args.boundary, "question_fit": args.question_fit,
+            "reground_all": args.all, "boundary": args.boundary, "question_fit": args.question_fit, "ids": args.ids or "",
             "evidence_limit": evidence_limit,
             "rewrite": not args.no_rewrite, "max_concurrency": concurrency,
             "reground_fingerprint": reground_fingerprint(),
@@ -377,6 +382,13 @@ def _reground(args, settings) -> int:
     )
     logger.info("command_completed command=reground regrounded=%d output=%s", regrounded_count, args.output)
     return 0
+
+
+def _id_list(value: str) -> set[str]:
+    """Question ids from `--ids`: a file with one id per line, or ids separated by commas."""
+    path = Path(value)
+    text = path.read_text(encoding="utf-8") if path.is_file() else value
+    return {part.strip() for part in text.replace(",", "\n").splitlines() if part.strip()}
 
 
 def _outcome_report(outcomes: dict) -> dict:

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 
 from .documents import Chunk
@@ -31,6 +32,10 @@ from .models import (
     SourceRef,
     TopicCandidate,
 )
+
+
+# The areas a broad question names: split on commas and on a word that starts with the conjunction ו.
+_AREA_SPLIT = re.compile(r"[,،;]|\s(?=ו[\u05d0-\u05ea]{2,})")
 
 
 def boundary_note(question) -> str:
@@ -257,9 +262,16 @@ class RegroundMixin:
         rejected: Counter = Counter()
         by_id = {chunk.id: chunk for chunk in chunks}
         evidence = [by_id[source.source_id] for source in question.sources if source.source_id in by_id]
-        for chunk in self._retriever(chunks).rank(f"{question.question} {question.topic}", evidence_limit):
-            if chunk not in evidence:
-                evidence.append(chunk)
+        retriever = self._retriever(chunks)
+        # Each area the question names gets its own retrieval, so "hair, haircuts, earrings" finds earrings too.
+        areas = [part.strip() for part in _AREA_SPLIT.split(question.question) if len(part.strip()) > 2]
+        queries = [(f"{question.question} {question.topic}", evidence_limit)]
+        if len(areas) > 1:
+            queries += [(area, max(3, evidence_limit // len(areas))) for area in areas]
+        for query, limit in queries:
+            for chunk in retriever.rank(query, limit):
+                if chunk not in evidence:
+                    evidence.append(chunk)
         evidence = renderable_chunks(evidence)
         if not evidence:
             return None, "no_evidence"
