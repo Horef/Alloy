@@ -1,5 +1,5 @@
 # Status
-Updated 2026-12-17. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
+Updated 2026-12-20. Snapshot only - overwrite each session; history is in `docs/WORKLOG.md` and `git log`.
 
 ## Workstreams
 | Workstream | Where | State | Next |
@@ -25,6 +25,7 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 
 | Corpus D chatbot answers judged (787 rows) and Neon prompt revision | Live 2026-12-16: factual success 45.3%, useful 79.7%, hallucination 8.1%, clarification 0/42, abstention 17/80; Neon insights and `generate-prompt` (D120) ran after a timeout and input-size fix; owner summary in the corpus evaluation folder |
 | Abstention labels re-checked (`reground --boundary`, D121) and changed rows re-judged (`--rejudge-changed`, D122) | Live 2026-12-17 on corpus D: 11 of 175 abstention questions reclassified with grounded references; 7 evaluated rows re-judged, 780 reused |
+| Abstention with context is a correct abstention (D123) | Live 2026-12-20, abstain rows re-judged and joined: corpus D 17/75 to 24/75, golden A 47/55 to 51/55, golden B 36/54 to 42/54 |
 | Service layer: every main stage is `run_<stage>(request)` with a JSON result, progress events and a registry (D91-D95); config defaults match real use (D87); unknown config keys fail (D79) | Offline: 16 CLI scenarios with fake models give identical stdout and outputs before and after; prompts byte-identical, 2026-12-05 |
 
 | Adding documents: `add-documents` stage, merged conversion report, job runner (D96-D98); text-layer reliability and header-aware agreement (D100-D102) | Offline tests; reliability calibrated on corpus D's real disagreeing pages from the call cache: pages left on the text layer 118 → 58, 2026-12-06. `add-documents` itself not run live |
@@ -37,7 +38,7 @@ Done: project-foundations 6.2.2 upgrade (2026-12-02); backlog waves 1-3 (WORKLOG
 - Corpus D: 166 of 1,556 pages kept the local text (some with glued words).
 
 ## Next actions
-0. Owner: should an answer to an abstain task that says the asked detail is missing and adds only supported context count as a correct abstention (most of the 35 suspect rows)? Corpus D / Tomi: owner decides ask-first vs answer-first, scope (77 documents or disciplinary law only), fallback wording and output template; fix the few-shot punishment numbers; review abstain and clarify items; re-run and compare.
+0. Corpus D / Tomi: owner decides ask-first vs answer-first, scope (77 documents or disciplinary law only), fallback wording and output template; fix the few-shot punishment numbers; review abstain and clarify items; re-run and compare.
 1. Owner: read the v7 Excel files; confirm corpus A's end-of-service constraints (exempt/deferred have no service dates, a conscript has not reached the end of compulsory service, release not before it, that end at 19 or later). Code: a cross-file merge must not join rules for different populations; label wording.
 2. Live run of E2 (`judge_samples = 2`) on both golden sets against the v5 results.
 3. Corpus D: `generate --plan` with all optional checks, `--resume` over two days; `review-export`.
